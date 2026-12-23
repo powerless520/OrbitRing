@@ -32,6 +32,50 @@ final class CrossPlatformTests: XCTestCase {
         }
     }
 
+    func testPortableNamesCountNFCScalarsAndPreserveText() throws {
+        var profile = WheelProfile.original()
+        profile.actions[0] = RingAction(kind: .group)
+        let label = String(repeating: "🌎", count: 128)
+        let symbol = String(repeating: "e\u{301}", count: 128)
+        profile.actions[0].children?[0].name = label
+        profile.actions[0].children?[0].symbol = symbol
+        for (text, count) in [("😀", 13), ("😀", 24), ("e\u{301}", 24), ("👩‍💻", 8), ("开发𠮷野家", 1)] {
+            profile.name = String(repeating: text, count: count)
+            let windows = ProfileArchive(format: "OrbitRing", version: 7, profile: profile, platform: "windows")
+            let imported = try ProfileArchive.decode(JSONEncoder().encode(windows), existing: [])
+            let data = try ProfileArchive.encode(imported, crossPlatform: true)
+            let copy = try ProfileArchive.decode(data, existing: [])
+            XCTAssertEqual(Array(copy.name.utf8), Array(profile.name.utf8))
+            XCTAssertEqual(copy.actions[0].children?[0].name, label)
+            XCTAssertEqual(copy.actions[0].children?[0].symbol, symbol)
+        }
+        profile.name = String(repeating: "👩‍💻", count: 8)
+        let data = try ProfileArchive.encode(profile, crossPlatform: true)
+        let duplicate = try ProfileArchive.decode(data, existing: [profile])
+        XCTAssertEqual(duplicate.name, String(repeating: "👩‍💻", count: 6) + " (2)")
+        XCTAssertNoThrow(try ProfileArchive.encode(duplicate, crossPlatform: true))
+        for pair in ["👍🏽", "🇭🇰", "✈️"] {
+            let prefix = String(repeating: "字", count: 19)
+            profile.name = prefix + pair + "123"
+            let archive = try ProfileArchive.encode(profile, crossPlatform: true)
+            XCTAssertEqual(try ProfileArchive.decode(archive, existing: [profile]).name, prefix + " (2)")
+        }
+
+        for name in [String(repeating: "😀", count: 25), String(repeating: "👩‍💻", count: 9),
+                     "line\u{2028}break", "bad\u{202E}"] {
+            profile.name = name
+            let windows = ProfileArchive(format: "OrbitRing", version: 7, profile: profile, platform: "windows")
+            XCTAssertThrowsError(try ProfileArchive.decode(JSONEncoder().encode(windows), existing: []))
+            XCTAssertThrowsError(try ProfileArchive.encode(profile, crossPlatform: true))
+        }
+        profile.name = String(repeating: "👩‍💻", count: 9)
+        let native = try ProfileArchive.encode(profile)
+        XCTAssertEqual(try ProfileArchive.decode(native, existing: []).name, profile.name)
+        profile.name = "开发"
+        profile.actions[0].children?[0].name = label + "x"
+        XCTAssertThrowsError(try ProfileArchive.encode(profile, crossPlatform: true))
+    }
+
     func testPrivateActionsAndCustomPathsAreUnboundOnlyInPortableCopy() throws {
         var profile = WheelProfile.original()
         profile.actions = [

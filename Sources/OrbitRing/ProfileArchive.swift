@@ -3,6 +3,16 @@ import Foundation
 /// A single portable layout. Never import bindings, permission state, or default selection.
 struct ProfileArchive: Codable {
     static let limit = 512 * 1024
+    static let nameLimit = 24
+    private static let forbiddenLabel = CharacterSet.controlCharacters.union(.newlines)
+        .subtracting(CharacterSet(charactersIn: "\u{200C}\u{200D}"))
+
+    // Use the same count as Windows without changing the text saved in the file.
+    static func fits(_ text: String, limit: Int) -> Bool {
+        text.precomposedStringWithCanonicalMapping.unicodeScalars.count <= limit &&
+        text.rangeOfCharacter(from: forbiddenLabel) == nil
+    }
+
     let format: String
     let version: Int
     let profile: WheelProfile
@@ -26,7 +36,10 @@ struct ProfileArchive: Codable {
         try validate(source)
         var portable = source
         portable.actions = source.actions.map { normalized($0, home: home) }
-        if crossPlatform { portable.actions = portable.actions.map(shared) }
+        if crossPlatform {
+            portable.actions = portable.actions.map(shared)
+            try validate(portable, sharedFormat: true)
+        }
         let items = portable.actions + portable.actions.flatMap { $0.children ?? [] }
         let needsBrowserSupport = items.contains { $0.kind == .browser || $0.browserID != nil }
         let version = crossPlatform || items.contains(where: { $0.kind == .unassigned }) ? 7 :
@@ -58,14 +71,15 @@ struct ProfileArchive: Codable {
         guard let archive = try? JSONDecoder().decode(Self.self, from: data),
               archive.format == "OrbitRing", (1...7).contains(archive.version) else { throw Issue.unsupported }
         var original = archive.profile
+        let sharedFormat = archive.platform == "windows" || archive.portable == true
         if archive.version == 7 {
             guard let platform = archive.platform, ["macOS", "windows"].contains(platform),
                   original.isValid else { throw Issue.unsupported }
-            if platform == "windows" || archive.portable == true {
+            if sharedFormat {
                 original.actions = original.actions.map(shared)
             }
         } else if archive.platform != nil || archive.portable != nil { throw Issue.unsupported }
-        try validate(original)
+        try validate(original, sharedFormat: sharedFormat)
         let items = original.actions + original.actions.flatMap { $0.children ?? [] }
         if archive.version < 7 && items.contains(where: { $0.kind == .unassigned }) { throw Issue.unsupported }
         if archive.version < 6 && original.hasWindowPlacement { throw Issue.unsupported }
@@ -80,7 +94,11 @@ struct ProfileArchive: Codable {
         var n = 2
         while existing.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
             let suffix = " (\(n))"
-            name = String(base.prefix(max(1, 24 - suffix.count))) + suffix
+            var prefix = base
+            while !prefix.isEmpty && !fits(prefix, limit: nameLimit - suffix.count) {
+                prefix.removeLast()
+            }
+            name = prefix.trimmingCharacters(in: .whitespacesAndNewlines) + suffix
             n += 1
         }
         return WheelProfile(name: name, actions: original.actions.map { normalized($0, home: "").duplicate() })
@@ -123,15 +141,20 @@ struct ProfileArchive: Codable {
         return result
     }
 
-    private static func validate(_ profile: WheelProfile) throws {
+    private static func validate(_ profile: WheelProfile, sharedFormat: Bool = false) throws {
+        // Older native Mac archives used grapheme counts and must remain readable.
+        func validLabel(_ text: String, limit: Int) -> Bool {
+            if sharedFormat { return fits(text, limit: limit) }
+            return text.count <= limit && text.rangeOfCharacter(from: forbiddenLabel) == nil
+        }
         let forbidden = CharacterSet.controlCharacters.union(.newlines)
-        guard profile.isValid, profile.name.count <= 24, profile.name.rangeOfCharacter(from: forbidden) == nil
+        guard profile.isValid, validLabel(profile.name, limit: nameLimit)
         else { throw Issue.invalid }
         for action in profile.actions + profile.actions.flatMap({ $0.children ?? [] }) {
             if (action.kind.tool != nil || action.kind == .textTools) && !action.target.isEmpty { throw Issue.invalid }
-            guard action.validationMessage == nil, action.symbol.count <= 128, action.name.count <= 128,
+            guard action.validationMessage == nil, validLabel(action.symbol, limit: 128), validLabel(action.name, limit: 128),
                   action.target.utf8.count <= 8192,
-                  [action.name, action.symbol, action.target].allSatisfy({ $0.rangeOfCharacter(from: forbidden) == nil })
+                  action.target.rangeOfCharacter(from: forbidden) == nil
             else { throw Issue.incomplete(action.name.isEmpty ? action.kind.title : String(action.name.prefix(48))) }
         }
     }

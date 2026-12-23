@@ -77,6 +77,8 @@ internal static class Tests
         foreach (var link in new[] {"file:///demo.exe", "javascript:test", "https://x:y@example.org", "http://", "abc"})
             Check(!Sector.ValidWeb(link), "unsafe link");
         Check(Sector.ValidWeb("https://example.org/?a=2&b=3"), "web");
+        UnicodeTests();
+        PollingTests();
         ContextTests();
         ThemeTests();
         PluginTests();
@@ -86,6 +88,74 @@ internal static class Tests
         SettingsWriterTests();
         Console.WriteLine("OrbitRing Windows core checks passed: " + count);
         return 0;
+    }
+
+    private static void UnicodeTests()
+    {
+        string Repeat(string text, int n) => string.Concat(Enumerable.Repeat(text, n));
+        var p = Profile.Default();
+        p.actions[1] = new Sector("group");
+        p.actions[1].children[0].name = Repeat("🌎", 128);
+        p.actions[1].children[0].symbol = Repeat("e\u0301", 128);
+        foreach (string name in new[] { Repeat("😀", 13), Repeat("😀", 24), Repeat("e\u0301", 24),
+            Repeat("👩‍💻", 8), "开发𠮷野家" }) {
+            p.name = name;
+            var fromMac = Archive.Import(Json.Write(new Archive { platform = "macOS", profile = p }));
+            var copy = Archive.Import(Archive.Export(fromMac));
+            Check(copy.name == name && copy.actions[1].children[0].name == p.actions[1].children[0].name &&
+                copy.actions[1].children[0].symbol == p.actions[1].children[0].symbol, "Unicode round trip preserves spelling");
+            var saved = new Settings();
+            saved.profiles.Add(copy);
+            Check(Settings.Load(Json.Write(saved)).profiles[1].name == name, "Unicode settings reload");
+        }
+        p.name = Repeat("😀", 24);
+        Check(ProfileText.UniqueName(p.name, new[] { p }) == Repeat("😀", 20) + " (2)", "whole emoji before suffix");
+        p.name = Repeat("👩‍💻", 8);
+        Check(ProfileText.UniqueName(p.name, new[] { p }) == Repeat("👩‍💻", 6) + " (2)", "keep joined emoji intact");
+        foreach (string pair in new[] { "👍🏽", "🇭🇰", "✈️" }) {
+            var prefix = Repeat("字", 19);
+            p.name = prefix + pair + "123";
+            Check(ProfileText.UniqueName(p.name, new[] { p }) == prefix + " (2)", "keep paired emoji intact");
+        }
+        p.name = "Café";
+        Check(ProfileText.UniqueName("Cafe\u0301", new[] { p }) == "Cafe\u0301 (2)", "canonical name collision");
+        foreach (string invalid in new[] { Repeat("😀", 25), Repeat("👩‍💻", 9), "line\u2028break", "bad\u202e" }) {
+            p.name = invalid;
+            Invalid(() => Archive.Import(Json.Write(new Archive { profile = p })));
+            Invalid(() => Archive.Export(p));
+        }
+        p.name = "开发";
+        p.actions[1].children[0].name += "x";
+        Invalid(() => Archive.Export(p));
+        var old = new Settings();
+        old.Active.name = new string('a', 48);
+        Check(Settings.Load(Json.Write(old)).Active.name == old.Active.name, "legacy local name remains readable");
+    }
+
+    private static void PollingTests()
+    {
+        uint? last = 0;
+        int samples = 0;
+        var polling = new TriggerPolling(() => { samples++; return last; });
+        int Poll(uint now, bool paused = false, bool held = false, bool quick = false, int delay = 220) =>
+            polling.Interval(paused, held, quick, delay, now);
+        Check(Poll(29000) == 32 && Poll(29999) == 32 && samples == 1, "active polling limits idle queries");
+        Check(Poll(30000) == 64 && Poll(30249) == 64 && samples == 2, "back off after 30 seconds");
+        last = 30249;
+        Check(Poll(30250) == 32, "resume after activity");
+        last = 0;
+        Check(Poll(32000) == 64 && Poll(32001, held: true) == 16, "hold immediately overrides idle");
+        Check(Poll(32002, quick: true) == 16 && Poll(32003, delay: 199) == 32, "fast gestures never slow down");
+        Check(Poll(32004, paused: true, held: true, quick: true) == 0 && samples == 4, "paused and fast paths skip idle query");
+        last = null;
+        Check(Poll(32005) == 32, "missing input timestamp uses normal polling");
+        last = 34000;
+        Check(Poll(33005) == 32, "future input timestamp is not idle");
+        last = uint.MaxValue - 32000;
+        Check(Poll(100) == 64, "tick counter wrap");
+        Check(Poll(101, paused: true) == 0, "stop from idle");
+        last = 101;
+        Check(Poll(102) == 32, "resume samples immediately");
     }
 
     private static void SettingsWriterTests()
@@ -276,8 +346,6 @@ internal static class Tests
             WheelMotion.Flick(ms, dx, 0, 330, 1.64, clearance, same);
         Check(Flick(55) && Flick(280) && !Flick(54) && !Flick(281), "quick time");
         Check(!Flick(100, 90) && !Flick(100, 102, 229) && !Flick(100, 110, 320, false), "quick safeguards");
-        Check(WheelMotion.PollMilliseconds(false, false, false) == 32 && WheelMotion.PollMilliseconds(true, true, true) == 0 &&
-            WheelMotion.PollMilliseconds(false, true, false) == 16 && WheelMotion.PollMilliseconds(false, false, true) == 16, "poll schedule");
         var settings = new Settings();
         Check(!settings.quickFlick, "opt-in flick");
         settings.quickFlick = true;
