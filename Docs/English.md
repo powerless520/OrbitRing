@@ -6,7 +6,7 @@ OrbitRing is a native radial launcher for macOS 14 or later. The UI is currently
 
 ## Build and run
 
-[Download the universal DMG](https://github.com/powerless520/OrbitRing/releases/download/v1.6.0/OrbitRing-1.6.0-macOS-universal.dmg) · [Latest release and checksum](https://github.com/powerless520/OrbitRing/releases/latest)
+[Download the universal DMG](https://github.com/powerless520/OrbitRing/releases/download/v1.7.0/OrbitRing-1.7.0-macOS-universal.dmg) · [Latest release and checksum](https://github.com/powerless520/OrbitRing/releases/latest)
 
 With Xcode or Swift 5.9+ command line tools installed, run these commands.
 
@@ -27,6 +27,17 @@ If you have a universal DMG, open it and drag OrbitRing to Applications. Quit an
 4. Select a sector to change its action. Drag sectors to swap them, or drop an application or folder from Finder. Choose **二级轮盘** to create a submenu. Hover over its parent for 250 ms and move outward to choose an item.
 5. Use **轮盘方案** to create profiles and assign apps. In **偏好设置**, adjust the trigger, size, sounds, and optional flick and haptic feedback.
 6. Use **导出方案** to save a single profile as JSON. Review paths, URLs and Shortcut names before sharing. **导入方案** previews the actions and adds a new copy without assigning it to apps or changing the default. Switch the default from the menu bar.
+
+## Productivity tools
+
+Open **效率工具** to manage favorites, recent files, clipboard history and launch at login. You can use these tools from the menu bar, add them to any sector, or create a **日常效率** profile and make it the default. In the floating panel, type to filter, use the arrow keys and Return to choose, and press Escape to dismiss.
+
+- **收藏夹** stores up to 100 local file, folder, app and HTTP(S) links. Removing a favorite does not delete the original.
+- **最近文件** queries Spotlight on demand for up to 30 indexed files used in the past 30 days under Desktop, Documents and Downloads.
+- **剪贴板历史** is off by default. After opt-in it retains up to 20 new plain-text entries in memory, up to 16 KB each. Choosing an entry copies it back without pasting. Turning the feature off, sleeping, switching sessions or quitting clears the history. Concealed and transient markers are respected, but unmarked sensitive text may be retained.
+- **登录时启动** uses macOS Login Items. Install the app in Applications first, and approve it in System Settings if prompted.
+
+None of these lists or switches are included in profile exports. Profiles with these actions require v1.7.0 or later.
 
 ## Themes, motion and sounds
 

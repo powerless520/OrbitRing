@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum AccessState { case running, paused, needsPermission, reconnecting }
-enum Page { case wheel, profiles, appearance, preferences }
+enum Page { case wheel, profiles, tools, appearance, preferences }
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -27,8 +27,10 @@ final class AppModel: ObservableObject {
     private var dismissToast: DispatchWorkItem?
     private let runner = ActionRunner()
     private let sender = KeySender()
-    private var recording = false
+    private var localInputActive = false
     let audio: RingAudio
+    let tools: Toolbox
+    var showTool: ((ToolSection) -> Void)?
 
     private lazy var monitor = TriggerMonitor(
         onShow: { [weak self] point in self?.begin(at: point, preview: false) },
@@ -40,12 +42,14 @@ final class AppModel: ObservableObject {
 
     init(config: Configuration = .load(), persists: Bool = true) {
         self.persists = persists
+        self.tools = Toolbox(defaults: persists ? .standard : nil)
         self.audio = RingAudio(loadFiles: persists)
         self.editingID = config.defaultID
         self.config = config
     }
 
     func start() {
+        tools.start()
         monitor.interruptDelivery = { [weak self] in self?.sender.cancel() }
         monitor.layoutDiameter = { [weak self] bundle in
             guard let self, let profile = config.profile(for: bundle) else { return nil }
@@ -57,6 +61,7 @@ final class AppModel: ObservableObject {
     }
 
     func stop() {
+        tools.stop()
         sender.cancel()
         overlay.dismiss()
         monitor.stop()
@@ -71,17 +76,17 @@ final class AppModel: ObservableObject {
         monitor.delay = config.delay
         monitor.quickFlick = config.quickFlick
         monitor.diameter = config.size
-        monitor.isEnabled = config.enabled && !overlay.isPreview && !recording
+        monitor.isEnabled = config.enabled && !overlay.isPreview && !localInputActive
     }
 
-    func pauseForRecorder(_ active: Bool) {
-        recording = active
+    func pauseForLocalInput(_ active: Bool) {
+        localInputActive = active
         synchronize()
         if !active { refreshAccess() }
     }
 
     func refreshAccess() {
-        guard !overlay.isPreview, !recording else { return }
+        guard !overlay.isPreview, !localInputActive else { return }
         let next: AccessState
         if !config.enabled { next = .paused }
         else if monitor.isListening { next = .running }
@@ -123,7 +128,7 @@ final class AppModel: ObservableObject {
     }
 
     private func begin(at point: NSPoint, preview: Bool) {
-        guard !overlay.isPreview && !recording else { return }
+        guard !overlay.isPreview && !localInputActive else { return }
         sender.cancel()
         if preview {
             monitor.cancel()
@@ -167,6 +172,10 @@ final class AppModel: ObservableObject {
     }
 
     func run(_ action: RingAction) {
+        if let section = action.kind.tool {
+            DispatchQueue.main.async { [weak self] in self?.showTool?(section) }
+            return
+        }
         // Give the compositor a frame to clear the overlay before interactive capture.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { [weak self] in
             self?.runner.run(action) { [weak self] message in
@@ -306,6 +315,7 @@ enum Preset: String, CaseIterable, Identifiable {
     case original = "六项基础工具"
     case developer = "开发与文件"
     case editing = "文本编辑"
+    case productivity = "日常效率"
     var id: String { rawValue }
 
     func items(copying profile: WheelProfile) -> [RingAction] {
@@ -313,6 +323,10 @@ enum Preset: String, CaseIterable, Identifiable {
         case .copy: return profile.actions.map { $0.duplicate() }
         case .original: return RingAction.defaults.map { $0.duplicate() }
         case .editing: return KeyChord.editorActions()
+        case .productivity:
+            return [RingAction(kind: .screenshot), RingAction(kind: .recentFiles),
+                    RingAction(kind: .favorites), RingAction(kind: .browser),
+                    RingAction(kind: .clipboardHistory), RingAction(kind: .captureClipboard)]
         case .developer:
             return [RingAction(kind: .screenshot),
                     RingAction(kind: .group, name: "常用目录", symbol: "folder"),

@@ -12,6 +12,8 @@ struct StudioView: View {
             Color.line.frame(height: 1)
             if model.page == .profiles {
                 ProfilesView(model: model)
+            } else if model.page == .tools {
+                ToolboxView(store: model.tools)
             } else {
                 HStack(spacing: 0) {
                     WheelCanvas(model: model)
@@ -64,6 +66,7 @@ struct StudioView: View {
             HStack(spacing: 2) {
                 tab(.wheel, "轮盘编辑", icon: "circle.grid.2x2")
                 tab(.profiles, "轮盘方案", icon: "square.stack")
+                tab(.tools, "效率工具", icon: "tray.2")
                 tab(.appearance, "外观动效", icon: "paintpalette")
                 tab(.preferences, "偏好设置", icon: "slider.horizontal.3")
             }
@@ -84,7 +87,7 @@ struct StudioView: View {
                 Text(label)
             }
             .font(.system(size: 13, weight: .semibold))
-            .frame(width: 103, height: 30)
+            .frame(width: 96, height: 30)
             .foregroundStyle(chosen ? Color.ink : Color.secondaryInk)
             .background {
                 if chosen {

@@ -2,7 +2,7 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A customizable radial launcher for macOS. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.6.0/OrbitRing-1.6.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.6.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.7.0/OrbitRing-1.7.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.7.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#快捷操作">快捷操作</a> · <a href="#应用专属轮盘">应用专属轮盘</a> · <a href="Docs/Platforms.md">跨平台规划</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
@@ -49,6 +49,23 @@ open OrbitRing.app
 | 左上 | 框选截图并复制到剪贴板 |
 
 首次截图可能需要在「隐私与安全性 → 屏幕与系统录音」中另行授权。不使用截图时，无需授予该权限。
+
+## 效率工具
+
+在主窗口打开「效率工具」管理内容，或从菜单栏直接打开收藏夹、最近文件和剪贴板历史。想用轮盘访问它们，可以新建「日常效率」方案并设为默认，或把任意分区的「动作类型」换成相应工具。试用模式不会打开列表。
+
+![管理收藏夹、剪贴板历史与登录启动](Docs/Tools.png)
+
+在轮盘上选中任一工具后松键，鼠标旁会出现搜索面板。输入关键词，用 ↑ ↓ 选择，按 Return 打开或复制，按 Esc 关闭。选择历史文字只会把它复制回系统剪贴板，回到目标应用后按 ⌘V 粘贴。
+
+<p align="center"><img src="Docs/QuickTools.png" width="514" alt="鼠标旁的快捷搜索面板"></p>
+
+- **收藏夹**。从访达拖入文件、文件夹、应用，或添加 HTTP / HTTPS 网址。最多保存 100 项。向上箭头可将项目置顶，移除收藏不会删除原文件。
+- **最近文件**。打开列表时通过 Spotlight 查询最近 30 天在桌面、文稿和下载目录使用过的已索引文件，最多显示 30 项。点击星标加入收藏。索引状态及文件访问权限会影响结果。
+- **剪贴板历史**。默认关闭。打开后仅收录新复制的纯文本，自动去重，最多保留 20 条，每条不超过 16 KB。可单条删除或清空。关闭、休眠、退出应用或切换用户会话时清空历史，不会清空系统剪贴板。若系统限制自动读取，请在 macOS 的粘贴权限设置中检查 OrbitRing。
+- **登录时启动**。建议先把 OrbitRing 放入「应用程序」，再打开左下角的开关。登录项由 macOS 管理，如提示需要批准，请点击设置入口。关闭开关即可取消注册。
+
+剪贴板历史只保留在内存中，会跳过标记为保密或临时的内容，**没有标记的密码等敏感文本仍可能被记录**。收藏路径和网址只存在本机。导出的 JSON 只包含工具入口，不包含收藏内容、剪贴板数据、最近文件或开关状态。含效率工具的方案需要 v1.7.0 或更高版本导入。
 
 ## 外观动效与自定义音效
 
@@ -126,7 +143,7 @@ open OrbitRing.app
 
 ## 隐私
 
-全局监听仅判断事件类型、修饰键状态、指针位置和前台应用标识，不记录键入的文字。只有快捷键录制窗口获得焦点时才识别主键键码，并且只保存用户确认的组合键。使用快捷键动作时，OrbitRing 通过辅助功能核对目标窗口，不读取窗口中的文本。路径、网址、组合键、快捷指令名称和应用规则保存在本机。OrbitRing 不上传配置，外部网站、应用和快捷指令按自身逻辑运行。
+全局监听仅判断事件类型、修饰键状态、指针位置和前台应用标识，不记录键入的文字。快捷键录制仅在录制窗口获得焦点时进行，只保存用户确认的组合键。使用快捷键动作时，OrbitRing 通过辅助功能核对目标窗口，不读取窗口中的文本。剪贴板记录需单独开启。路径、网址、组合键、快捷指令名称和应用规则保存在本机。OrbitRing 不上传配置、剪贴板或文件列表，外部网站、应用和快捷指令按自身逻辑运行。
 
 ## 开发和打包
 
@@ -151,6 +168,7 @@ swift test
 | `KeyChord.swift`、`ChordRecorder.swift`、`KeySender.swift` | 组合键录制、校验与原窗口定向发送 |
 | `Appearance.swift`、`AppearanceEditor.swift` | 主题、桌面毛玻璃、高亮色与动效 |
 | `RingAudio.swift`、`SoundLibrary.swift`、`SoundEditor.swift` | 本地合成、导入和试听声音 |
+| `ClipboardHistory.swift`、`Toolbox.swift`、`ToolboxView.swift`、`ToolPanel.swift` | 效率工具、临时面板与登录项 |
 
 从 1.0 升级后，原布局会成为「通用轮盘」，旧配置保留在原键下。由于临时签名会随代码变化，重新构建后 macOS 可能要求重新授权。
 

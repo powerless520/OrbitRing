@@ -9,6 +9,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var item: NSStatusItem?
     private var pauseItem: NSMenuItem?
     private var profilesItem: NSMenuItem?
+    private var toolPanel: ToolPanel?
     private var testingUI = false
 
     static func main() {
@@ -28,13 +29,25 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         #endif
+        model.showTool = { [weak self] in self?.openPanel($0) }
         installMenu()
         model.start()
-        showStudio()
+        if !Self.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent) { showStudio() }
+    }
+
+    static func isLoginLaunch(_ event: NSAppleEventDescriptor?) -> Bool {
+        guard let event, event.eventID == AEEventID(kAEOpenApplication) else { return false }
+        let login = AEKeyword(keyAELaunchedAsLogInItem)
+        return event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == login
+            || event.paramDescriptor(forKeyword: login)?.booleanValue == true
+            || event.attributeDescriptor(forKeyword: login)?.booleanValue == true
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if !testingUI { model.stop() }
+        if !testingUI {
+            toolPanel?.dismissPanel()
+            model.stop()
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -54,6 +67,16 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.delegate = self
         menu.addItem(entry("编辑轮盘…", #selector(showStudio), ","))
         menu.addItem(entry("试用轮盘", #selector(previewRing)))
+        let toolMenu = NSMenu(title: "效率工具")
+        for section in ToolSection.allCases {
+            let action = entry(section.title, #selector(openMenuTool(_:)))
+            action.representedObject = section.rawValue
+            action.image = NSImage(systemSymbolName: section.icon, accessibilityDescription: nil)
+            toolMenu.addItem(action)
+        }
+        toolMenu.addItem(.separator())
+        toolMenu.addItem(entry("管理效率工具…", #selector(manageTools)))
+        menu.addItem(withTitle: "效率工具", action: nil, keyEquivalent: "").submenu = toolMenu
         let profiles = NSMenuItem(title: "默认轮盘", action: nil, keyEquivalent: "")
         profiles.submenu = NSMenu()
         profilesItem = profiles
@@ -128,6 +151,35 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    @objc private func openMenuTool(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let section = ToolSection(rawValue: id) else { return }
+        DispatchQueue.main.async { [weak self] in self?.openPanel(section) }
+    }
+
+    @objc private func manageTools() {
+        toolPanel?.dismissPanel()
+        if model.parent != nil { model.exitGroup() }
+        model.page = .tools
+        showStudio()
+    }
+
+    private func openPanel(_ section: ToolSection) {
+        guard studio?.attachedSheet == nil else { return }
+        toolPanel?.dismissPanel()
+        model.pauseForLocalInput(true)
+        let panel = ToolPanel(store: model.tools, section: section, point: NSEvent.mouseLocation,
+                              manage: { [weak self] selected in
+            self?.model.tools.section = selected
+            self?.manageTools()
+        }, closed: { [weak self] in
+            self?.toolPanel = nil
+            self?.model.pauseForLocalInput(false)
+        })
+        toolPanel = panel
+        panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
+    }
+
     @objc private func showLicense() {
         if let local = Bundle.main.url(forResource: "LICENSE", withExtension: "txt"),
            NSWorkspace.shared.open(local) { return }
@@ -173,6 +225,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func showStudio() {
+        toolPanel?.dismissPanel()
         if studio == nil { makeStudio() }
         model.refreshAccess()
         NSApp.setActivationPolicy(.regular)
@@ -225,6 +278,31 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.page = .preferences
             await settle()
             render("Settings")
+            model.tools.collect([
+                URL(string: "https://github.com/powerless520/OrbitRing")!,
+                URL(fileURLWithPath: "/Applications/Safari.app"),
+                URL(string: "https://developer.apple.com/documentation/swiftui")!,
+                URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+            ])
+            model.page = .tools
+            await settle()
+            render("Tools")
+            let popover = NSHostingView(rootView: ToolBrowser(store: model.tools, section: .constant(.favorites),
+                                                             dismissPanel: {}, manage: {})
+                .padding(19).background(.white).frame(width: 514, height: 436)
+                .foregroundStyle(Color.ink).font(.system(size: 13)).environment(\.colorScheme, .light))
+            popover.frame = NSRect(x: 0, y: 0, width: 514, height: 436)
+            studio.contentView?.addSubview(popover)
+            await settle()
+            render("QuickTools", popover)
+            popover.removeFromSuperview()
+            model.addProfile(name: "日常效率", preset: .productivity)
+            model.page = .wheel
+            model.selected = 4
+            await settle()
+            render("Productivity")
+            model.deleteProfile()
+            model.selected = 1
             model.page = .appearance
             for theme in WheelTheme.allCases {
                 model.config.look.theme = theme

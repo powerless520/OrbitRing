@@ -1,15 +1,27 @@
 import AppKit
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
-    case screenshot, captureClipboard, folder, terminal, application, browser, website, keyPress, shortcut, trash, group
+    case screenshot, captureClipboard, clipboardHistory, recentFiles, favorites
+    case folder, terminal, application, browser, website, keyPress, shortcut, trash, group
 
     var id: String { rawValue }
     var usesBrowser: Bool { self == .browser || self == .website }
+    var tool: ToolSection? {
+        switch self {
+        case .favorites: return .favorites
+        case .recentFiles: return .recent
+        case .clipboardHistory: return .clipboard
+        default: return nil
+        }
+    }
 
     var title: String {
         switch self {
         case .screenshot: return "选区截图"
         case .captureClipboard: return "截到剪贴板"
+        case .favorites: return ToolSection.favorites.title
+        case .recentFiles: return ToolSection.recent.title
+        case .clipboardHistory: return ToolSection.clipboard.title
         case .folder: return "打开文件夹"
         case .terminal: return "打开终端"
         case .application: return "打开应用"
@@ -26,6 +38,9 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .screenshot: return "camera.viewfinder"
         case .captureClipboard: return "doc.on.clipboard"
+        case .favorites: return ToolSection.favorites.icon
+        case .recentFiles: return ToolSection.recent.icon
+        case .clipboardHistory: return ToolSection.clipboard.icon
         case .folder: return "folder"
         case .terminal: return "terminal"
         case .application: return "app"
@@ -40,14 +55,16 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
 
     var needsTarget: Bool {
         switch self {
-        case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress: return false
+        case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
+             .favorites, .recentFiles, .clipboardHistory: return false
         case .folder, .terminal, .application, .website, .shortcut: return true
         }
     }
 
     var placeholder: String {
         switch self {
-        case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress: return ""
+        case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
+             .favorites, .recentFiles, .clipboardHistory: return ""
         case .folder: return "~/Downloads"
         case .terminal: return "工作目录（可选）"
         case .application: return "/Applications/Example.app"
@@ -273,7 +290,8 @@ final class ActionRunner {
             }
         case .trash:
             try await workspace.open(URL.trashDirectory, configuration: config)
-        case .screenshot, .captureClipboard, .shortcut, .group, .keyPress:
+        case .screenshot, .captureClipboard, .shortcut, .group, .keyPress,
+             .favorites, .recentFiles, .clipboardHistory:
             break
         }
     }
