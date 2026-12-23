@@ -41,7 +41,10 @@ final class AppModel: ObservableObject {
     }
 
     func start() {
-        monitor.allowed = { [weak self] bundle in self?.config.profile(for: bundle) != nil }
+        monitor.layoutDiameter = { [weak self] bundle in
+            guard let self, let profile = config.profile(for: bundle) else { return nil }
+            return WheelGesture.diameter(config.size, items: profile.actions)
+        }
         synchronize()
         monitor.start()
         refreshAccess()

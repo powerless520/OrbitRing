@@ -79,7 +79,8 @@ final class TriggerMonitor: NSObject {
     var delay: Double = 0.2
     var quickFlick = false
     var diameter: CGFloat = 330
-    var allowed: (String?) -> Bool = { _ in true }
+    var layoutDiameter: (String?) -> CGFloat? = { _ in 330 }
+    private var wheelSpan: CGFloat = 330
     private var flick: Flick?
     private var frontPID: pid_t?
     var isEnabled = true {
@@ -244,7 +245,7 @@ final class TriggerMonitor: NSObject {
         guard quickFlick, let screen = NSScreen.screens.first(where: { $0.frame.contains(candidate.start) }),
               NSWorkspace.shared.frontmostApplication?.processIdentifier == frontPID else { return false }
         return candidate.qualifies(at: point, time: ProcessInfo.processInfo.systemUptime,
-                                    size: diameter, screen: screen.frame)
+                                    size: diameter, screen: screen.frame, span: wheelSpan)
     }
 
     private func apply(_ effect: HoldGesture.Effect, at point: NSPoint? = nil) {
@@ -255,7 +256,8 @@ final class TriggerMonitor: NSObject {
         switch effect {
         case .arm:
             let app = NSWorkspace.shared.frontmostApplication
-            guard allowed(app?.bundleIdentifier) else { cancel(); return }
+            guard let span = layoutDiameter(app?.bundleIdentifier) else { cancel(); return }
+            wheelSpan = span
             frontPID = app?.processIdentifier
             let start = Flick(start: NSEvent.mouseLocation, time: ProcessInfo.processInfo.systemUptime)
             if quickFlick { flick = start }

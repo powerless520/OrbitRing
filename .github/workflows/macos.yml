@@ -2,6 +2,9 @@ name: Test and package macOS
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'v*.*.*'
 
 permissions:
   contents: read
@@ -14,12 +17,50 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check release version
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$GITHUB_REF_NAME" = "v$version"
+          test -s "Docs/Releases/$GITHUB_REF_NAME.md"
       - name: Run unit tests
         run: swift test
       - name: Build universal disk image
         run: ./Scripts/package-macos.sh
+      - name: Include release notes
+        if: github.event_name == 'push'
+        run: cp "Docs/Releases/$GITHUB_REF_NAME.md" dist/notes.md
       - uses: actions/upload-artifact@v4
         with:
           name: OrbitRing-macOS-universal
-          path: dist/OrbitRing-*.dmg*
+          path: dist/
           if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: OrbitRing-macOS-universal
+      - name: Verify files and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          image="OrbitRing-${GITHUB_REF_NAME#v}-macOS-universal.dmg"
+          test -s "$image"
+          test -s notes.md
+          sha256sum -c "$image.sha256"
+          printf '\n### SHA-256\n\n```text\n' >> notes.md
+          cat "$image.sha256" >> notes.md
+          printf '```\n' >> notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "OrbitRing $GITHUB_REF_NAME" \
+            --notes-file notes.md --latest "$image" "$image.sha256"

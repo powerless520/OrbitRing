@@ -1,6 +1,7 @@
 <p align="center"><img src="Docs/Icon.png" width="108" alt="OrbitRing"></p>
 <h1 align="center">OrbitRing</h1>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A customizable radial launcher for macOS. Hold, point, release.</p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.3.0/OrbitRing-1.3.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.3.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#快捷操作">快捷操作</a> · <a href="#应用专属轮盘">应用专属轮盘</a> · <a href="Docs/Platforms.md">跨平台规划</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
@@ -8,6 +9,12 @@
 ## 安装
 
 当前版本支持 **macOS 14 及以上**，可构建 Apple 芯片和 Intel Mac 通用版。界面语言为简体中文。Windows、Linux 仍在规划中。
+
+### 从 GitHub Releases 安装
+
+在 [Releases](https://github.com/powerless520/OrbitRing/releases/latest) 的 Assets 区域下载以 `.dmg` 结尾的文件，打开磁盘映像，将 OrbitRing 拖入 Applications，再从「应用程序」启动。升级前先从菜单栏退出旧版。
+
+当前应用使用本地临时签名，未使用 Developer ID 签名或 Apple 公证。如果 macOS 阻止运行，请检查源码后在本机编译。下载同名的 `.dmg.sha256` 文件可[核对安装包](Docs/Platforms.md#macos)。
 
 ### 从源码安装
 
@@ -21,10 +28,6 @@ open OrbitRing.app
 ```
 
 默认针对本机架构编译，生成的 `OrbitRing.app` 可直接运行。长期使用建议先把应用拖入「应用程序」再授权。升级时先从菜单栏退出旧版，替换原应用，再重新启动。
-
-### 使用 DMG
-
-若已取得 `OrbitRing-版本号-macOS-universal.dmg`，双击磁盘映像，将 OrbitRing 拖到 Applications，再从「应用程序」启动。通过本项目脚本生成的应用仅做本地临时签名，未使用 Developer ID 签名或 Apple 公证。如果系统阻止运行，请从经过检查的源码在本机编译。
 
 ## 快捷操作
 
@@ -60,7 +63,9 @@ open OrbitRing.app
 
 「轮盘方案」里可以复制当前布局、从基础工具开始，或使用「开发与文件」预设。选中方案后点击「添加应用」，可以从正在运行的应用或访达中选择。每个应用可绑定一个方案，也可以选择「在此应用中停用」。
 
-编辑某个方案不会自动将其设为全局默认。未设置规则的应用使用默认轮盘。切换前台应用会取消正在进行的手势。所有更改都自动保存在本机。
+编辑某个方案不会自动将其设为全局默认。通过菜单栏的「默认轮盘」可以直接切换方案，指定应用的规则仍优先。切换前台应用会取消正在进行的手势。所有更改都自动保存在本机。
+
+在「轮盘方案」左下角可导入或导出单个 JSON 方案。用户主目录会缩写成 `~`。导出不含应用绑定和全局偏好，分享前仍请检查文件中的路径、网址和快捷指令名称。导入前可预览所有动作，确认后创建独立副本，不会自动执行或切换默认轮盘。
 
 ![按应用切换轮盘方案](Docs/Profiles.png)
 
@@ -84,7 +89,7 @@ swift test
 ./Scripts/package-macos.sh
 ```
 
-打包脚本在 `dist/` 生成通用 DMG 及 SHA-256 校验文件。GitHub Actions 的 **Test and package macOS** 工作流支持手动运行，产物位于该次运行的 Artifacts 区域，不自动发布 Release。
+打包脚本在 `dist/` 生成通用 DMG 及 SHA-256 校验文件。GitHub Actions 的 **Test and package macOS** 工作流手动运行时只生成构建产物。推送与应用版本匹配的正式版本标签会在验证通过后[创建 GitHub Release](Docs/Platforms.md#发布流程)。
 
 | 模块 | 职责 |
 | --- | --- |

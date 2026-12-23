@@ -8,6 +8,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var studio: NSWindow?
     private var item: NSStatusItem?
     private var pauseItem: NSMenuItem?
+    private var profilesItem: NSMenuItem?
     private var testingUI = false
 
     static func main() {
@@ -53,11 +54,17 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.delegate = self
         menu.addItem(entry("编辑轮盘…", #selector(showStudio), ","))
         menu.addItem(entry("试用轮盘", #selector(previewRing)))
+        let profiles = NSMenuItem(title: "默认轮盘", action: nil, keyEquivalent: "")
+        profiles.submenu = NSMenu()
+        profilesItem = profiles
+        menu.addItem(profiles)
         menu.addItem(.separator())
         let pause = entry("启用全局快捷键…", #selector(toggle))
         pauseItem = pause
         menu.addItem(pause)
         menu.addItem(.separator())
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        menu.addItem(entry("OrbitRing \(version) · 查看发布版本…", #selector(showReleases)))
         menu.addItem(entry("退出 OrbitRing", #selector(quit), "q"))
         status.menu = menu
 
@@ -89,12 +96,34 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return button
     }
 
-    func menuWillOpen(_ menu: NSMenu) {
+    func menuNeedsUpdate(_ menu: NSMenu) {
         model.refreshAccess()
+        let profiles = NSMenu()
+        for profile in model.config.profiles {
+            let choice = entry(profile.name, #selector(chooseProfile(_:)))
+            choice.representedObject = profile.id.uuidString
+            choice.state = profile.id == model.config.defaultID ? .on : .off
+            profiles.addItem(choice)
+        }
+        profilesItem?.title = "默认轮盘 · \(model.config.profiles[model.config.defaultIndex].name)"
+        profilesItem?.submenu = profiles
         switch model.access {
         case .running: pauseItem?.title = "暂停监听 \(model.config.trigger.title)"
         case .paused: pauseItem?.title = "恢复监听 \(model.config.trigger.title)"
         case .needsPermission, .reconnecting: pauseItem?.title = "启用全局快捷键…"
+        }
+    }
+
+    @objc private func chooseProfile(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? String, let id = UUID(uuidString: value),
+              model.config.profiles.contains(where: { $0.id == id }) else { return }
+        model.config.defaultID = id
+        model.edit(id)
+    }
+
+    @objc private func showReleases() {
+        if let url = URL(string: "https://github.com/powerless520/OrbitRing/releases/latest") {
+            NSWorkspace.shared.open(url)
         }
     }
 

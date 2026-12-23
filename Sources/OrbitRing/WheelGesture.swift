@@ -4,11 +4,13 @@ struct Flick {
     let start: CGPoint
     let time: TimeInterval
 
-    func qualifies(at point: CGPoint, time now: TimeInterval, size: CGFloat, screen: CGRect) -> Bool {
+    func qualifies(at point: CGPoint, time now: TimeInterval, size: CGFloat, screen: CGRect,
+                   span: CGFloat? = nil) -> Bool {
         let elapsed = now - time
         let distance = hypot(point.x - start.x, point.y - start.y)
         return (0.055...0.28).contains(elapsed) && distance >= max(80, size * 0.28)
-            && screen.contains(point) && screen.insetBy(dx: size/2 + 16, dy: size/2 + 16).contains(start)
+            && screen.contains(point)
+            && RingGeometry.center(near: start, frame: screen, diameter: span ?? size) == start
     }
 }
 

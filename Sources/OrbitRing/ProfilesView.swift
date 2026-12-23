@@ -10,6 +10,7 @@ struct ProfilesView: View {
     @State private var confirmDelete = false
     @State private var choosingApp = false
     @State private var error: String?
+    @State private var imported: WheelProfile?
     @State private var candidates: [AppRule] = []
 
     var body: some View {
@@ -29,6 +30,15 @@ struct ProfilesView: View {
                         }
                     }.padding(2)
                 }
+                HStack {
+                    Button { importLayout() } label: {
+                        Label("导入方案", systemImage: "square.and.arrow.down")
+                    }
+                    Spacer()
+                    Button { exportLayout() } label: {
+                        Label("导出方案", systemImage: "square.and.arrow.up")
+                    }
+                }.buttonStyle(StudioButton())
                 Text("选择要编辑的方案。未设置应用规则时，跨应用操作使用默认轮盘。")
                     .font(.system(size: 12)).foregroundStyle(Color.secondaryInk).lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true)
@@ -76,13 +86,46 @@ struct ProfilesView: View {
             }.padding(28)
         }
         .sheet(isPresented: $editingName) { nameEditor }
+        .sheet(item: $imported) { profile in
+            ImportReview(profile: profile) {
+                model.config.profiles.append(profile)
+                model.edit(profile.id)
+                imported = nil
+            }
+        }
         .alert("删除「\(model.editingProfile.name)」？", isPresented: $confirmDelete) {
             Button("取消", role: .cancel) {}
             Button("删除", role: .destructive) { model.deleteProfile() }
         } message: { Text("绑定它的应用将改用默认轮盘。") }
-        .alert("无法添加应用", isPresented: Binding(get: { error != nil }, set: { _ in error = nil })) {
+        .alert("无法完成操作", isPresented: Binding(get: { error != nil }, set: { _ in error = nil })) {
             Button("好") { error = nil }
         } message: { Text(error ?? "") }
+    }
+
+    private func importLayout() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "预览方案"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { imported = try ProfileArchive.read(from: url, existing: model.config.profiles) }
+        catch { self.error = error.localizedDescription }
+    }
+
+    private func exportLayout() {
+        let current = model.editingProfile
+        do {
+            let data = try ProfileArchive.encode(current)
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.json]
+            let safe = current.name.components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")
+            panel.nameFieldStringValue = "OrbitRing-\(safe).json"
+            panel.prompt = "导出"
+            panel.message = "只导出当前轮盘。文件包含动作路径、网址和快捷指令名称，分享前请检查内容。"
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            try data.write(to: url, options: .atomic)
+        } catch { self.error = error.localizedDescription }
     }
 
     private func row(_ profile: WheelProfile) -> some View {
@@ -259,5 +302,47 @@ struct ProfilesView: View {
             return
         }
         model.bind(AppRule(id: id, name: url.deletingPathExtension().lastPathComponent, profileID: model.editingID))
+    }
+}
+
+private struct ImportReview: View {
+    let profile: WheelProfile
+    let confirm: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            Text("导入「\(profile.name)」").font(.system(size: 19, weight: .bold)).lineLimit(2)
+            Text("请核对目标地址和快捷指令。导入会新增独立方案，不会执行动作、绑定应用或替换默认轮盘。")
+                .foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(profile.actions) { action in
+                        row(action)
+                        ForEach(action.children ?? []) { child in row(child).padding(.leading, 25) }
+                    }
+                }.padding(12)
+            }.frame(height: 270).background(Color.faint, in: RoundedRectangle(cornerRadius: 10))
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("导入新方案") { confirm() }.buttonStyle(StudioButton(primary: true))
+            }
+        }.padding(24).frame(width: 480)
+    }
+
+    private func row(_ item: RingAction) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: item.kind.symbol).foregroundStyle(Color.accent).frame(width: 20)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.displayName).fontWeight(.medium)
+                Text(item.kind.title).font(.caption).foregroundStyle(Color.secondaryInk)
+                if !item.target.isEmpty {
+                    Text(verbatim: item.target).font(.system(size: 12, design: .monospaced))
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer()
+        }
     }
 }

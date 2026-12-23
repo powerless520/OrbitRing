@@ -1,0 +1,84 @@
+import Foundation
+
+/// A single portable layout. Never import bindings, permission state, or default selection.
+struct ProfileArchive: Codable {
+    static let limit = 512 * 1024
+    let format: String
+    let version: Int
+    let profile: WheelProfile
+
+    enum Issue: LocalizedError {
+        case tooLarge, invalid, unsupported, incomplete(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .tooLarge: return "方案文件超过 512 KB。"
+            case .invalid: return "轮盘方案无效。请检查分区数量、名称和层级。"
+            case .unsupported: return "无法识别此文件，请选择 OrbitRing 导出的 JSON 方案。"
+            case .incomplete(let label): return "请检查「\(label)」的目标地址或名称。"
+            }
+        }
+    }
+
+    static func encode(_ source: WheelProfile, home: String = NSHomeDirectory()) throws -> Data {
+        try validate(source)
+        var portable = source
+        portable.actions = source.actions.map { normalized($0, home: home) }
+        let archive = Self(format: "OrbitRing", version: 1, profile: portable)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(archive)
+        guard data.count <= limit else { throw Issue.tooLarge }
+        return data
+    }
+
+    static func read(from file: URL, existing: [WheelProfile]) throws -> WheelProfile {
+        let info = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard info.isRegularFile == true else { throw Issue.invalid }
+        guard (info.fileSize ?? 0) <= limit else { throw Issue.tooLarge }
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        return try decode(handle.read(upToCount: limit + 1) ?? Data(), existing: existing)
+    }
+
+    static func decode(_ data: Data, existing: [WheelProfile]) throws -> WheelProfile {
+        guard data.count <= limit else { throw Issue.tooLarge }
+        guard let archive = try? JSONDecoder().decode(Self.self, from: data),
+              archive.format == "OrbitRing", archive.version == 1 else { throw Issue.unsupported }
+        let original = archive.profile
+        try validate(original)
+        let base = original.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var name = base
+        var n = 2
+        while existing.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+            let suffix = " (\(n))"
+            name = String(base.prefix(max(1, 24 - suffix.count))) + suffix
+            n += 1
+        }
+        return WheelProfile(name: name, actions: original.actions.map { normalized($0, home: "").duplicate() })
+    }
+
+    private static func normalized(_ item: RingAction, home: String) -> RingAction {
+        var result = item
+        if !item.kind.needsTarget {
+            result.target = ""
+        } else if !home.isEmpty, [.application, .folder, .terminal].contains(item.kind),
+                  item.target == home || item.target.hasPrefix(home + "/") {
+            result.target = "~" + item.target.dropFirst(home.count)
+        }
+        result.children = item.children?.map { normalized($0, home: home) }
+        return result
+    }
+
+    private static func validate(_ profile: WheelProfile) throws {
+        let forbidden = CharacterSet.controlCharacters.union(.newlines)
+        guard profile.isValid, profile.name.count <= 24, profile.name.rangeOfCharacter(from: forbidden) == nil
+        else { throw Issue.invalid }
+        for action in profile.actions + profile.actions.flatMap({ $0.children ?? [] }) {
+            guard action.validationMessage == nil, action.symbol.count <= 128, action.name.count <= 128,
+                  action.target.utf8.count <= 8192,
+                  [action.name, action.symbol, action.target].allSatisfy({ $0.rangeOfCharacter(from: forbidden) == nil })
+            else { throw Issue.incomplete(action.name.isEmpty ? action.kind.title : String(action.name.prefix(48))) }
+        }
+    }
+}
