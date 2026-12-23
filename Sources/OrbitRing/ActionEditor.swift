@@ -68,6 +68,10 @@ struct ActionEditor: View {
                 } else if selected.kind == .keyPress {
                     Text("在目标应用中唤出轮盘使用")
                         .font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
+                } else if selected.kind == .window {
+                    Button { model.preview() } label: {
+                        Label("试用布局", systemImage: "macwindow")
+                    }.buttonStyle(StudioButton()).help("预览目标区域，不移动真实窗口。")
                 } else {
                     Button { model.run(selected) } label: {
                         HStack(spacing: 7) {
@@ -97,6 +101,7 @@ private struct ActionFields: View {
     let recordingChanged: (Bool) -> Void
     @FocusState private var focused: Field?
     @State private var choosingKind = false
+    @State private var choosingIcon = false
     @State private var replaceWith: ActionKind?
     enum Field { case name, target }
 
@@ -107,7 +112,7 @@ private struct ActionFields: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: action.kind == .window ? 14 : 18) {
             VStack(alignment: .leading, spacing: 8) {
                 fieldTitle("动作类型")
                 Button { choosingKind = true } label: {
@@ -162,14 +167,16 @@ private struct ActionFields: View {
                           primaryButton: .destructive(Text("更换动作")) { action = RingAction(id: action.id, kind: kind) },
                           secondaryButton: .cancel(Text("取消")))
                 }
-                if !action.kind.needsTarget && ![.browser, .keyPress].contains(action.kind) {
+                if !action.kind.needsTarget && ![.browser, .keyPress, .window].contains(action.kind) {
                     Text(hint)
                         .font(.system(size: 12))
                         .foregroundStyle(Color.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if action.kind == .keyPress {
+            if action.kind == .window {
+                WindowPicker(action: $action)
+            } else if action.kind == .keyPress {
                 ChordField(action: $action, recordingChanged: recordingChanged)
             } else if action.kind == .browser {
                 VStack(alignment: .leading, spacing: 7) {
@@ -206,7 +213,16 @@ private struct ActionFields: View {
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
-                fieldTitle("显示名称")
+                HStack {
+                    fieldTitle("显示名称")
+                    Spacer()
+                    if action.kind == .window {
+                        Button { choosingIcon = true } label: {
+                            Label("更改图标", systemImage: action.displaySymbol)
+                        }.buttonStyle(.link).font(.system(size: 12))
+                            .popover(isPresented: $choosingIcon) { icons.frame(width: 290).padding(14) }
+                    }
+                }
                 HStack {
                     TextField(action.displayName, text: $action.name)
                         .font(.system(size: 14))
@@ -220,35 +236,39 @@ private struct ActionFields: View {
                     }
                 }.inputFrame(focused == .name)
             }
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    fieldTitle("图标")
-                    Spacer()
-                    if !action.symbol.isEmpty && action.symbol != action.kind.symbol {
-                        Button("默认图标") { action.symbol = "" }
-                            .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Color.accent)
-                    }
+            if action.kind != .window { icons }
+        }
+    }
+
+    private var icons: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                fieldTitle("图标")
+                Spacer()
+                if !action.symbol.isEmpty && action.symbol != action.kind.symbol {
+                    Button("默认图标") { action.symbol = "" }
+                        .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Color.accent)
                 }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 6), spacing: 9) {
-                    ForEach(symbols, id: \.self) { symbol in
-                        let chosen = action.displaySymbol == symbol
-                        Button { action.symbol = symbol } label: {
-                            Image(systemName: symbol)
-                                .font(.system(size: 17, weight: .regular))
-                                .foregroundStyle(chosen ? Color.accent : Color(hex: 0x52536a))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 37)
-                                .background(chosen ? Color.accent.opacity(0.10) : Color.faint,
-                                            in: RoundedRectangle(cornerRadius: 8))
-                                .overlay {
-                                    if chosen { RoundedRectangle(cornerRadius: 8).stroke(Color.accent, lineWidth: 1.5) }
-                                }
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(symbol)
-                        .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 6), spacing: 9) {
+                ForEach(symbols, id: \.self) { symbol in
+                    let chosen = action.displaySymbol == symbol
+                    Button { action.symbol = symbol } label: {
+                        Image(systemName: symbol)
+                            .font(.system(size: 17, weight: .regular))
+                            .foregroundStyle(chosen ? Color.accent : Color(hex: 0x52536a))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 37)
+                            .background(chosen ? Color.accent.opacity(0.10) : Color.faint,
+                                        in: RoundedRectangle(cornerRadius: 8))
+                            .overlay {
+                                if chosen { RoundedRectangle(cornerRadius: 8).stroke(Color.accent, lineWidth: 1.5) }
+                            }
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(symbol)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
             }
         }

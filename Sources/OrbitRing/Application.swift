@@ -352,6 +352,20 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             await settle()
             render("Productivity")
             model.deleteProfile()
+            model.addProfile(name: "窗口管理", preset: .windows)
+            model.selected = 6
+            await settle()
+            render("WindowLayouts")
+            let layoutWheel = RingView(config: model.config, items: model.items, size: 326,
+                                       active: 4, mode: .live, branch: 4, leaf: 2)
+            let layoutDemo = NSHostingView(rootView: layoutWheel.frame(width: 580, height: 580)
+                .background(Color(hex: 0xeceafa)).environment(\.colorScheme, .light))
+            layoutDemo.frame = NSRect(x: 0, y: 0, width: 580, height: 580)
+            studio.contentView?.addSubview(layoutDemo)
+            await settle()
+            render("WindowMore", layoutDemo)
+            layoutDemo.removeFromSuperview()
+            model.deleteProfile()
             model.selected = 1
             model.page = .appearance
             for theme in WheelTheme.allCases {

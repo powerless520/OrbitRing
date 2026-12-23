@@ -1,7 +1,7 @@
 import AppKit
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
-    case screenshot, captureClipboard, clipboardHistory, recentFiles, favorites, textTools
+    case screenshot, captureClipboard, window, clipboardHistory, recentFiles, favorites, textTools
     case folder, terminal, application, browser, website, keyPress, shortcut, trash, group
 
     var id: String { rawValue }
@@ -19,6 +19,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .screenshot: return "选区截图"
         case .captureClipboard: return "截到剪贴板"
+        case .window: return "窗口管理"
         case .favorites: return ToolSection.favorites.title
         case .recentFiles: return ToolSection.recent.title
         case .clipboardHistory: return ToolSection.clipboard.title
@@ -39,6 +40,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .screenshot: return "camera.viewfinder"
         case .captureClipboard: return "doc.on.clipboard"
+        case .window: return "macwindow"
         case .favorites: return ToolSection.favorites.icon
         case .recentFiles: return ToolSection.recent.icon
         case .clipboardHistory: return ToolSection.clipboard.icon
@@ -58,7 +60,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     var needsTarget: Bool {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
-             .favorites, .recentFiles, .clipboardHistory, .textTools: return false
+             .favorites, .recentFiles, .clipboardHistory, .textTools, .window: return false
         case .folder, .terminal, .application, .website, .shortcut: return true
         }
     }
@@ -66,7 +68,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     var placeholder: String {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
-             .favorites, .recentFiles, .clipboardHistory, .textTools: return ""
+             .favorites, .recentFiles, .clipboardHistory, .textTools, .window: return ""
         case .folder: return "~/Downloads"
         case .terminal: return "工作目录（可选）"
         case .application: return "/Applications/Example.app"
@@ -86,10 +88,11 @@ struct RingAction: Codable, Identifiable, Equatable {
     // nil follows the system. Store a bundle ID rather than a machine-specific app path.
     var browserID: String?
     var chord: KeyChord?
+    var placement: WindowPlacement?
     var children: [RingAction]?
 
     init(id: UUID = UUID(), kind: ActionKind, name: String = "", symbol: String = "", target: String = "",
-         browserID: String? = nil, chord: KeyChord? = nil) {
+         browserID: String? = nil, chord: KeyChord? = nil, placement: WindowPlacement? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -97,6 +100,7 @@ struct RingAction: Codable, Identifiable, Equatable {
         self.target = target
         self.browserID = browserID
         self.chord = chord
+        self.placement = kind == .window ? (placement ?? .left) : placement
         if kind == .group {
             children = Self.utilities
         }
@@ -178,6 +182,7 @@ struct RingAction: Codable, Identifiable, Equatable {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !label.isEmpty { return label }
         if kind == .browser { return "浏览器" }
+        if kind == .window { return placement?.title ?? kind.title }
         if kind == .keyPress {
             guard let chord, chord.isValid else { return "待录制" }
             return chord.title
@@ -194,12 +199,15 @@ struct RingAction: Codable, Identifiable, Equatable {
 
     var displaySymbol: String {
         guard !symbol.isEmpty, NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil
-        else { return kind.symbol }
+        else { return kind == .window ? (placement?.symbol ?? kind.symbol) : kind.symbol }
         return symbol
     }
 
     // Keep validation cheap while editing. Only access the actual file on execution.
     var validationMessage: String? {
+        if (kind == .window) != (placement != nil) || (kind == .window && !target.isEmpty) {
+            return "请重新选择窗口布局。"
+        }
         if kind == .keyPress, chord?.isValid != true { return "请先录制有效的快捷键。" }
         if kind != .keyPress && chord != nil { return "快捷键与动作类型不匹配。" }
         if let browserID, !kind.usesBrowser || !InstalledBrowser.validID(browserID) {
@@ -235,7 +243,7 @@ final class ActionRunner {
             onError(message)
             return
         }
-        guard action.kind != .keyPress else { return }
+        guard action.kind != .keyPress && action.kind != .window else { return }
         switch action.kind {
         case .screenshot, .captureClipboard:
             capture(toClipboard: action.kind == .captureClipboard, onError: onError)
@@ -293,7 +301,7 @@ final class ActionRunner {
         case .trash:
             try await workspace.open(URL.trashDirectory, configuration: config)
         case .screenshot, .captureClipboard, .shortcut, .group, .keyPress,
-             .favorites, .recentFiles, .clipboardHistory, .textTools:
+             .favorites, .recentFiles, .clipboardHistory, .textTools, .window:
             break
         }
     }

@@ -327,6 +327,9 @@ private struct ImportReview: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.displayName).fontWeight(.medium)
                 Text(item.kind.title).font(.caption).foregroundStyle(Color.secondaryInk)
+                if item.kind == .window, let placement = item.placement {
+                    Label(placement.title, systemImage: placement.symbol).foregroundStyle(Color.accent)
+                }
                 if item.kind == .keyPress, let chord = item.chord {
                     Text(chord.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.accent)
                 }

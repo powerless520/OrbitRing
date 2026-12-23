@@ -38,6 +38,10 @@ struct WheelProfile: Codable, Identifiable, Equatable {
         actions.contains { $0.kind == .keyPress || $0.children?.contains { $0.kind == .keyPress } == true }
     }
 
+    var hasWindowPlacement: Bool {
+        actions.contains { $0.kind == .window || $0.children?.contains { $0.kind == .window } == true }
+    }
+
     var isValid: Bool {
         func valid(_ items: [RingAction], root: Bool) -> Bool {
             Configuration.capacity.contains(items.count) &&
@@ -110,13 +114,12 @@ struct Configuration: Codable, Equatable {
         let enabled: Bool
     }
 
-    private static let storageKey = "orbit.configuration.v7"
+    private static let storageKey = "orbit.configuration.v8"
     static func load(from defaults: UserDefaults = .standard) -> Self {
         var config = Self()
-        let current = defaults.data(forKey: storageKey) ?? defaults.data(forKey: "orbit.configuration.v6")
-            ?? defaults.data(forKey: "orbit.configuration.v5")
-            ?? defaults.data(forKey: "orbit.configuration.v4")
-            ?? defaults.data(forKey: "orbit.configuration.v3")
+        let keys = [storageKey, "orbit.configuration.v7", "orbit.configuration.v6",
+                    "orbit.configuration.v5", "orbit.configuration.v4", "orbit.configuration.v3"]
+        let current = keys.lazy.compactMap { defaults.data(forKey: $0) }.first
         if let data = current ?? defaults.data(forKey: "orbit.configuration.v2") {
             guard let stored = try? JSONDecoder().decode(Self.self, from: data) else { return config }
             config = stored

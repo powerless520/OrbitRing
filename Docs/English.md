@@ -6,7 +6,7 @@ OrbitRing is a native radial launcher for macOS 14 or later. The UI is currently
 
 ## Build and run
 
-[Download the universal DMG](https://github.com/powerless520/OrbitRing/releases/download/v1.8.0/OrbitRing-1.8.0-macOS-universal.dmg) · [Latest release and checksum](https://github.com/powerless520/OrbitRing/releases/latest)
+[Download the universal DMG](https://github.com/powerless520/OrbitRing/releases/download/v1.9.0/OrbitRing-1.9.0-macOS-universal.dmg) · [Latest release and checksum](https://github.com/powerless520/OrbitRing/releases/latest)
 
 With Xcode or Swift 5.9+ command line tools installed, run these commands.
 
@@ -27,6 +27,16 @@ If you have a universal DMG, open it and drag OrbitRing to Applications. Quit an
 4. Select a sector to change its action. Drag sectors to swap them, or drop an application or folder from Finder. Choose **二级轮盘** to create a submenu. Hover over its parent for 250 ms and move outward to choose an item.
 5. Use **轮盘方案** to create profiles and assign apps. In **偏好设置**, adjust the trigger, size, sounds, and optional flick and haptic feedback.
 6. Use **导出方案** to save a single profile as JSON. Review paths, URLs and Shortcut names before sharing. **导入方案** previews the actions and adds a new copy without assigning it to apps or changing the default. Switch the default from the menu bar.
+
+## Window management
+
+Create a **窗口管理** profile and set it as the default or assign it to a specific app. You can also choose **窗口管理** as a sector action and pick any of the 13 layouts. Preview uses a sample frame and does not move any window.
+
+![Window layout editor](WindowLayouts.png)
+
+Grant Accessibility access for real window moves. Focus the target window, hold the trigger, check the highlighted area, then release. The preset puts Maximize at the top, left and right halves on the sides, and quarters on the diagonals. Hover over **更多** at the bottom to center, move to another display or restore the previous frame. Top and bottom halves are also available in the editor.
+
+Maximize fills the available desktop without entering macOS full screen. Extended displays are ordered left to right, then top to bottom. Some apps enforce minimum sizes or do not support resizing. Full-screen windows and dialogs are unsupported. Restore history is kept in memory for up to 32 windows and is never exported. Profiles with layout actions require v1.9.0 or later.
 
 ## Selected text tools
 

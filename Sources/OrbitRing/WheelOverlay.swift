@@ -22,6 +22,8 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     private var config = Configuration()
     private var dwell: DispatchWorkItem?
     private let audio: RingAudio
+    private let guide = WindowGuide()
+    private var plan: WindowPlan?
     private(set) var isPreview = false
 
     init(audio: RingAudio) {
@@ -29,7 +31,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         super.init()
     }
 
-    func present(at point: NSPoint, config: Configuration, items: [RingAction], preview: Bool,
+    func present(at point: NSPoint, config: Configuration, items: [RingAction], preview: Bool, plan: WindowPlan? = nil,
                  completion: @escaping (RingAction?) -> Void) {
         dismiss()
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main else {
@@ -37,6 +39,8 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
             return
         }
         self.config = config
+        self.plan = plan
+        guide.hide()
         isPreview = preview
         finish = completion
         aim = .init()
@@ -116,6 +120,9 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         gesture = state
         if previous != state.aim {
             aim = state.aim
+            if let item = state.selection, item.kind == .window, let placement = item.placement, let plan {
+                guide.show(placement, plan: plan, config: config, demo: isPreview)
+            } else { guide.hide() }
             dwell?.cancel()
             dwell = nil
             if let index = aim.leaf ?? aim.root {
@@ -146,6 +153,8 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
 
     func dismiss() { close(with: nil) }
 
+    func notice(_ message: String) { guide.notice(message) }
+
     func windowDidResignKey(_ notification: Notification) {
         if isPreview { dismiss() }
     }
@@ -153,6 +162,8 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     private func close(with action: RingAction?) {
         guard let window = panel, let completion = finish else { return }
         panel = nil
+        guide.hide()
+        plan = nil
         finish = nil
         dwell?.cancel()
         dwell = nil

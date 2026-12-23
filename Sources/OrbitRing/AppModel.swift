@@ -27,6 +27,7 @@ final class AppModel: ObservableObject {
     private var dismissToast: DispatchWorkItem?
     private let runner = ActionRunner()
     private let sender = KeySender()
+    private let windows = WindowManager()
     private var localInputActive = false
     let audio: RingAudio
     let tools: Toolbox
@@ -162,8 +163,10 @@ final class AppModel: ObservableObject {
             return
         }
         let target = !preview && profile.hasKeyPress ? KeySender.capture(front) : .unavailable
-        overlay.present(at: point, config: config, items: profile.actions, preview: preview) { [weak self] action in
+        let plan = profile.hasWindowPlacement ? windows.prepare(app: front, preview: preview, point: point) : nil
+        overlay.present(at: point, config: config, items: profile.actions, preview: preview, plan: plan) { [weak self] action in
             guard let self else { return }
+            defer { windows.clearTarget() }
             if preview {
                 monitor.isEnabled = config.enabled
                 refreshAccess()
@@ -174,6 +177,8 @@ final class AppModel: ObservableObject {
                 } else {
                     showToast("试用已取消，没有执行动作")
                 }
+            } else if let action, action.kind == .window, let placement = action.placement, action.validationMessage == nil {
+                windows.execute(placement) { [weak self] message in self?.overlay.notice(message) }
             } else if let action, action.kind == .keyPress, let chord = action.chord, action.validationMessage == nil {
                 sender.send(chord, to: target, trigger: config.trigger) { [weak self] issue in
                     if issue == .editor {
@@ -345,6 +350,7 @@ enum Preset: String, CaseIterable, Identifiable {
     case developer = "开发与文件"
     case editing = "文本编辑"
     case productivity = "日常效率"
+    case windows = "窗口管理"
     var id: String { rawValue }
 
     func items(copying profile: WheelProfile) -> [RingAction] {
@@ -352,6 +358,7 @@ enum Preset: String, CaseIterable, Identifiable {
         case .copy: return profile.actions.map { $0.duplicate() }
         case .original: return RingAction.defaults.map { $0.duplicate() }
         case .editing: return KeyChord.editorActions()
+        case .windows: return WindowPlacement.preset()
         case .productivity:
             return [RingAction(kind: .screenshot), RingAction(kind: .recentFiles),
                     RingAction(kind: .favorites), RingAction(kind: .browser),

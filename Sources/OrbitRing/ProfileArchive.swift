@@ -26,7 +26,8 @@ struct ProfileArchive: Codable {
         portable.actions = source.actions.map { normalized($0, home: home) }
         let items = portable.actions + portable.actions.flatMap { $0.children ?? [] }
         let needsBrowserSupport = items.contains { $0.kind == .browser || $0.browserID != nil }
-        let version = items.contains { $0.kind == .textTools } ? 5 :
+        let version = portable.hasWindowPlacement ? 6 :
+            items.contains { $0.kind == .textTools } ? 5 :
             items.contains { $0.kind.tool != nil } ? 4 :
             (items.contains { $0.kind == .keyPress } ? 3 : (needsBrowserSupport ? 2 : 1))
         let archive = Self(format: "OrbitRing", version: version, profile: portable)
@@ -49,10 +50,11 @@ struct ProfileArchive: Codable {
     static func decode(_ data: Data, existing: [WheelProfile]) throws -> WheelProfile {
         guard data.count <= limit else { throw Issue.tooLarge }
         guard let archive = try? JSONDecoder().decode(Self.self, from: data),
-              archive.format == "OrbitRing", (1...5).contains(archive.version) else { throw Issue.unsupported }
+              archive.format == "OrbitRing", (1...6).contains(archive.version) else { throw Issue.unsupported }
         var original = archive.profile
         try validate(original)
         let items = original.actions + original.actions.flatMap { $0.children ?? [] }
+        if archive.version < 6 && original.hasWindowPlacement { throw Issue.unsupported }
         if archive.version < 5 && items.contains(where: { $0.kind == .textTools }) { throw Issue.unsupported }
         if archive.version < 4 && items.contains(where: { $0.kind.tool != nil }) { throw Issue.unsupported }
         if archive.version < 3 && original.hasKeyPress { throw Issue.unsupported }

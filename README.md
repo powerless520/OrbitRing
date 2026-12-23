@@ -2,7 +2,7 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A customizable radial launcher for macOS. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.8.0/OrbitRing-1.8.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.8.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.9.0/OrbitRing-1.9.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.9.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#快捷操作">快捷操作</a> · <a href="#应用专属轮盘">应用专属轮盘</a> · <a href="Docs/Platforms.md">跨平台规划</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
@@ -49,6 +49,29 @@ open OrbitRing.app
 | 左上 | 框选截图并复制到剪贴板 |
 
 首次截图可能需要在「隐私与安全性 → 屏幕与系统录音」中另行授权。不使用截图时，无需授予该权限。
+
+## 窗口管理
+
+在「轮盘方案 → 新建」里选择「窗口管理」，设为默认轮盘或绑定目标应用。也可以将原有分区的动作类型切换到「窗口管理」，从 13 种布局里任选一种。升级不会替换已有轮盘。
+
+![窗口布局选择和八方向轮盘](Docs/WindowLayouts.png)
+
+1. 点击「试用布局」查看目标区域。试用使用示例窗口大小，不会移动真实窗口，也无需辅助功能权限。
+2. 跨应用调整需要「系统设置 → 隐私与安全性 → 辅助功能」中的 OrbitRing 授权。回到目标窗口，按住触发键，指向布局，确认高亮框后松键。回到圆心或按 Esc 取消。
+3. 在预设的底部「更多」停留约 250 毫秒，向外滑动选择居中、上一屏、下一屏或还原窗口。上下半屏可以在编辑器里自行添加。
+
+<p align="center"><img src="Docs/WindowMore.png" width="410" alt="更多布局的二级轮盘"></p>
+
+| 操作 | 行为 |
+| --- | --- |
+| 左右半屏、上下半屏、四角 | 以可用桌面为基准，避开菜单栏和 Dock。跨屏窗口以占用面积最大的显示器为准。 |
+| 最大化、居中 | 最大化填满可用桌面，不进入 macOS 全屏空间。居中尽量保留原尺寸。 |
+| 上一屏、下一屏 | 在扩展显示器之间循环切换，按目标屏幕可用空间等比换算各轴的位置与尺寸。仅一块显示器时给出提示。 |
+| 还原窗口 | 连续使用多次布局后，可回到首次调整前的窗口位置和大小。手动移动后重新布局会以新位置为起点，原显示器断开时尽量让标题栏保持可见。 |
+
+布局只对唤出轮盘时的前台窗口生效。窗口或焦点变化会取消操作。全屏窗口、对话框和部分应用自定义窗口可能无法调整，最小尺寸限制也可能让结果与预览略有差异。启用自动划词后，若系统返回选区，将优先出现划词轮盘。
+
+还原记录仅在当前 OrbitRing 会话中保存，最多记录最近 32 个已调整的窗口，不包含窗口标题或正文。轮盘 JSON 只保存布局操作，不含窗口坐标。含窗口布局的方案需使用 v1.9.0 或更高版本导入。
 
 ## 划词工具
 
@@ -197,6 +220,7 @@ swift test
 | `RingAudio.swift`、`SoundLibrary.swift`、`SoundEditor.swift` | 本地合成、导入和试听声音 |
 | `ClipboardHistory.swift`、`Toolbox.swift`、`ToolboxView.swift`、`ToolPanel.swift` | 效率工具、临时面板与登录项 |
 | `SelectionReader.swift`、`TextOperations.swift`、`TextWorkbench.swift`、`TextPanel.swift` | 选区读取、划词轮盘、文本转换与结果面板 |
+| `WindowLayout.swift`、`WindowManager.swift`、`WindowPicker.swift`、`WindowGuide.swift` | 布局计算、窗口定位、预览与还原 |
 
 从 1.0 升级后，原布局会成为「通用轮盘」，旧配置保留在原键下。由于临时签名会随代码变化，重新构建后 macOS 可能要求重新授权。
 

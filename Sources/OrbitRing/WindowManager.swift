@@ -1,0 +1,243 @@
+import AppKit
+import ApplicationServices
+
+extension WindowDesktop {
+    @MainActor static func current() -> Self {
+        let all = NSScreen.screens
+        let top = all.first?.frame.maxY ?? 0
+        let displays = all.map {
+            Screen(frame: flip($0.frame, at: top), visible: flip($0.visibleFrame, at: top))
+        }
+        return Self(screens: displays, primaryTop: top)
+    }
+}
+
+@MainActor
+protocol LayoutWindow {
+    func checkFocus() throws
+    func frame() throws -> CGRect
+    func permitsResize() -> Bool
+    func move(to point: CGPoint) throws
+    func resize(to size: CGSize) throws
+}
+
+/// All writes go to the original window handle. A focus change never redirects the operation.
+@MainActor
+enum WindowWriter {
+    static func apply(_ target: CGRect, before: CGRect, to window: LayoutWindow,
+                      workArea: CGRect, restoring: Bool) throws -> CGRect {
+        try window.checkFocus()
+        let start = try window.frame()
+        guard WindowDesktop.matches(start, before) else { throw LayoutIssue.focusChanged }
+        if WindowDesktop.matches(start, target) { return start }
+        let resize = start.size != target.size
+        if resize && !window.permitsResize() { throw LayoutIssue.unsupported }
+        do {
+            // Shrink first to avoid a large source frame blocking a move onto a smaller display.
+            let interim = CGSize(width: min(start.width, target.width), height: min(start.height, target.height))
+            if interim != start.size { try window.resize(to: interim) }
+            if start.origin != target.origin { try window.move(to: target.origin) }
+            if resize { try window.resize(to: target.size) }
+            let readback = try window.frame()
+            let anchor = restoring ? target.origin :
+                WindowDesktop.anchored(readback.size, target: target, in: workArea)
+            if readback.origin != anchor { try window.move(to: anchor) }
+            let final = try window.frame()
+            guard WindowDesktop.valid(final) else { throw LayoutIssue.failed }
+            return final
+        } catch {
+            // A partial write should not strand a window at an intermediate size.
+            if let partial = try? window.frame(), !WindowDesktop.matches(start, partial) {
+                try? window.move(to: start.origin)
+                if resize { try? window.resize(to: start.size) }
+                try? window.move(to: start.origin)
+            }
+            throw error
+        }
+    }
+}
+
+@MainActor
+private final class FocusedWindow: LayoutWindow {
+    struct Identity: Equatable {
+        let pid: pid_t
+        let element: AXUIElement
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.pid == rhs.pid && CFEqual(lhs.element, rhs.element)
+        }
+    }
+
+    let key: Identity
+    private var element: AXUIElement { key.element }
+
+    private static func focused(_ pid: pid_t) throws -> AXUIElement {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.08)
+        var result: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &result) == .success,
+              let result, CFGetTypeID(result) == AXUIElementGetTypeID() else { throw LayoutIssue.noWindow }
+        return result as! AXUIElement
+    }
+
+    init(_ app: NSRunningApplication?) throws {
+        guard let app, app.processIdentifier > 0, !app.isTerminated else { throw LayoutIssue.noWindow }
+        let pid = app.processIdentifier
+        guard pid != ProcessInfo.processInfo.processIdentifier else { throw LayoutIssue.ownWindow }
+        guard AXIsProcessTrusted() else { throw LayoutIssue.permission }
+        let window = try Self.focused(pid)
+        key = Identity(pid: pid, element: window)
+        AXUIElementSetMessagingTimeout(window, 0.08)
+        try checkState()
+    }
+
+    private func attribute(_ name: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+        return value
+    }
+
+    private func checkState() throws {
+        if attribute("AXFullScreen") as? Bool == true { throw LayoutIssue.fullScreen }
+        if attribute(kAXMinimizedAttribute) as? Bool == true { throw LayoutIssue.noWindow }
+        guard attribute(kAXRoleAttribute) as? String == kAXWindowRole as String else {
+            throw LayoutIssue.unsupported
+        }
+        if let role = attribute(kAXSubroleAttribute) as? String,
+           [kAXDialogSubrole as String, kAXSystemDialogSubrole as String, kAXFloatingWindowSubrole as String].contains(role) {
+            throw LayoutIssue.unsupported
+        }
+        guard writable(kAXPositionAttribute) else { throw LayoutIssue.unsupported }
+    }
+
+    func checkFocus() throws {
+        guard AXIsProcessTrusted() else { throw LayoutIssue.permission }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == key.pid,
+              let active = try? Self.focused(key.pid), CFEqual(active, element) else { throw LayoutIssue.focusChanged }
+        try checkState()
+    }
+
+    private func writable(_ name: String) -> Bool {
+        var settable = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(element, name as CFString, &settable) == .success && settable.boolValue
+    }
+
+    func permitsResize() -> Bool { writable(kAXSizeAttribute) }
+
+    func frame() throws -> CGRect {
+        guard let position = attribute(kAXPositionAttribute), let size = attribute(kAXSizeAttribute),
+              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
+        else { throw LayoutIssue.unsupported }
+        var point = CGPoint.zero, dimensions = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &point),
+              AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else { throw LayoutIssue.failed }
+        let rect = CGRect(origin: point, size: dimensions)
+        guard WindowDesktop.valid(rect) else { throw LayoutIssue.failed }
+        return rect
+    }
+
+    func move(to point: CGPoint) throws {
+        var value = point
+        guard let position = AXValueCreate(.cgPoint, &value),
+              AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, position) == .success
+        else { throw LayoutIssue.failed }
+    }
+
+    func resize(to size: CGSize) throws {
+        var value = size
+        guard let dimensions = AXValueCreate(.cgSize, &value),
+              AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, dimensions) == .success
+        else { throw LayoutIssue.failed }
+    }
+}
+
+struct WindowPlan {
+    let desktop: WindowDesktop
+    let frame: CGRect
+    let original: CGRect?
+
+    func destination(_ placement: WindowPlacement) throws -> CGRect {
+        try desktop.destination(placement, window: frame, original: original)
+    }
+
+    func previewFrame(_ placement: WindowPlacement) throws -> CGRect {
+        WindowDesktop.flip(try destination(placement), at: desktop.primaryTop)
+    }
+
+    @MainActor static func demo(at point: CGPoint) -> WindowPlan? {
+        let desktop = WindowDesktop.current()
+        let cursor = CGPoint(x: point.x, y: desktop.primaryTop - point.y)
+        guard let current = desktop.screens.first(where: { $0.frame.contains(cursor) }) ?? desktop.screens.first else {
+            return nil
+        }
+        let area = current.visible
+        let sample = area.insetBy(dx: floor(area.width * 0.2), dy: floor(area.height * 0.18))
+        return Self(desktop: desktop, frame: sample,
+                    original: sample.offsetBy(dx: -area.width * 0.11, dy: area.height * 0.09))
+    }
+}
+
+@MainActor
+final class WindowManager {
+    private var history = WindowHistory<FocusedWindow.Identity>()
+    private var current: FocusedWindow?
+    private var plan: WindowPlan?
+    private var issue: LayoutIssue?
+
+    func prepare(app: NSRunningApplication?, preview: Bool, point: CGPoint) -> WindowPlan? {
+        clearTarget()
+        if preview { return WindowPlan.demo(at: point) }
+        do {
+            let window = try FocusedWindow(app)
+            let layout = WindowPlan(desktop: .current(), frame: try window.frame(),
+                                    original: history.original(for: window.key))
+            current = window
+            plan = layout
+            return layout
+        } catch {
+            issue = error as? LayoutIssue ?? .failed
+            return nil
+        }
+    }
+
+    func clearTarget() {
+        current = nil
+        plan = nil
+        issue = nil
+    }
+
+    func execute(_ placement: WindowPlacement, notify: @escaping (String) -> Void) {
+        let target = current, snapshot = plan, problem = issue
+        clearTarget()
+        // Don't perform AX writes inside the input event callback.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if problem == .permission {
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = "允许 OrbitRing 调整窗口"
+                alert.informativeText = LayoutIssue.permission.message
+                alert.addButton(withTitle: "打开辅助功能设置")
+                alert.addButton(withTitle: "取消")
+                if alert.runModal() == .alertFirstButtonReturn { SelectionReader.requestPermission() }
+                return
+            }
+            do {
+                guard let target, let snapshot else { throw problem ?? LayoutIssue.noWindow }
+                guard snapshot.desktop == WindowDesktop.current() else { throw LayoutIssue.focusChanged }
+                let destination = try snapshot.destination(placement)
+                let screen = try snapshot.desktop.screenIndex(for: destination)
+                let area = snapshot.desktop.screens[screen].visible
+                let final = try WindowWriter.apply(destination, before: snapshot.frame, to: target,
+                                                   workArea: area, restoring: placement == .restore)
+                if placement == .restore && WindowDesktop.matches(destination, final) {
+                    history.clear(target.key)
+                } else if placement != .restore {
+                    history.remember(target.key, before: snapshot.frame, after: final)
+                }
+                if !WindowDesktop.matches(final, destination) { notify("应用限制了窗口尺寸或位置，已尽量贴合。") }
+            } catch {
+                notify((error as? LayoutIssue ?? .failed).message)
+            }
+        }
+    }
+}
