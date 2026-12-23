@@ -2,7 +2,7 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A customizable radial launcher for macOS. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.7.0/OrbitRing-1.7.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.7.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.8.0/OrbitRing-1.8.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.8.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#快捷操作">快捷操作</a> · <a href="#应用专属轮盘">应用专属轮盘</a> · <a href="Docs/Platforms.md">跨平台规划</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
@@ -49,6 +49,33 @@ open OrbitRing.app
 | 左上 | 框选截图并复制到剪贴板 |
 
 首次截图可能需要在「隐私与安全性 → 屏幕与系统录音」中另行授权。不使用截图时，无需授予该权限。
+
+## 划词工具
+
+在「效率工具 → 划词工具」里输入文字，或点击「示例」和「试用划词轮盘」。这里无需辅助功能权限。也可以在菜单栏或自定义分区中打开「划词工具」手动输入。
+
+![使用划词工具排版 JSON](Docs/TextTools.png)
+
+跨应用使用时，打开右上角「选中文字时使用划词轮盘」，允许 macOS 辅助功能权限，再回到目标应用中选中文字，按住轮盘触发键。指向一个分区松手，先预览结果，再决定是否复制或打开网页。没有选区、读取失败、安全输入或未授权时，仍使用原轮盘。设置了「在此应用中停用」的应用不会唤出任一轮盘。
+
+<p align="center"><img src="Docs/TextWheel.png" width="380" alt="翻译、搜索、大小写、JSON 和时间戳六个分区"></p>
+
+| 操作 | 用法 |
+| --- | --- |
+| 系统翻译 | 在支持的 macOS 14.4 及以上版本中点击「使用系统翻译」，由 macOS 处理。自行构建时需使用包含 Translation 框架的 Swift 6 工具链。 |
+| 网页翻译 | 选择目标语言后点击「打开 Google 翻译」，支持简体中文、英语、日语、韩语和法语。 |
+| 网页搜索 | 选择 Google、Bing 或百度，检查原文并点击对应的搜索按钮。 |
+| 大写、小写 | 本地转换大小写，保留空格和换行。 |
+| JSON | 本地格式化或压缩，只调整字符串外部的空白，保留字段顺序、数字原文与转义。最多嵌套 64 层。 |
+| 时间戳 | 在本机转换 Unix 秒、毫秒、含时区的 ISO 8601 或本地时间。可切换单位消除歧义，输出本地时间、UTC、秒和毫秒。 |
+
+<details><summary>查看系统翻译和网页翻译面板</summary>
+
+<p align="center"><img src="Docs/TextTranslation.png" width="610" alt="翻译方式选择和原文提交提示"></p>
+
+</details>
+
+自动划词默认关闭。开启后只在唤出轮盘时请求当前选区，最多 64 KB，不模拟复制，不把选区写入轮盘配置或导出文件。部分应用不向辅助功能提供选区，可用手动输入。网页按钮会将原文放入浏览器链接，可能留下浏览记录，请勿提交敏感信息。编码后的网页链接上限为 8 KB。含「划词工具」分区的方案需要 v1.8.0 及以上版本导入。
 
 ## 效率工具
 
@@ -143,7 +170,7 @@ open OrbitRing.app
 
 ## 隐私
 
-全局监听仅判断事件类型、修饰键状态、指针位置和前台应用标识，不记录键入的文字。快捷键录制仅在录制窗口获得焦点时进行，只保存用户确认的组合键。使用快捷键动作时，OrbitRing 通过辅助功能核对目标窗口，不读取窗口中的文本。剪贴板记录需单独开启。路径、网址、组合键、快捷指令名称和应用规则保存在本机。OrbitRing 不上传配置、剪贴板或文件列表，外部网站、应用和快捷指令按自身逻辑运行。
+全局监听仅判断事件类型、修饰键状态、指针位置和前台应用标识，不记录键入的文字。快捷键录制仅在录制窗口获得焦点时进行，只保存用户确认的组合键。发送快捷键时，OrbitRing 通过辅助功能核对目标窗口。自动划词和剪贴板历史分别需要主动开启。只有启用自动划词后，轮盘才会尝试读取前台应用的选中文字。路径、网址、组合键、快捷指令名称和应用规则保存在本机。OrbitRing 不上传配置、剪贴板历史或文件列表。系统翻译由 macOS 处理，网页搜索和网页翻译只在点击相应按钮后由浏览器打开。
 
 ## 开发和打包
 
@@ -169,6 +196,7 @@ swift test
 | `Appearance.swift`、`AppearanceEditor.swift` | 主题、桌面毛玻璃、高亮色与动效 |
 | `RingAudio.swift`、`SoundLibrary.swift`、`SoundEditor.swift` | 本地合成、导入和试听声音 |
 | `ClipboardHistory.swift`、`Toolbox.swift`、`ToolboxView.swift`、`ToolPanel.swift` | 效率工具、临时面板与登录项 |
+| `SelectionReader.swift`、`TextOperations.swift`、`TextWorkbench.swift`、`TextPanel.swift` | 选区读取、划词轮盘、文本转换与结果面板 |
 
 从 1.0 升级后，原布局会成为「通用轮盘」，旧配置保留在原键下。由于临时签名会随代码变化，重新构建后 macOS 可能要求重新授权。
 

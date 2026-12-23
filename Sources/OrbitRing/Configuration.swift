@@ -110,10 +110,11 @@ struct Configuration: Codable, Equatable {
         let enabled: Bool
     }
 
-    private static let storageKey = "orbit.configuration.v6"
+    private static let storageKey = "orbit.configuration.v7"
     static func load(from defaults: UserDefaults = .standard) -> Self {
         var config = Self()
-        let current = defaults.data(forKey: storageKey) ?? defaults.data(forKey: "orbit.configuration.v5")
+        let current = defaults.data(forKey: storageKey) ?? defaults.data(forKey: "orbit.configuration.v6")
+            ?? defaults.data(forKey: "orbit.configuration.v5")
             ?? defaults.data(forKey: "orbit.configuration.v4")
             ?? defaults.data(forKey: "orbit.configuration.v3")
         if let data = current ?? defaults.data(forKey: "orbit.configuration.v2") {

@@ -76,6 +76,7 @@ struct RingView: View {
         if active == nil { return "取消" }
         if groupSelected { return branch == nil ? "悬停展开" : "滑向外圈" }
         if mode == .preview { return previewHeld ? "松开体验" : "点击体验" }
+        if let active, items.indices.contains(active), items[active].kind == .textTools { return "松开预览" }
         return "松开执行"
     }
 

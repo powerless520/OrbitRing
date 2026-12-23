@@ -259,6 +259,7 @@ private struct ActionFields: View {
         case .captureClipboard: return "拖选屏幕区域，截图将复制到剪贴板。"
         case .clipboardHistory: return "打开剪贴板历史，选择文字重新复制。需在效率工具中开启。"
         case .favorites: return "打开本机收藏的文件、文件夹、应用和网址。"
+        case .textTools: return "打开手动输入面板。在效率工具中可另行启用选中文字后的专属轮盘。"
         case .recentFiles: return "查看最近使用的文稿、图片等文件，可一键收藏。"
         case .screenshot: return "拖选屏幕区域，截图将保存到桌面。"
         case .group: return "停留片刻展开 \(action.children?.count ?? 0) 个子分区，滑向外圈选择。"

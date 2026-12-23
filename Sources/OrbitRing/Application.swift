@@ -10,6 +10,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var pauseItem: NSMenuItem?
     private var profilesItem: NSMenuItem?
     private var toolPanel: ToolPanel?
+    private var textPanel: TextPanel?
     private var testingUI = false
 
     static func main() {
@@ -30,6 +31,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         #endif
         model.showTool = { [weak self] in self?.openPanel($0) }
+        model.showTextPanel = { [weak self] in self?.openText($0) }
         installMenu()
         model.start()
         if !Self.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent) { showStudio() }
@@ -45,6 +47,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationWillTerminate(_ notification: Notification) {
         if !testingUI {
+            textPanel?.dismissPanel()
             toolPanel?.dismissPanel()
             model.stop()
         }
@@ -68,6 +71,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(entry("编辑轮盘…", #selector(showStudio), ","))
         menu.addItem(entry("试用轮盘", #selector(previewRing)))
         let toolMenu = NSMenu(title: "效率工具")
+        toolMenu.addItem(entry("划词工具…", #selector(manualText)))
+        toolMenu.addItem(.separator())
         for section in ToolSection.allCases {
             let action = entry(section.title, #selector(openMenuTool(_:)))
             action.representedObject = section.rawValue
@@ -165,17 +170,37 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func openPanel(_ section: ToolSection) {
         guard studio?.attachedSheet == nil else { return }
+        textPanel?.dismissPanel()
         toolPanel?.dismissPanel()
         model.pauseForLocalInput(true)
         let panel = ToolPanel(store: model.tools, section: section, point: NSEvent.mouseLocation,
                               manage: { [weak self] selected in
             self?.model.tools.section = selected
+            self?.model.tools.showingText = false
             self?.manageTools()
         }, closed: { [weak self] in
             self?.toolPanel = nil
             self?.model.pauseForLocalInput(false)
         })
         toolPanel = panel
+        panel.makeKeyAndOrderFront(nil)
+        panel.orderFrontRegardless()
+    }
+
+    @objc private func manualText() {
+        DispatchQueue.main.async { [weak self] in self?.openText(.manual) }
+    }
+
+    private func openText(_ request: TextRequest) {
+        guard studio?.attachedSheet == nil else { return }
+        toolPanel?.dismissPanel()
+        textPanel?.dismissPanel()
+        model.pauseForLocalInput(true)
+        let panel = TextPanel(store: model.tools, request: request, point: NSEvent.mouseLocation) { [weak self] in
+            self?.textPanel = nil
+            self?.model.pauseForLocalInput(false)
+        }
+        textPanel = panel
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
     }
@@ -225,6 +250,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func showStudio() {
+        textPanel?.dismissPanel()
         toolPanel?.dismissPanel()
         if studio == nil { makeStudio() }
         model.refreshAccess()
@@ -235,6 +261,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func windowWillClose(_ notification: Notification) {
         if let closing = notification.object as? NSWindow, closing === studio {
+            model.tools.showingText = false
             NSApp.setActivationPolicy(.accessory)
         }
     }
@@ -287,6 +314,29 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.page = .tools
             await settle()
             render("Tools")
+            model.tools.showingText = true
+            await settle()
+            render("TextTools")
+            let textWheel = RingView(config: model.config, items: SelectionMenu.entries,
+                                     size: 375, active: 4, mode: .live)
+            let textDemo = NSHostingView(rootView: textWheel.frame(width: 470, height: 470)
+                .background(Color(hex: 0xeceafa)).environment(\.colorScheme, .light))
+            textDemo.frame = NSRect(x: 0, y: 0, width: 470, height: 470)
+            studio.contentView?.addSubview(textDemo)
+            await settle()
+            render("TextWheel", textDemo)
+            textDemo.removeFromSuperview()
+            let translation = NSHostingView(rootView: TextWorkbench(store: model.tools,
+                request: TextRequest(source: TextOperation.translate.sample, operation: .translate),
+                close: {}).padding(21).frame(width: 625, height: 516).background(.white)
+                .font(.system(size: 13)).foregroundStyle(Color.ink).environment(\.colorScheme, .light))
+            translation.frame = NSRect(x: 0, y: 0, width: 625, height: 516)
+            studio.contentView?.addSubview(translation)
+            await settle()
+            render("TextTranslation", translation)
+            translation.removeFromSuperview()
+            model.tools.showingText = false
+            await settle()
             let popover = NSHostingView(rootView: ToolBrowser(store: model.tools, section: .constant(.favorites),
                                                              dismissPanel: {}, manage: {})
                 .padding(19).background(.white).frame(width: 514, height: 436)

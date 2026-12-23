@@ -15,10 +15,25 @@ struct ToolboxView: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 16) {
                 Text("效率工具").font(.system(size: 19, weight: .bold)).padding(.bottom, 5)
+                Button { store.showingText = true } label: {
+                    HStack(spacing: 11) {
+                        Image(systemName: "text.cursor").font(.system(size: 16)).frame(width: 20)
+                        Text("划词工具").font(.system(size: 14, weight: .medium))
+                        Spacer()
+                        if store.automaticSelection {
+                            Text("已开启").font(.caption).foregroundStyle(Color.accent)
+                        }
+                    }
+                    .foregroundStyle(store.showingText ? Color.accent : Color.ink)
+                    .padding(.horizontal, 13).frame(height: 44)
+                    .background(store.showingText ? Color.accent.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
                 ForEach(ToolSection.allCases) { tab in
-                    let selected = store.section == tab
+                    let selected = !store.showingText && store.section == tab
                     Button {
                         store.section = tab
+                        store.showingText = false
                     } label: {
                         HStack(spacing: 11) {
                             Image(systemName: tab.icon).font(.system(size: 16)).frame(width: 20)
@@ -34,7 +49,8 @@ struct ToolboxView: View {
                         .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                Text("在「轮盘方案」中新建「日常效率」，或给现有分区指定这些动作。")
+                Text(store.showingText ? "启用划词轮盘后，在其他应用选中文字再按住触发键。也可直接在右侧输入。" :
+                    "在「轮盘方案」中新建「日常效率」，或给现有分区指定这些动作。")
                     .font(.system(size: 12)).foregroundStyle(Color.secondaryInk).lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 6)
                 Spacer()
@@ -71,8 +87,13 @@ struct ToolboxView: View {
             }
             .padding(24).frame(width: 270).background(Color(hex: 0xf7f7fc))
             Color.line.frame(width: 1)
-            ToolBrowser(store: store, section: $store.section)
-                .padding(.horizontal, 27).padding(.vertical, 24)
+            Group {
+                if store.showingText {
+                    TextWorkbench(store: store)
+                } else {
+                    ToolBrowser(store: store, section: $store.section)
+                }
+            }.padding(.horizontal, 27).padding(.vertical, 24)
         }
         .onAppear { store.refreshLogin() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

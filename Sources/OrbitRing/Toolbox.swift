@@ -137,6 +137,14 @@ final class Toolbox: NSObject, ObservableObject {
     let clipboard: ClipboardHistory
     private let defaults: UserDefaults?
     @Published var section: ToolSection = .favorites
+    @Published var showingText = false
+    @Published private(set) var automaticSelection: Bool
+    var previewText: ((@escaping (TextOperation) -> Void) -> Void)?
+
+    func setAutomaticSelection(_ active: Bool) {
+        automaticSelection = active
+        defaults?.set(active, forKey: "orbit.text.automatic")
+    }
     @Published private(set) var favorites: FavoriteList {
         didSet { favorites.save(defaults) }
     }
@@ -150,6 +158,7 @@ final class Toolbox: NSObject, ObservableObject {
 
     init(defaults: UserDefaults? = .standard) {
         self.defaults = defaults
+        self.automaticSelection = defaults?.bool(forKey: "orbit.text.automatic") ?? false
         self.clipboard = ClipboardHistory(defaults: defaults)
         self.favorites = FavoriteList(defaults: defaults)
         super.init()

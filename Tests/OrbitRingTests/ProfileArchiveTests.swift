@@ -21,7 +21,7 @@ final class ProfileArchiveTests: XCTestCase {
     }
 
     func testInvalidVersionsMalformedAndOversizedFiles() throws {
-        let unknown = ProfileArchive(format: "OrbitRing", version: 5, profile: .original())
+        let unknown = ProfileArchive(format: "OrbitRing", version: 6, profile: .original())
         XCTAssertThrowsError(try ProfileArchive.decode(JSONEncoder().encode(unknown), existing: []))
         XCTAssertThrowsError(try ProfileArchive.decode(Data("{".utf8), existing: []))
         XCTAssertThrowsError(try ProfileArchive.decode(Data(count: ProfileArchive.limit + 1), existing: []))

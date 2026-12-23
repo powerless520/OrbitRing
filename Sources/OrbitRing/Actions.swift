@@ -1,7 +1,7 @@
 import AppKit
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
-    case screenshot, captureClipboard, clipboardHistory, recentFiles, favorites
+    case screenshot, captureClipboard, clipboardHistory, recentFiles, favorites, textTools
     case folder, terminal, application, browser, website, keyPress, shortcut, trash, group
 
     var id: String { rawValue }
@@ -22,6 +22,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .favorites: return ToolSection.favorites.title
         case .recentFiles: return ToolSection.recent.title
         case .clipboardHistory: return ToolSection.clipboard.title
+        case .textTools: return "划词工具"
         case .folder: return "打开文件夹"
         case .terminal: return "打开终端"
         case .application: return "打开应用"
@@ -41,6 +42,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .favorites: return ToolSection.favorites.icon
         case .recentFiles: return ToolSection.recent.icon
         case .clipboardHistory: return ToolSection.clipboard.icon
+        case .textTools: return "text.cursor"
         case .folder: return "folder"
         case .terminal: return "terminal"
         case .application: return "app"
@@ -56,7 +58,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     var needsTarget: Bool {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
-             .favorites, .recentFiles, .clipboardHistory: return false
+             .favorites, .recentFiles, .clipboardHistory, .textTools: return false
         case .folder, .terminal, .application, .website, .shortcut: return true
         }
     }
@@ -64,7 +66,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     var placeholder: String {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
-             .favorites, .recentFiles, .clipboardHistory: return ""
+             .favorites, .recentFiles, .clipboardHistory, .textTools: return ""
         case .folder: return "~/Downloads"
         case .terminal: return "工作目录（可选）"
         case .application: return "/Applications/Example.app"
@@ -291,7 +293,7 @@ final class ActionRunner {
         case .trash:
             try await workspace.open(URL.trashDirectory, configuration: config)
         case .screenshot, .captureClipboard, .shortcut, .group, .keyPress,
-             .favorites, .recentFiles, .clipboardHistory:
+             .favorites, .recentFiles, .clipboardHistory, .textTools:
             break
         }
     }

@@ -31,6 +31,7 @@ final class AppModel: ObservableObject {
     let audio: RingAudio
     let tools: Toolbox
     var showTool: ((ToolSection) -> Void)?
+    var showTextPanel: ((TextRequest) -> Void)?
 
     private lazy var monitor = TriggerMonitor(
         onShow: { [weak self] point in self?.begin(at: point, preview: false) },
@@ -50,6 +51,7 @@ final class AppModel: ObservableObject {
 
     func start() {
         tools.start()
+        tools.previewText = { [weak self] completion in self?.previewText(completion) }
         monitor.interruptDelivery = { [weak self] in self?.sender.cancel() }
         monitor.layoutDiameter = { [weak self] bundle in
             guard let self, let profile = config.profile(for: bundle) else { return nil }
@@ -123,6 +125,18 @@ final class AppModel: ObservableObject {
         begin(at: NSEvent.mouseLocation, preview: true)
     }
 
+    private func previewText(_ completion: @escaping (TextOperation) -> Void) {
+        guard !overlay.isPreview && !localInputActive else { return }
+        monitor.cancel()
+        monitor.isEnabled = false
+        overlay.present(at: NSEvent.mouseLocation, config: config, items: SelectionMenu.entries, preview: true) { [weak self] item in
+            guard let self else { return }
+            synchronize()
+            refreshAccess()
+            if let item, let operation = SelectionMenu.operation(for: item) { completion(operation) }
+        }
+    }
+
     func replay() {
         replayID += 1
     }
@@ -136,6 +150,17 @@ final class AppModel: ObservableObject {
         }
         let front = NSWorkspace.shared.frontmostApplication
         guard let profile = preview ? editingProfile : config.profile(for: front?.bundleIdentifier) else { return }
+        if let source = SelectionReader.read(front: front, enabled: tools.automaticSelection, preview: preview) {
+            overlay.present(at: point, config: config, items: SelectionMenu.entries, preview: false) { [weak self] item in
+                guard let item, let op = SelectionMenu.operation(for: item) else { return }
+                let request = TextRequest(source: source, operation: op)
+                DispatchQueue.main.async { [weak self] in
+                    guard front?.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+                    self?.showTextPanel?(request)
+                }
+            }
+            return
+        }
         let target = !preview && profile.hasKeyPress ? KeySender.capture(front) : .unavailable
         overlay.present(at: point, config: config, items: profile.actions, preview: preview) { [weak self] action in
             guard let self else { return }
@@ -172,6 +197,10 @@ final class AppModel: ObservableObject {
     }
 
     func run(_ action: RingAction) {
+        if action.kind == .textTools {
+            DispatchQueue.main.async { [weak self] in self?.showTextPanel?(.manual) }
+            return
+        }
         if let section = action.kind.tool {
             DispatchQueue.main.async { [weak self] in self?.showTool?(section) }
             return

@@ -40,10 +40,11 @@ final class ToolPanel: NSPanel {
         setFrame(frame, display: false)
     }
 
-    static func bounds(near point: CGPoint, in visibleFrame: CGRect) -> CGRect {
+    static func bounds(near point: CGPoint, in visibleFrame: CGRect,
+                       size: CGSize = CGSize(width: 514, height: 436)) -> CGRect {
         let area = visibleFrame.insetBy(dx: 12, dy: 12)
-        let width = min(514, area.width)
-        let height = min(436, area.height)
+        let width = min(size.width, area.width)
+        let height = min(size.height, area.height)
         return CGRect(x: max(area.minX, min(area.maxX - width, point.x - width/2)),
                       y: max(area.minY, min(area.maxY - height, point.y - height + 44)),
                       width: width, height: height)

@@ -26,7 +26,8 @@ struct ProfileArchive: Codable {
         portable.actions = source.actions.map { normalized($0, home: home) }
         let items = portable.actions + portable.actions.flatMap { $0.children ?? [] }
         let needsBrowserSupport = items.contains { $0.kind == .browser || $0.browserID != nil }
-        let version = items.contains { $0.kind.tool != nil } ? 4 :
+        let version = items.contains { $0.kind == .textTools } ? 5 :
+            items.contains { $0.kind.tool != nil } ? 4 :
             (items.contains { $0.kind == .keyPress } ? 3 : (needsBrowserSupport ? 2 : 1))
         let archive = Self(format: "OrbitRing", version: version, profile: portable)
         let encoder = JSONEncoder()
@@ -48,10 +49,11 @@ struct ProfileArchive: Codable {
     static func decode(_ data: Data, existing: [WheelProfile]) throws -> WheelProfile {
         guard data.count <= limit else { throw Issue.tooLarge }
         guard let archive = try? JSONDecoder().decode(Self.self, from: data),
-              archive.format == "OrbitRing", (1...4).contains(archive.version) else { throw Issue.unsupported }
+              archive.format == "OrbitRing", (1...5).contains(archive.version) else { throw Issue.unsupported }
         var original = archive.profile
         try validate(original)
         let items = original.actions + original.actions.flatMap { $0.children ?? [] }
+        if archive.version < 5 && items.contains(where: { $0.kind == .textTools }) { throw Issue.unsupported }
         if archive.version < 4 && items.contains(where: { $0.kind.tool != nil }) { throw Issue.unsupported }
         if archive.version < 3 && original.hasKeyPress { throw Issue.unsupported }
         if archive.version == 1 {
@@ -85,7 +87,7 @@ struct ProfileArchive: Codable {
         guard profile.isValid, profile.name.count <= 24, profile.name.rangeOfCharacter(from: forbidden) == nil
         else { throw Issue.invalid }
         for action in profile.actions + profile.actions.flatMap({ $0.children ?? [] }) {
-            if action.kind.tool != nil && !action.target.isEmpty { throw Issue.invalid }
+            if (action.kind.tool != nil || action.kind == .textTools) && !action.target.isEmpty { throw Issue.invalid }
             guard action.validationMessage == nil, action.symbol.count <= 128, action.name.count <= 128,
                   action.target.utf8.count <= 8192,
                   [action.name, action.symbol, action.target].allSatisfy({ $0.rangeOfCharacter(from: forbidden) == nil })
