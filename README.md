@@ -1,0 +1,98 @@
+<p align="center"><img src="Docs/Icon.png" width="108" alt="OrbitRing"></p>
+<h1 align="center">OrbitRing</h1>
+<p align="center">按住快捷键，指向工具，松开执行。<br>A customizable radial launcher for macOS. Hold, point, release.</p>
+<p align="center"><a href="#安装">安装</a> · <a href="#快捷操作">快捷操作</a> · <a href="#应用专属轮盘">应用专属轮盘</a> · <a href="Docs/Platforms.md">跨平台规划</a> · <a href="Docs/English.md">English</a></p>
+
+![OrbitRing 轮盘编辑器](Docs/Editor.png)
+
+## 安装
+
+当前版本支持 **macOS 14 及以上**，可构建 Apple 芯片和 Intel Mac 通用版。界面语言为简体中文。Windows、Linux 仍在规划中。
+
+### 从源码安装
+
+安装 Xcode 或包含 Swift 5.9 及以上版本的命令行工具。在终端执行以下命令。
+
+```sh
+git clone https://github.com/powerless520/OrbitRing.git
+cd OrbitRing
+./build.sh
+open OrbitRing.app
+```
+
+默认针对本机架构编译，生成的 `OrbitRing.app` 可直接运行。长期使用建议先把应用拖入「应用程序」再授权。升级时先从菜单栏退出旧版，替换原应用，再重新启动。
+
+### 使用 DMG
+
+若已取得 `OrbitRing-版本号-macOS-universal.dmg`，双击磁盘映像，将 OrbitRing 拖到 Applications，再从「应用程序」启动。通过本项目脚本生成的应用仅做本地临时签名，未使用 Developer ID 签名或 Apple 公证。如果系统阻止运行，请从经过检查的源码在本机编译。
+
+## 快捷操作
+
+1. 在编辑器中点击「试用轮盘」。可以按住 ⌥ Option 移动后松开，也可以点击分区。试用不执行实际动作，无需授权。
+2. 点击右上角「启用全局快捷键」，在「系统设置 → 隐私与安全性 → 输入监控」中允许 OrbitRing。若系统提示重启应用，请从菜单栏退出后再打开。
+3. 看到「监听中」后，在其他应用中按住 **⌥ Option 约 220 毫秒**，将鼠标移向高亮分区，**松键执行**。无需点击鼠标。
+4. 想取消时，移回圆心再松开，或按 Esc。鼠标点击、滚动和其他快捷键也会取消。OrbitRing 不拦截事件，下层应用仍能收到点击和按键。
+
+关闭编辑器后应用常驻菜单栏，可随时暂停、恢复、编辑或退出。屏幕边缘的轮盘会向内移动，此时需要把鼠标移入实际分区。
+
+| 默认方向 | 动作 |
+| --- | --- |
+| 上 | 框选截图，PNG 保存至桌面 |
+| 右上 | 打开下载文件夹 |
+| 右下 | 打开系统终端，可指定工作目录 |
+| 下 | 打开 Safari，可替换为其他应用 |
+| 左下 | 在访达打开主目录 |
+| 左上 | 框选截图并复制到剪贴板 |
+
+首次截图可能需要在「隐私与安全性 → 屏幕与系统录音」中另行授权。不使用截图时，无需授予该权限。
+
+## 自定义动作
+
+- **编辑轮盘**。每层容纳 3 到 8 个分区。拖动分区交换位置，或把一个应用、文件夹从访达拖到分区上，确认后替换。右侧可以改名称、图标与目标。「运行此动作」会实际执行。
+- **二级轮盘**。将动作类型改为「二级轮盘」，点击「编辑二级轮盘」设置子分区。按住触发键时，在带箭头的分区停留约 250 毫秒，再向外滑到子分区松手。停在父分区直接松手不会执行动作。
+- **接入自动化**。在 macOS「快捷指令」应用里创建指令，例如「进入开发」依次打开项目目录、编辑器与文档。在轮盘中选择「运行快捷指令」，填写相同的名称。请核对指令内容后再运行。
+- **快速划选**。在「偏好设置」中手动开启。按住触发键迅速向目标方向移动，达到距离要求即可提前唤出，不必等满延时。屏幕边缘或短距离移动仍采用普通长按。
+- **触发与反馈**。可设置 Option、Control、Shift 或 Option + Command，调整按住时长、直径、高亮色和声音。可选触控板触觉反馈，需要设备支持。快速划选与触觉反馈默认关闭。
+
+<p align="center"><img src="Docs/Outer.png" width="460" alt="二级轮盘向外展开，选中下载文件夹"></p>
+
+## 应用专属轮盘
+
+「轮盘方案」里可以复制当前布局、从基础工具开始，或使用「开发与文件」预设。选中方案后点击「添加应用」，可以从正在运行的应用或访达中选择。每个应用可绑定一个方案，也可以选择「在此应用中停用」。
+
+编辑某个方案不会自动将其设为全局默认。未设置规则的应用使用默认轮盘。切换前台应用会取消正在进行的手势。所有更改都自动保存在本机。
+
+![按应用切换轮盘方案](Docs/Profiles.png)
+
+<details><summary>查看偏好设置</summary>
+
+![偏好设置](Docs/Settings.png)
+
+</details>
+
+## 隐私
+
+OrbitRing 在本机判断按键事件类型、修饰键状态、指针位置和前台应用标识。它不读取输入字符、不记录按键内容，也不上传轮盘配置。路径、网址、快捷指令名称和应用规则保存在 macOS 用户偏好中。打开的网站、外部应用和快捷指令会按自身逻辑运行。
+
+## 开发和打包
+
+本项目使用 Swift、AppKit 与 SwiftUI，无第三方运行时依赖。可通过 Xcode 打开 `Package.swift`。
+
+```sh
+swift test
+./build.sh --universal
+./Scripts/package-macos.sh
+```
+
+打包脚本在 `dist/` 生成通用 DMG 及 SHA-256 校验文件。GitHub Actions 的 **Test and package macOS** 工作流支持手动运行，产物位于该次运行的 Artifacts 区域，不自动发布 Release。
+
+| 模块 | 职责 |
+| --- | --- |
+| `TriggerMonitor.swift` | 监听修饰键、处理组合键和手势取消 |
+| `Geometry.swift`、`WheelGesture.swift` | 区域命中、快速划选、二级轮盘状态 |
+| `WheelOverlay.swift`、`RingView.swift` | 悬浮窗口和轮盘绘制 |
+| `Configuration.swift`、`ProfilesView.swift` | 配置迁移、方案和应用规则 |
+| `Actions.swift`、`ActionEditor.swift` | 动作定义、输入校验、执行和编辑 |
+| `RingAudio.swift` | 本地合成界面提示音 |
+
+从 1.0 升级后，原布局会成为「通用轮盘」，旧配置保留在原键下。由于临时签名会随代码变化，重新构建后 macOS 可能要求重新授权。

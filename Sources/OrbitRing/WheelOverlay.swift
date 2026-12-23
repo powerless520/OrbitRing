@@ -1,0 +1,210 @@
+import AppKit
+import SwiftUI
+
+private final class OrbitPanel: NSPanel {
+    var testing = false
+    override var canBecomeKey: Bool { testing }
+    override var canBecomeMain: Bool { false }
+    var handleEvent: ((NSEvent) -> Bool)?
+    override func sendEvent(_ event: NSEvent) {
+        if handleEvent?(event) != true { super.sendEvent(event) }
+    }
+}
+
+@MainActor
+final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
+    @Published private(set) var aim = WheelGesture.Aim()
+    @Published private(set) var pointer: CGPoint?
+    @Published private(set) var held = false
+    private var panel: OrbitPanel?
+    private var finish: ((RingAction?) -> Void)?
+    private var gesture: WheelGesture?
+    private var config = Configuration()
+    private var dwell: DispatchWorkItem?
+    private let audio: RingAudio
+    private(set) var isPreview = false
+
+    init(audio: RingAudio) {
+        self.audio = audio
+        super.init()
+    }
+
+    func present(at point: NSPoint, config: Configuration, items: [RingAction], preview: Bool,
+                 completion: @escaping (RingAction?) -> Void) {
+        dismiss()
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main else {
+            completion(nil)
+            return
+        }
+        self.config = config
+        isPreview = preview
+        finish = completion
+        aim = .init()
+        pointer = nil
+        held = false
+        let frame = screen.frame
+        let ratio = items.contains(where: { $0.kind == .group }) ? 1.58 : 1
+        self.config.size = min(config.size, (min(frame.width, frame.height) - 40)/ratio)
+        let state = WheelGesture(items: items, size: self.config.size, origin: point, frame: frame, preview: preview)
+        gesture = state
+        let center = state.center
+        let half = state.span / 2 + 36
+        let rect = preview ? frame : NSRect(x: center.x - half, y: center.y - half,
+                                            width: half * 2, height: half * 2)
+        let window = OrbitPanel(contentRect: rect, styleMask: preview ? [.borderless] : [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+        window.testing = preview
+        window.ignoresMouseEvents = !preview
+        window.acceptsMouseMovedEvents = preview
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.hidesOnDeactivate = false
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
+        window.level = .popUpMenu
+        window.delegate = self
+        let ringPosition = CGPoint(x: center.x - rect.minX, y: rect.maxY - center.y)
+        let stage = Stage(overlay: self, config: self.config, items: items,
+                          preview: preview, point: ringPosition, bounds: rect.size)
+        window.contentView = NSHostingView(rootView: stage)
+        window.setFrame(rect, display: false)
+        panel = window
+        if preview {
+            window.handleEvent = { [weak self] event in self?.handlePreview(event) ?? false }
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            window.orderFrontRegardless()
+        }
+        audio.open()
+    }
+
+    private func handlePreview(_ event: NSEvent) -> Bool {
+        switch event.type {
+        case .keyDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
+            dismiss()
+        case .mouseMoved, .leftMouseDragged:
+            move(to: NSEvent.mouseLocation)
+        case .leftMouseDown: break
+        case .leftMouseUp:
+            move(to: NSEvent.mouseLocation)
+            if aim.root != nil, gesture?.selection == nil { return true }
+            release(at: NSEvent.mouseLocation)
+        case .flagsChanged:
+            let modifiers = event.modifierFlags.intersection([.option, .control, .shift, .command])
+            let wanted: NSEvent.ModifierFlags
+            switch config.trigger {
+            case .option: wanted = .option
+            case .control: wanted = .control
+            case .shift: wanted = .shift
+            case .optionCommand: wanted = [.option, .command]
+            }
+            if !modifiers.isSubset(of: wanted) { dismiss() }
+            else if modifiers == wanted { held = true }
+            else if held { release(at: NSEvent.mouseLocation) }
+        default: return false
+        }
+        return true
+    }
+
+    func move(to point: NSPoint) {
+        guard panel != nil, var state = gesture else { return }
+        let previous = aim
+        state.track(point, time: ProcessInfo.processInfo.systemUptime)
+        gesture = state
+        if previous != state.aim {
+            aim = state.aim
+            dwell?.cancel()
+            dwell = nil
+            if let index = aim.leaf ?? aim.root {
+                audio.hover(index)
+                if config.haptics {
+                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                }
+            }
+        }
+        if state.awaitingBranch && dwell == nil {
+            let item = DispatchWorkItem { [weak self] in
+                self?.dwell = nil
+                self?.move(to: NSEvent.mouseLocation)
+            }
+            dwell = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + WheelGesture.dwell + 0.01, execute: item)
+        }
+        if aim.root != nil {
+            pointer = CGPoint(x: 0.5 + (point.x - state.center.x)/config.size,
+                              y: 0.5 + (state.center.y - point.y)/config.size)
+        } else if pointer != nil { pointer = nil }
+    }
+
+    func release(at point: NSPoint) {
+        move(to: point)
+        close(with: gesture?.selection)
+    }
+
+    func dismiss() { close(with: nil) }
+
+    func windowDidResignKey(_ notification: Notification) {
+        if isPreview { dismiss() }
+    }
+
+    private func close(with action: RingAction?) {
+        guard let window = panel, let completion = finish else { return }
+        panel = nil
+        finish = nil
+        dwell?.cancel()
+        dwell = nil
+        gesture = nil
+        isPreview = false
+        window.handleEvent = nil
+        window.delegate = nil
+        window.orderOut(nil)
+        window.contentView = nil
+        if action != nil { audio.confirm() } else { audio.cancel() }
+        completion(action)
+    }
+}
+
+private struct Stage: View {
+    @ObservedObject var overlay: WheelOverlay
+    let config: Configuration
+    let items: [RingAction]
+    let preview: Bool
+    let point: CGPoint
+    let bounds: CGSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var open = false
+
+    private var instruction: String {
+        if overlay.held { return "试用中   ·   移动选择，松键体验   ·   Esc 退出" }
+        return "试用中   ·   按住 \(config.trigger.title) 或点击选择   ·   Esc 退出"
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if preview {
+                Color.ink.opacity(0.31)
+                let span = WheelGesture.diameter(config.size, items: items)
+                let below = point.y + span/2 + 40
+                let above = point.y - span/2 - 40
+                Text(instruction)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .background(Color.ink.opacity(0.93), in: Capsule())
+                    .position(x: min(bounds.width - 215, max(215, point.x)),
+                              y: below < bounds.height - 28 ? below : max(25, above))
+            }
+            RingView(config: config, items: items, size: config.size, active: overlay.aim.root,
+                     mode: preview ? .preview : .live, branch: overlay.aim.branch,
+                     leaf: overlay.aim.leaf, previewHeld: overlay.held, pointer: overlay.pointer)
+                .scaleEffect(open || reduceMotion ? 1 : 0.86)
+                .opacity(open || reduceMotion ? 1 : 0.2)
+                .position(point)
+        }
+        .frame(width: bounds.width, height: bounds.height)
+        .onAppear { withAnimation(.easeOut(duration: 0.115)) { open = true } }
+    }
+}

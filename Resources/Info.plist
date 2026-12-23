@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>OrbitRing</string>
+    <key>CFBundleDisplayName</key><string>OrbitRing</string>
+    <key>CFBundleIdentifier</key><string>com.cyrusidea.OrbitRing</string>
+    <key>CFBundleExecutable</key><string>OrbitRing</string>
+    <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>12</string>
+    <key>CFBundleShortVersionString</key><string>1.2.0</string>
+    <key>CFBundleIconFile</key><string>OrbitRing</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSInputMonitoringUsageDescription</key><string>仅用于识别轮盘的按住、松开与取消操作。不会记录或上传按键内容。</string>
+    <key>NSScreenCaptureUsageDescription</key><string>仅在你选择截图动作时用于截取选定区域。</string>
+</dict>
+</plist>

@@ -1,0 +1,296 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ActionEditor: View {
+    @ObservedObject var model: AppModel
+    @State private var confirmRemoval = false
+
+    private var selected: RingAction {
+        model.items[model.selected]
+    }
+
+    private var binding: Binding<RingAction> {
+        let action = selected
+        let profile = model.editingID, parent = model.parentID
+        // A text field may commit on focus loss after a different wedge has been selected.
+        return Binding {
+            model.items.first { $0.id == action.id } ?? action
+        } set: { value in
+            guard profile == model.editingID, parent == model.parentID,
+                  let index = model.items.firstIndex(where: { $0.id == action.id }) else { return }
+            model.items[index] = value
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(model.parent == nil ? "编辑分区" : "编辑二级分区")
+                    .font(.system(size: 19, weight: .bold))
+                Text(String(format: "%02d", model.selected + 1))
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.accent)
+                    .padding(.horizontal, 7).frame(height: 22)
+                    .background(Color.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
+                Spacer()
+                HStack(spacing: 0) {
+                    moveButton(-1, icon: "arrow.counterclockwise", title: "逆时针移动一个分区")
+                    Color.line.frame(width: 1, height: 14)
+                    moveButton(1, icon: "arrow.clockwise", title: "顺时针移动一个分区")
+                }
+                .padding(2)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.line))
+            }
+            ActionFields(action: binding, allowGroup: model.parent == nil)
+                .id(selected.id)
+                .padding(.top, 24)
+            Spacer(minLength: 12)
+            Color.line.frame(height: 1)
+            HStack {
+                Button { confirmRemoval = true } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Color.secondaryInk).frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("移除此分区（最少保留 3 个）")
+                .disabled(model.items.count <= Configuration.capacity.lowerBound)
+                .alert("移除「\(selected.displayName)」？", isPresented: $confirmRemoval) {
+                    Button("取消", role: .cancel) { }
+                    Button("移除", role: .destructive) { model.removeAction() }
+                } message: { Text("只会从轮盘中移除这个分区。") }
+                Spacer()
+                if selected.kind == .group {
+                    Button { model.enterGroup() } label: {
+                        Label("编辑二级轮盘", systemImage: "circle.grid.2x2")
+                    }.buttonStyle(StudioButton(primary: true))
+                } else {
+                    Button { model.run(selected) } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "play.fill").font(.system(size: 11))
+                            Text("运行此动作")
+                        }
+                    }.buttonStyle(StudioButton())
+                        .disabled(selected.validationMessage != nil)
+                }
+            }
+            .padding(.top, 17)
+        }
+    }
+
+    private func moveButton(_ offset: Int, icon: String, title: String) -> some View {
+        Button { model.reorder(by: offset) } label: {
+            Image(systemName: icon).font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color.secondaryInk)
+                .frame(width: 31, height: 25).contentShape(Rectangle())
+        }.buttonStyle(.plain).help(title).accessibilityLabel(title)
+    }
+}
+
+private struct ActionFields: View {
+    @Binding var action: RingAction
+    let allowGroup: Bool
+    @FocusState private var focused: Field?
+    @State private var choosingKind = false
+    @State private var replaceWith: ActionKind?
+    enum Field { case name, target }
+
+    private let symbols = [
+        "camera.viewfinder", "folder", "terminal", "safari", "doc.on.clipboard", "tray.and.arrow.down",
+        "app", "globe", "square.stack.3d.up", "trash", "house", "star",
+        "bolt", "paperplane", "music.note", "pencil", "message", "gearshape"
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 8) {
+                fieldTitle("动作类型")
+                Button { choosingKind = true } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: action.kind.symbol)
+                            .font(.system(size: 16))
+                            .foregroundStyle(Color.accent)
+                            .frame(width: 21)
+                        Text(action.kind.title).font(.system(size: 14, weight: .medium))
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.secondaryInk)
+                    }
+                    .inputFrame()
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $choosingKind, arrowEdge: .bottom) {
+                    VStack(spacing: 1) {
+                        ForEach(ActionKind.allCases.filter { allowGroup || $0 != .group }) { kind in
+                            Button {
+                                choosingKind = false
+                                if action.kind != kind {
+                                    focused = nil
+                                    if action.kind == .group {
+                                        replaceWith = kind
+                                    } else {
+                                        action = RingAction(id: action.id, kind: kind)
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: kind.symbol).frame(width: 22)
+                                    Text(kind.title)
+                                    Spacer()
+                                    if kind == action.kind { Image(systemName: "checkmark") }
+                                }
+                                .foregroundStyle(action.kind == kind ? Color.accent : Color.ink)
+                                .padding(.horizontal, 10)
+                                .frame(width: 222, height: 33).contentShape(Rectangle())
+                            }.buttonStyle(OptionStyle())
+                        }
+                    }
+                    .padding(7)
+                    .background(Color.white)
+                }
+                .alert(item: $replaceWith) { kind in
+                    Alert(title: Text("移除当前二级轮盘？"), message: Text("改为「\(kind.title)」会同时移除全部子分区。"),
+                          primaryButton: .destructive(Text("更换动作")) { action = RingAction(id: action.id, kind: kind) },
+                          secondaryButton: .cancel(Text("取消")))
+                }
+                if !action.kind.needsTarget {
+                    Text(hint)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if action.kind.needsTarget {
+                VStack(alignment: .leading, spacing: 7) {
+                    fieldTitle(targetTitle)
+                    HStack(spacing: 6) {
+                        TextField(action.kind.placeholder, text: $action.target)
+                            .textFieldStyle(.plain)
+                            .focused($focused, equals: .target)
+                            .lineLimit(1)
+                        if [.folder, .application, .terminal].contains(action.kind) {
+                            Button("选择…") { chooseTarget() }
+                                .buttonStyle(.plain).foregroundStyle(Color.accent)
+                        }
+                    }.inputFrame(focused == .target)
+                    if let message = action.validationMessage {
+                        Text(message)
+                            .font(.system(size: 11)).foregroundStyle(Color(hex: 0xc24831))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                fieldTitle("显示名称")
+                HStack {
+                    TextField(action.displayName, text: $action.name)
+                        .font(.system(size: 14))
+                        .textFieldStyle(.plain)
+                        .lineLimit(1)
+                        .focused($focused, equals: .name)
+                    if !action.name.isEmpty {
+                        Button { action.name = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Color.secondaryInk.opacity(0.6))
+                        }.buttonStyle(.plain).help("使用自动名称")
+                    }
+                }.inputFrame(focused == .name)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    fieldTitle("图标")
+                    Spacer()
+                    if !action.symbol.isEmpty && action.symbol != action.kind.symbol {
+                        Button("默认图标") { action.symbol = "" }
+                            .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Color.accent)
+                    }
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 6), spacing: 9) {
+                    ForEach(symbols, id: \.self) { symbol in
+                        let chosen = action.displaySymbol == symbol
+                        Button { action.symbol = symbol } label: {
+                            Image(systemName: symbol)
+                                .font(.system(size: 17, weight: .regular))
+                                .foregroundStyle(chosen ? Color.accent : Color(hex: 0x52536a))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 37)
+                                .background(chosen ? Color.accent.opacity(0.10) : Color.faint,
+                                            in: RoundedRectangle(cornerRadius: 8))
+                                .overlay {
+                                    if chosen { RoundedRectangle(cornerRadius: 8).stroke(Color.accent, lineWidth: 1.5) }
+                                }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(symbol)
+                        .accessibilityAddTraits(chosen ? .isSelected : [])
+                    }
+                }
+            }
+        }
+    }
+
+    private var hint: String {
+        switch action.kind {
+        case .captureClipboard: return "拖选屏幕区域，截图将复制到剪贴板。"
+        case .screenshot: return "拖选屏幕区域，截图将保存到桌面。"
+        case .group: return "停留片刻展开 \(action.children?.count ?? 0) 个子分区，滑向外圈选择。"
+        default: return "在访达中打开废纸篓。"
+        }
+    }
+
+    private var targetTitle: String {
+        switch action.kind {
+        case .folder: return "文件夹路径"
+        case .application: return "应用路径"
+        case .terminal: return "工作目录"
+        case .website: return "网址"
+        default: return "快捷指令名称"
+        }
+    }
+
+    private func chooseTarget() {
+        let picker = NSOpenPanel()
+        let app = action.kind == .application
+        picker.canChooseDirectories = !app
+        picker.canChooseFiles = app
+        picker.canCreateDirectories = false
+        picker.allowsMultipleSelection = false
+        picker.treatsFilePackagesAsDirectories = false
+        if app {
+            picker.allowedContentTypes = [.applicationBundle]
+            picker.directoryURL = URL(fileURLWithPath: "/Applications")
+        }
+        picker.prompt = "选择"
+        if picker.runModal() == .OK, let url = picker.url {
+            action.target = url.path
+        }
+    }
+}
+
+private struct OptionStyle: ButtonStyle {
+    @State private var hovering = false
+    func makeBody(configuration: Self.Configuration) -> some View {
+        configuration.label
+            .background(hovering ? Color.faint : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .onHover { hovering = $0 }
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+func fieldTitle(_ text: String) -> some View {
+    Text(text).foregroundStyle(Color(hex: 0x515168)).font(.system(size: 13, weight: .medium))
+}
+
+extension View {
+    func inputFrame(_ active: Bool = false) -> some View {
+        self.padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .frame(height: 39)
+            .background(.white, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(active ? Color.accent : Color(hex: 0xdbdce7),
+                                                             lineWidth: active ? 1.5 : 1))
+            .contentShape(Rectangle())
+    }
+}

@@ -1,0 +1,107 @@
+import SwiftUI
+
+struct PreferencesEditor: View {
+    @ObservedObject var model: AppModel
+    @State private var confirmRestore = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("触发与外观").font(.system(size: 19, weight: .bold))
+            HStack {
+                fieldTitle("触发键")
+                Spacer()
+                Picker("触发键", selection: $model.config.trigger) {
+                    ForEach(TriggerKey.allCases) { Text($0.title).tag($0) }
+                }
+                .labelsHidden().frame(width: 188)
+            }
+            slider("按住时长", value: $model.config.delay, range: 0.10...0.60, step: 0.02,
+                   label: "\(Int((model.config.delay * 1000).rounded())) ms")
+            HStack {
+                fieldTitle("快速划选")
+                Spacer()
+                Toggle("快速划选", isOn: $model.config.quickFlick).labelsHidden()
+            }.toggleStyle(.switch).controlSize(.small)
+            Text("开启后，按住触发键迅速划出即可松键执行，无需等满按住时长。")
+                .font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+            slider("轮盘直径", value: $model.config.size, range: 260...440, step: 10,
+                   label: "\(Int(model.config.size)) pt")
+            HStack(spacing: 13) {
+                fieldTitle("高亮颜色")
+                Spacer()
+                ForEach(Tint.allCases) { tint in
+                    Button { model.config.tint = tint } label: {
+                        Circle().fill(LinearGradient(colors: [tint.colors.0, tint.colors.1],
+                                                    startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 25, height: 25)
+                            .overlay {
+                                if model.config.tint == tint {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                                }
+                            }
+                    }.buttonStyle(.plain).help(tint.title).accessibilityLabel(tint.title)
+                }
+            }
+            Color.line.frame(height: 1)
+            HStack {
+                Text("音效").font(.system(size: 17, weight: .semibold))
+                Spacer()
+                Toggle("启用音效", isOn: $model.config.sound).labelsHidden().toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+            Group {
+                HStack {
+                    Picker("音色", selection: $model.config.theme) {
+                        ForEach(SoundTheme.allCases) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden().pickerStyle(.segmented)
+                    Button {
+                        model.audio.preview()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "speaker.wave.2")
+                            Text("试听")
+                        }
+                    }.buttonStyle(StudioButton())
+                }
+                slider("音量", value: $model.config.volume, range: 0...1, step: 0.01,
+                       label: "\(Int((model.config.volume * 100).rounded()))%")
+            }.disabled(!model.config.sound)
+            HStack {
+                fieldTitle("触控板触觉反馈")
+                Spacer()
+                Toggle("触觉反馈", isOn: $model.config.haptics).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }
+            .help("移动到新分区时轻触反馈，需要支持触觉反馈的触控板。")
+            Spacer(minLength: 0)
+            Color.line.frame(height: 1)
+            HStack {
+                Button("恢复默认轮盘") { confirmRestore = true }
+                    .buttonStyle(.plain).foregroundStyle(Color.secondaryInk)
+                    .alert("恢复六个默认分区？", isPresented: $confirmRestore) {
+                        Button("取消", role: .cancel) { }
+                        Button("恢复", role: .destructive) { model.restoreWheel() }
+                    } message: {
+                        Text("「\(model.editingProfile.name)」的所有分区和子分区将被替换，其他方案和设置保留。")
+                    }
+                Spacer()
+                Text("更改自动保存").font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
+            }
+        }
+    }
+
+    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
+                        step: Double, label: String) -> some View {
+        HStack(spacing: 12) {
+            fieldTitle(title).frame(width: 55, alignment: .leading)
+            Slider(value: Binding(get: { value.wrappedValue }, set: { proposed in
+                value.wrappedValue = (proposed / step).rounded() * step
+            }), in: range).controlSize(.small).accessibilityLabel(title)
+            Text(label).font(.system(size: 12, weight: .medium, design: .rounded))
+                .monospacedDigit().foregroundStyle(Color.secondaryInk)
+                .frame(width: 54, alignment: .trailing)
+        }
+    }
+}

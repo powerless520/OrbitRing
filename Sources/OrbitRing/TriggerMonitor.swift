@@ -1,0 +1,311 @@
+import AppKit
+import CoreGraphics
+
+enum TriggerKey: String, CaseIterable, Codable, Identifiable {
+    case option, control, shift, optionCommand
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .option: return "⌥ Option"
+        case .control: return "⌃ Control"
+        case .shift: return "⇧ Shift"
+        case .optionCommand: return "⌥ Option + ⌘ Command"
+        }
+    }
+
+    fileprivate var flags: CGEventFlags {
+        switch self {
+        case .option: return .maskAlternate
+        case .control: return .maskControl
+        case .shift: return .maskShift
+        case .optionCommand: return [.maskAlternate, .maskCommand]
+        }
+    }
+}
+
+private extension CGEventFlags {
+    var modifiers: CGEventFlags {
+        intersection([.maskAlternate, .maskControl, .maskCommand, .maskShift, .maskSecondaryFn])
+    }
+}
+
+/// A cancelled shortcut must return to neutral before another hold can start.
+struct HoldGesture {
+    enum Effect { case none, arm, show, disarm, cancel, release }
+    private enum Phase { case idle, pending, visible, blocked }
+    private var phase = Phase.idle
+
+    mutating func flagsChanged(_ flags: CGEventFlags, trigger: TriggerKey) -> Effect {
+        let held = flags.modifiers
+        if phase == .blocked {
+            if held.isEmpty { phase = .idle }
+            return .none
+        }
+        guard held.isSubset(of: trigger.flags) else { return interrupt(block: true) }
+        if held == trigger.flags {
+            guard phase == .idle else { return .none }
+            phase = .pending
+            return .arm
+        }
+        // A partial chord can be the beginning of a hold or its first release.
+        if phase == .idle { return .none }
+        let effect: Effect = phase == .visible ? .release : .disarm
+        phase = held.isEmpty ? .idle : .blocked
+        return effect
+    }
+
+    mutating func delayElapsed() -> Effect {
+        guard phase == .pending else { return .none }
+        phase = .visible
+        return .show
+    }
+
+    mutating func interrupt(block: Bool) -> Effect {
+        defer { phase = block ? .blocked : .idle }
+        switch phase {
+        case .visible: return .cancel
+        case .pending: return .disarm
+        case .idle, .blocked: return .none
+        }
+    }
+}
+
+@MainActor
+final class TriggerMonitor: NSObject {
+    var trigger: TriggerKey = .option {
+        didSet { if oldValue != trigger { cancel() } }
+    }
+    var delay: Double = 0.2
+    var quickFlick = false
+    var diameter: CGFloat = 330
+    var allowed: (String?) -> Bool = { _ in true }
+    private var flick: Flick?
+    private var frontPID: pid_t?
+    var isEnabled = true {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            if isEnabled { connect() } else { disconnect() }
+        }
+    }
+    var hasPermission: Bool { CGPreflightListenEventAccess() }
+    var isListening: Bool {
+        guard let tap, CFMachPortIsValid(tap) else { return false }
+        return CGEvent.tapIsEnabled(tap: tap)
+    }
+
+    private let onShow: (NSPoint) -> Void
+    private let onMove: (NSPoint) -> Void
+    private let onRelease: (NSPoint) -> Void
+    private let onCancel: () -> Void
+    private var started = false
+    private var tap: CFMachPort?
+    private var retryTimer: Timer?
+    private var gestureTimer: Timer?
+    private var gesture = HoldGesture()
+    private var lastPoint = NSPoint.zero
+    private var mismatchedFrames = 0
+    private var currentFlags: CGEventFlags {
+        CGEventSource.flagsState(.combinedSessionState).modifiers
+    }
+
+    init(onShow: @escaping (NSPoint) -> Void, onMove: @escaping (NSPoint) -> Void,
+         onRelease: @escaping (NSPoint) -> Void, onCancel: @escaping () -> Void) {
+        self.onShow = onShow
+        self.onMove = onMove
+        self.onRelease = onRelease
+        self.onCancel = onCancel
+        super.init()
+    }
+
+    deinit {
+        if let tap { CFMachPortInvalidate(tap) }
+        retryTimer?.invalidate()
+        gestureTimer?.invalidate()
+    }
+
+    func start() {
+        if !started {
+            started = true
+            let center = NSWorkspace.shared.notificationCenter
+            center.addObserver(self, selector: #selector(frontAppChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+            for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                         NSWorkspace.sessionDidResignActiveNotification] {
+                center.addObserver(self, selector: #selector(suspend), name: name, object: nil)
+            }
+            for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
+                         NSWorkspace.sessionDidBecomeActiveNotification] {
+                center.addObserver(self, selector: #selector(resume), name: name, object: nil)
+            }
+        }
+        connect()
+    }
+
+    func stop() {
+        started = false
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        disconnect()
+    }
+
+    @objc private func suspend(_ notification: Notification) { disconnect() }
+    @objc private func resume(_ notification: Notification) { connect() }
+    @objc private func frontAppChanged(_ notification: Notification) {
+        if gestureTimer != nil, NSWorkspace.shared.frontmostApplication?.processIdentifier != frontPID { cancel() }
+    }
+
+    func cancel() {
+        apply(gesture.interrupt(block: !currentFlags.isEmpty))
+    }
+
+    func requestPermission() {
+        if !hasPermission { _ = CGRequestListenEventAccess() }
+        connect()
+    }
+
+    private func disconnect() {
+        retryTimer?.invalidate()
+        retryTimer = nil
+        if let tap { CFMachPortInvalidate(tap) }
+        tap = nil
+        apply(gesture.interrupt(block: false))
+    }
+
+    private func connect() {
+        guard started, isEnabled, !isListening else { return }
+        disconnect()
+        let events: [CGEventType] = [.flagsChanged, .keyDown, .keyUp, .scrollWheel,
+                                     .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let mask = events.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
+        // The tap source runs only on the main run loop. Never read key codes or characters.
+        let callback: CGEventTapCallBack = { _, type, event, context in
+            if let context {
+                MainActor.assumeIsolated {
+                    let monitor = Unmanaged<TriggerMonitor>.fromOpaque(context).takeUnretainedValue()
+                    monitor.receive(type, event: event)
+                }
+            }
+            return Unmanaged.passUnretained(event)
+        }
+        guard hasPermission, let port = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,
+            eventsOfInterest: mask, callback: callback, userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ), let source = CFMachPortCreateRunLoopSource(nil, port, 0) else {
+            retryTimer = timer(after: 2) { $0.connect() }
+            return
+        }
+        tap = port
+        cancel()
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: port, enable: true)
+        if isListening {
+            // A tap can become invalid without macOS delivering a disabled event.
+            retryTimer = timer(after: 5, repeats: true) { monitor in
+                if !monitor.isListening || !monitor.hasPermission {
+                    monitor.disconnect()
+                    monitor.connect()
+                }
+            }
+            retryTimer?.tolerance = 1
+        } else {
+            retryTimer = timer(after: 2) { $0.connect() }
+        }
+    }
+
+    private func receive(_ type: CGEventType, event: CGEvent) {
+        switch type {
+        case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            cancel()
+            if let tap, hasPermission { CGEvent.tapEnable(tap: tap, enable: true) }
+            connect()
+        case .flagsChanged where NSEvent.pressedMouseButtons == 0:
+            let effect = gesture.flagsChanged(event.flags, trigger: trigger)
+            if (effect == .release || effect == .disarm), let screen = NSScreen.screens.first {
+                let atRelease = NSPoint(x: event.location.x, y: screen.frame.maxY - event.location.y)
+                if effect == .disarm, let flick, canFlick(flick, to: atRelease) {
+                    // Both events can arrive in one run-loop cycle, before the next animation frame.
+                    apply(.disarm)
+                    onShow(flick.start)
+                    onRelease(atRelease)
+                } else {
+                    apply(effect, at: atRelease)
+                }
+            } else {
+                apply(effect)
+            }
+        default:
+            // Arrow key-up events can carry a synthetic Fn flag. Only a held trigger
+            // or a pending key-up should keep the gesture blocked after interruption.
+            let block = type == .keyDown || !event.flags.isDisjoint(with: trigger.flags)
+            apply(gesture.interrupt(block: block))
+        }
+    }
+
+    private func canFlick(_ candidate: Flick, to point: NSPoint) -> Bool {
+        guard quickFlick, let screen = NSScreen.screens.first(where: { $0.frame.contains(candidate.start) }),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == frontPID else { return false }
+        return candidate.qualifies(at: point, time: ProcessInfo.processInfo.systemUptime,
+                                    size: diameter, screen: screen.frame)
+    }
+
+    private func apply(_ effect: HoldGesture.Effect, at point: NSPoint? = nil) {
+        guard effect != .none else { return }
+        gestureTimer?.invalidate()
+        gestureTimer = nil
+        flick = nil
+        switch effect {
+        case .arm:
+            let app = NSWorkspace.shared.frontmostApplication
+            guard allowed(app?.bundleIdentifier) else { cancel(); return }
+            frontPID = app?.processIdentifier
+            let start = Flick(start: NSEvent.mouseLocation, time: ProcessInfo.processInfo.systemUptime)
+            if quickFlick { flick = start }
+            gestureTimer = timer(after: quickFlick ? 1.0/90 : delay, repeats: quickFlick) { monitor in
+                guard monitor.currentFlags == monitor.trigger.flags,
+                      NSEvent.pressedMouseButtons == 0 else { return monitor.cancel() }
+                let isFast = monitor.canFlick(start, to: NSEvent.mouseLocation)
+                if monitor.quickFlick && !isFast &&
+                    ProcessInfo.processInfo.systemUptime - start.time < monitor.delay { return }
+                monitor.apply(monitor.gesture.delayElapsed(), at: isFast ? start.start : nil)
+            }
+        case .show:
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == frontPID else { cancel(); return }
+            mismatchedFrames = 0
+            lastPoint = point ?? NSEvent.mouseLocation
+            gestureTimer = timer(after: 1.0 / 60, repeats: true) { $0.trackPointer() }
+            onShow(lastPoint)
+            if point != nil { trackPointer() }
+        case .release:
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == frontPID {
+                onRelease(point ?? NSEvent.mouseLocation)
+            } else { onCancel() }
+        case .cancel: onCancel()
+        case .disarm, .none: break
+        }
+    }
+
+    private func trackPointer() {
+        // Give the flagsChanged callback time to arrive. A lost release must never run an action.
+        if currentFlags != trigger.flags || NSEvent.pressedMouseButtons != 0 || !isListening {
+            mismatchedFrames += 1
+            if mismatchedFrames >= 5 { cancel() }
+            return
+        }
+        mismatchedFrames = 0
+        let point = NSEvent.mouseLocation
+        guard point != lastPoint else { return }
+        lastPoint = point
+        onMove(point)
+    }
+
+    private func timer(after seconds: Double, repeats: Bool = false,
+                       _ fire: @escaping @MainActor @Sendable (TriggerMonitor) -> Void) -> Timer {
+        let timer = Timer(fire: Date(timeIntervalSinceNow: seconds), interval: seconds,
+                          repeats: repeats) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if let self { fire(self) }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }
+}

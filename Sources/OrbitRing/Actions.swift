@@ -1,0 +1,266 @@
+import AppKit
+
+enum ActionKind: String, Codable, CaseIterable, Identifiable {
+    case screenshot, captureClipboard, folder, terminal, application, website, shortcut, trash, group
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .screenshot: return "选区截图"
+        case .captureClipboard: return "截到剪贴板"
+        case .folder: return "打开文件夹"
+        case .terminal: return "打开终端"
+        case .application: return "打开应用"
+        case .website: return "打开网址"
+        case .shortcut: return "运行快捷指令"
+        case .trash: return "打开废纸篓"
+        case .group: return "二级轮盘"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .screenshot: return "camera.viewfinder"
+        case .captureClipboard: return "doc.on.clipboard"
+        case .folder: return "folder"
+        case .terminal: return "terminal"
+        case .application: return "app"
+        case .website: return "globe"
+        case .shortcut: return "square.stack.3d.up"
+        case .trash: return "trash"
+        case .group: return "circle.grid.2x2"
+        }
+    }
+
+    var needsTarget: Bool {
+        switch self {
+        case .screenshot, .captureClipboard, .trash, .group: return false
+        case .folder, .terminal, .application, .website, .shortcut: return true
+        }
+    }
+
+    var placeholder: String {
+        switch self {
+        case .screenshot, .captureClipboard, .trash, .group: return ""
+        case .folder: return "~/Downloads"
+        case .terminal: return "工作目录（可选）"
+        case .application: return "/Applications/Safari.app"
+        case .website: return "https://example.com"
+        case .shortcut: return "快捷指令的完整名称"
+        }
+    }
+}
+
+struct RingAction: Codable, Identifiable, Equatable {
+    var id: UUID
+    var kind: ActionKind
+    var name: String
+    var symbol: String
+    var target: String
+    var children: [RingAction]?
+
+    init(id: UUID = UUID(), kind: ActionKind, name: String = "", symbol: String = "", target: String = "") {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.symbol = symbol
+        self.target = target
+        if kind == .group {
+            children = Self.utilities
+        }
+    }
+
+    static var utilities: [RingAction] {
+        [RingAction(kind: .folder, name: "下载", symbol: "tray.and.arrow.down", target: "~/Downloads"),
+         RingAction(kind: .folder, name: "桌面", symbol: "desktopcomputer", target: "~/Desktop"),
+         RingAction(kind: .folder, name: "文稿", symbol: "doc", target: "~/Documents"),
+         RingAction(kind: .folder, name: "主目录", symbol: "house", target: "~")]
+    }
+
+    func duplicate() -> RingAction {
+        var copy = self
+        copy.id = UUID()
+        copy.children = children?.map { $0.duplicate() }
+        return copy
+    }
+
+    static func fromDrop(_ url: URL) -> RingAction? {
+        guard url.isFileURL, let info = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]),
+              info.isDirectory == true else { return nil }
+        if url.pathExtension.lowercased() == "app", Bundle(url: url)?.bundleIdentifier != nil {
+            return RingAction(kind: .application, target: url.path)
+        }
+        guard info.isPackage != true else { return nil }
+        return RingAction(kind: .folder, target: url.path)
+    }
+
+    static let defaults: [RingAction] = [
+        RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB101")!, kind: .screenshot),
+        RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB102")!, kind: .folder,
+                   name: "下载", symbol: "tray.and.arrow.down", target: "~/Downloads"),
+        RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB103")!, kind: .terminal, name: "终端"),
+        RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB104")!, kind: .application,
+                   name: "浏览器", symbol: "safari", target: "/Applications/Safari.app"),
+        RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB105")!, kind: .folder,
+                   name: "访达", target: "~"),
+        RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB106")!, kind: .captureClipboard)
+    ]
+
+    fileprivate var value: String { target.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    fileprivate var fileURL: URL {
+        URL(fileURLWithPath: (value as NSString).expandingTildeInPath, isDirectory: true)
+    }
+
+    fileprivate var websiteURL: URL? {
+        guard let url = URL(string: value),
+              let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme),
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
+              host.rangeOfCharacter(from: .whitespacesAndNewlines.union(.init(charactersIn: "/\\?#@"))) == nil,
+              (1...65535).contains(url.port ?? 80)
+        else { return nil }
+        return url
+    }
+
+    var displayName: String {
+        let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !label.isEmpty { return label }
+        guard !value.isEmpty, validationMessage == nil else { return kind.title }
+        switch kind {
+        case .folder: return value == "~" ? "主目录" : fileURL.lastPathComponent
+        case .application: return fileURL.deletingPathExtension().lastPathComponent
+        case .website: return websiteURL?.host ?? kind.title
+        case .shortcut: return value
+        default: return kind.title
+        }
+    }
+
+    var displaySymbol: String {
+        guard !symbol.isEmpty, NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil
+        else { return kind.symbol }
+        return symbol
+    }
+
+    // Keep validation cheap while editing. Only access the actual file on execution.
+    var validationMessage: String? {
+        guard kind.needsTarget else { return nil }
+        if value.rangeOfCharacter(from: .controlCharacters) != nil { return "目标不能包含控制字符。" }
+        switch kind {
+        case .terminal where value.isEmpty: return nil
+        case .folder, .terminal, .application:
+            guard value == "~" || value.hasPrefix("~/") || value.hasPrefix("/") else {
+                return "请选择目标，或输入以 / 或 ~/ 开头的路径。"
+            }
+            if kind == .application && fileURL.pathExtension.lowercased() != "app" {
+                return "请选择 .app 应用。"
+            }
+        case .website:
+            if websiteURL == nil { return "请输入完整的 http:// 或 https:// 网址。" }
+        case .shortcut:
+            if value.isEmpty || value.hasPrefix("-") { return "请输入有效的快捷指令名称。" }
+        default: break
+        }
+        return nil
+    }
+}
+
+@MainActor
+final class ActionRunner {
+    func run(_ action: RingAction, onError: @escaping (String) -> Void) {
+        guard action.kind != .group else { return }
+        if let message = action.validationMessage {
+            onError(message)
+            return
+        }
+        switch action.kind {
+        case .screenshot, .captureClipboard:
+            capture(toClipboard: action.kind == .captureClipboard, onError: onError)
+        case .shortcut:
+            launch("/usr/bin/shortcuts", arguments: ["run", action.value],
+                   failure: "运行失败，请检查快捷指令「\(action.value)」的名称和权限。", onError: onError)
+        default:
+            Task {
+                do {
+                    try await open(action)
+                } catch {
+                    onError("无法打开「\(action.displayName)」。\(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    private func open(_ action: RingAction) async throws {
+        let workspace = NSWorkspace.shared
+        let config = NSWorkspace.OpenConfiguration()
+        switch action.kind {
+        case .folder, .terminal:
+            let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app", isDirectory: true)
+            if action.kind == .terminal && action.value.isEmpty {
+                try await workspace.openApplication(at: terminal, configuration: config)
+                return
+            }
+            // Terminal can run script files. Send it only a verified directory.
+            let url = try await Task.detached(priority: .userInitiated) {
+                let url = action.fileURL.resolvingSymlinksInPath()
+                let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+                guard values.isDirectory == true, values.isPackage != true else {
+                    throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: "请选择普通文件夹。"])
+                }
+                return url
+            }.value
+            if action.kind == .terminal {
+                try await workspace.open([url], withApplicationAt: terminal, configuration: config)
+            } else {
+                try await workspace.open(url, configuration: config)
+            }
+        case .application:
+            try await workspace.openApplication(at: action.fileURL, configuration: config)
+        case .website:
+            if let url = action.websiteURL { try await workspace.open(url, configuration: config) }
+        case .trash:
+            try await workspace.open(URL.trashDirectory, configuration: config)
+        case .screenshot, .captureClipboard, .shortcut, .group:
+            break
+        }
+    }
+
+    private func capture(toClipboard: Bool, onError: @escaping (String) -> Void) {
+        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
+            onError("请在「系统设置 → 隐私与安全性 → 屏幕与系统录音」允许 OrbitRing 录制屏幕，再重新打开应用。")
+            return
+        }
+        // -d lets the system present real capture errors. Esc can return a nonzero status, too.
+        var arguments = ["-i", "-d", "-x"]
+        if toClipboard {
+            arguments.append("-c")
+        } else {
+            let timestamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true)
+                .timeSeparator(.omitted))
+            let file = URL.desktopDirectory.appendingPathComponent("截图 \(timestamp).png")
+            arguments.append(file.path)
+        }
+        launch("/usr/sbin/screencapture", arguments: arguments, failure: nil, onError: onError)
+    }
+
+    private func launch(_ executable: String, arguments: [String], failure: String?,
+                        onError: @escaping (String) -> Void) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        if let failure {
+            process.terminationHandler = { finished in
+                guard finished.terminationStatus != 0 else { return }
+                DispatchQueue.main.async { onError(failure) }
+            }
+        }
+        do {
+            try process.run()
+        } catch {
+            onError("无法启动系统工具。\(error.localizedDescription)")
+        }
+    }
+}

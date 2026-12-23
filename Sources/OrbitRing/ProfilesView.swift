@@ -1,0 +1,263 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ProfilesView: View {
+    @ObservedObject var model: AppModel
+    @State private var editingName = false
+    @State private var creating = false
+    @State private var name = ""
+    @State private var preset: Preset = .copy
+    @State private var confirmDelete = false
+    @State private var choosingApp = false
+    @State private var error: String?
+    @State private var candidates: [AppRule] = []
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Text("我的轮盘").font(.system(size: 19, weight: .bold))
+                    Spacer()
+                    Button { editName(new: true) } label: {
+                        Label("新建", systemImage: "plus")
+                    }.buttonStyle(StudioButton(primary: true))
+                }
+                ScrollView {
+                    VStack(spacing: 7) {
+                        ForEach(model.config.profiles) { profile in
+                            row(profile)
+                        }
+                    }.padding(2)
+                }
+                Text("选择要编辑的方案。未设置应用规则时，跨应用操作使用默认轮盘。")
+                    .font(.system(size: 12)).foregroundStyle(Color.secondaryInk).lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(24).frame(width: 306).background(Color(hex: 0xf7f7fc))
+            Color.line.frame(width: 1)
+            VStack(alignment: .leading, spacing: 19) {
+                summary
+                Color.line.frame(height: 1)
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("应用规则").font(.system(size: 17, weight: .semibold))
+                        Text("切换到指定应用时，使用专属轮盘或暂停快捷键。")
+                            .font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
+                    }
+                    Spacer()
+                    Button {
+                        candidates = runningApps()
+                        choosingApp = true
+                    } label: {
+                        Label("添加应用", systemImage: "plus")
+                    }.buttonStyle(StudioButton())
+                        .popover(isPresented: $choosingApp) { appPicker }
+                }
+                if model.config.rules.isEmpty {
+                    VStack(spacing: 11) {
+                        Image(systemName: "macwindow.on.rectangle")
+                            .font(.system(size: 32, weight: .light)).foregroundStyle(Color.accent)
+                        Text("所有应用都在使用默认轮盘").fontWeight(.medium)
+                        Text("例如，为代码编辑器绑定开发工具，或在游戏中停用轮盘。")
+                            .foregroundStyle(Color.secondaryInk)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.faint, in: RoundedRectangle(cornerRadius: 15))
+                } else {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(model.config.rules) { rule in
+                                ruleRow(rule)
+                                Color.line.frame(height: 1)
+                            }
+                        }
+                    }
+                }
+            }.padding(28)
+        }
+        .sheet(isPresented: $editingName) { nameEditor }
+        .alert("删除「\(model.editingProfile.name)」？", isPresented: $confirmDelete) {
+            Button("取消", role: .cancel) {}
+            Button("删除", role: .destructive) { model.deleteProfile() }
+        } message: { Text("绑定它的应用将改用默认轮盘。") }
+        .alert("无法添加应用", isPresented: Binding(get: { error != nil }, set: { _ in error = nil })) {
+            Button("好") { error = nil }
+        } message: { Text(error ?? "") }
+    }
+
+    private func row(_ profile: WheelProfile) -> some View {
+        let selected = profile.id == model.editingID
+        return Button { model.edit(profile.id) } label: {
+            HStack(spacing: 11) {
+                Image(systemName: "circle.grid.2x2").font(.system(size: 18))
+                Text(profile.name).lineLimit(1).fontWeight(.medium)
+                Spacer()
+                if profile.id == model.config.defaultID {
+                    Text("默认").font(.caption).padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(.white.opacity(0.8), in: Capsule())
+                }
+            }.padding(.horizontal, 14).frame(height: 48)
+                .foregroundStyle(selected ? Color.accent : Color.ink)
+                .background(selected ? Color.accent.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private var summary: some View {
+        let profile = model.editingProfile
+        let preferred = profile.id == model.config.defaultID
+        return HStack(spacing: 27) {
+            ZStack {
+                ForEach(Array(profile.actions.enumerated()), id: \.element.id) { index, action in
+                    let angle = RingGeometry.angle(index, count: profile.actions.count)
+                    Petal(angle: angle, count: profile.actions.count, inset: index == 0 ? 0 : 3)
+                        .fill(index == 0 ? model.config.tint.colors.1 : Color(hex: 0x303046))
+                        .overlay {
+                            Image(systemName: action.displaySymbol).font(.system(size: 15))
+                                .foregroundStyle(.white)
+                                .offset(x: 53 * cos(angle), y: 53 * sin(angle))
+                        }
+                }
+                Text(model.config.trigger.glyph).font(.system(size: 18, weight: .semibold))
+            }.frame(width: 160, height: 160)
+            VStack(alignment: .leading, spacing: 13) {
+                HStack {
+                    Text(profile.name).font(.system(size: 21, weight: .bold)).lineLimit(1)
+                    Button { editName(new: false) } label: { Image(systemName: "pencil") }
+                        .buttonStyle(.plain).help("重命名")
+                    Spacer()
+                    if !preferred {
+                        Button { confirmDelete = true } label: { Image(systemName: "trash") }
+                            .buttonStyle(.plain).help("删除方案")
+                    }
+                }
+                Text("\(profile.actions.count) 个分区  ·  \(profile.actions.filter { $0.kind == .group }.count) 个二级轮盘")
+                    .foregroundStyle(Color.secondaryInk)
+                HStack {
+                    Button("编辑分区") { model.page = .wheel }.buttonStyle(StudioButton(primary: true))
+                    if !preferred {
+                        Button("设为默认") { model.config.defaultID = profile.id }.buttonStyle(StudioButton())
+                    }
+                    Button("试用") { model.preview() }.buttonStyle(StudioButton())
+                }
+            }
+        }
+    }
+
+    private func editName(new: Bool) {
+        creating = new
+        name = new ? "" : model.editingProfile.name
+        preset = .copy
+        editingName = true
+    }
+
+    private var nameEditor: some View {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let duplicate = model.config.profiles.contains {
+            (creating || $0.id != model.editingID) && $0.name.localizedCaseInsensitiveCompare(value) == .orderedSame
+        }
+        return VStack(alignment: .leading, spacing: 18) {
+            Text(creating ? "新建轮盘" : "重命名轮盘").font(.system(size: 19, weight: .bold))
+            TextField("轮盘名称", text: $name).textFieldStyle(.plain).inputFrame()
+            if creating {
+                Picker("起始布局", selection: $preset) {
+                    ForEach(Preset.allCases) { Text($0.rawValue).tag($0) }
+                }
+            }
+            if duplicate || value.count > 24 {
+                Text(duplicate ? "此名称已被使用" : "名称不能超过 24 个字符").foregroundStyle(.red)
+            }
+            HStack {
+                Spacer()
+                Button("取消") { editingName = false }.keyboardShortcut(.cancelAction)
+                Button(creating ? "新建" : "保存") {
+                    if creating { model.addProfile(name: value, preset: preset) }
+                    else {
+                        let index = model.profileIndex
+                        model.config.profiles[index].name = value
+                    }
+                    editingName = false
+                }.keyboardShortcut(.defaultAction)
+                    .disabled(value.isEmpty || duplicate || value.count > 24)
+            }
+        }.padding(25).frame(width: 380)
+    }
+
+    private func ruleRow(_ rule: AppRule) -> some View {
+        HStack(spacing: 13) {
+            appIcon(rule)
+            Text(rule.name).lineLimit(1)
+            Spacer()
+            Picker("", selection: Binding<UUID?>(get: { rule.profileID }, set: { target in
+                model.bind(AppRule(id: rule.id, name: rule.name, profileID: target))
+            })) {
+                ForEach(model.config.profiles) { Text($0.name).tag(Optional($0.id)) }
+                Divider()
+                Text("在此应用中停用").tag(nil as UUID?)
+            }.labelsHidden().frame(width: 185)
+            Button { model.config.rules.removeAll { $0.id == rule.id } } label: {
+                Image(systemName: "xmark.circle.fill").foregroundStyle(Color.secondaryInk)
+            }.buttonStyle(.plain).help("移除规则")
+        }.padding(.vertical, 10).padding(.trailing, 3)
+    }
+
+    private func appIcon(_ rule: AppRule) -> some View {
+        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: rule.id)
+        let image = url.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSImage()
+        return Image(nsImage: image).resizable().frame(width: 26, height: 26)
+    }
+
+    private func runningApps() -> [AppRule] {
+        var known = Set(model.config.rules.map(\.id))
+        return NSWorkspace.shared.runningApplications.compactMap { app -> AppRule? in
+            guard app.activationPolicy == .regular, let id = app.bundleIdentifier,
+                  id != Bundle.main.bundleIdentifier, known.insert(id).inserted else { return nil }
+            return AppRule(id: id, name: app.localizedName ?? id, profileID: model.editingID)
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private var appPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("绑定到「\(model.editingProfile.name)」").fontWeight(.semibold).lineLimit(1)
+            ScrollView {
+                LazyVStack(alignment: .leading) {
+                    ForEach(candidates) { app in
+                        Button {
+                            model.bind(app)
+                            choosingApp = false
+                        } label: {
+                            HStack {
+                                appIcon(app)
+                                Text(app.name).lineLimit(1)
+                                Spacer()
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }.frame(height: min(250, CGFloat(candidates.count) * 34))
+            Divider()
+            Button("从访达选择其他应用…") {
+                choosingApp = false
+                DispatchQueue.main.async { chooseApp() }
+            }.buttonStyle(.link)
+        }.padding(14).frame(width: 260)
+    }
+
+    private func chooseApp() {
+        let picker = NSOpenPanel()
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        picker.allowedContentTypes = [.applicationBundle]
+        picker.directoryURL = URL(fileURLWithPath: "/Applications")
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        guard let id = Bundle(url: url)?.bundleIdentifier, id != Bundle.main.bundleIdentifier else {
+            error = "请选择其他有效的 macOS 应用。"
+            return
+        }
+        if model.config.rules.contains(where: { $0.id == id }) {
+            error = "该应用已添加，请直接修改列表中的规则。"
+            return
+        }
+        model.bind(AppRule(id: id, name: url.deletingPathExtension().lastPathComponent, profileID: model.editingID))
+    }
+}

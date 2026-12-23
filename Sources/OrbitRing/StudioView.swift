@@ -1,0 +1,343 @@
+import SwiftUI
+import Combine
+
+struct StudioView: View {
+    @ObservedObject var model: AppModel
+    static let width: CGFloat = 980
+    static let height: CGFloat = 650
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Color.line.frame(height: 1)
+            if model.page == .profiles {
+                ProfilesView(model: model)
+            } else {
+                HStack(spacing: 0) {
+                    WheelCanvas(model: model)
+                Color.line.frame(width: 1)
+                Group {
+                    if model.page == .wheel {
+                        ActionEditor(model: model)
+                    } else {
+                        PreferencesEditor(model: model)
+                    }
+                }
+                .padding(.horizontal, 25)
+                .padding(.vertical, 23)
+                .frame(width: 350)
+                }
+            }
+        }
+        .frame(width: Self.width, height: Self.height)
+        .background(Color.white)
+        .foregroundStyle(Color.ink)
+        .font(.system(size: 13))
+        .tint(Color.accent)
+        .sheet(isPresented: $model.showsAccess) {
+            AccessHelp(model: model)
+        }
+        .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
+            if model.access != .paused { model.refreshAccess() }
+        }
+        .environment(\.locale, Locale(identifier: "zh_CN"))
+        .environment(\.colorScheme, .light)
+        .ignoresSafeArea()
+    }
+
+    private var header: some View {
+        ZStack {
+            HStack(spacing: 9) {
+                OrbitMark()
+                    .frame(width: 26, height: 26)
+                Text("OrbitRing")
+                    .font(.system(size: 19, weight: .bold, design: .rounded))
+                Spacer()
+                AccessButton(model: model)
+            }
+            .padding(.leading, 91).padding(.trailing, 24)
+            HStack(spacing: 2) {
+                tab(.wheel, "轮盘编辑", icon: "circle.grid.2x2")
+                tab(.profiles, "轮盘方案", icon: "square.stack")
+                tab(.preferences, "偏好设置", icon: "slider.horizontal.3")
+            }
+            .padding(4)
+            .background(Color(hex: 0xf1f1f6), in: RoundedRectangle(cornerRadius: 11))
+        }.frame(height: 66)
+    }
+
+    private func tab(_ page: Page, _ label: String, icon: String) -> some View {
+        let chosen = page == model.page
+        return Button {
+            NSApp.keyWindow?.makeFirstResponder(nil)
+            if page != .wheel && model.parent != nil { model.exitGroup() }
+            model.page = page
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                Text(label)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .frame(width: 103, height: 30)
+            .foregroundStyle(chosen ? Color.ink : Color.secondaryInk)
+            .background {
+                if chosen {
+                    RoundedRectangle(cornerRadius: 8).fill(.white)
+                        .shadow(color: Color.ink.opacity(0.12), radius: 2, y: 1)
+                }
+            }
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+}
+
+struct OrbitMark: View {
+    var body: some View {
+        ZStack {
+            ForEach(0..<6) { i in
+                Petal(angle: RingGeometry.angle(i, count: 6), count: 6, inset: i == 0 ? 0 : 1.5)
+                    .fill(i == 0 ? Color.ink : Color.accent)
+                    .scaleEffect(0.92, anchor: .center)
+                    .offset(x: cos(RingGeometry.angle(i, count: 6)) * 0.9,
+                            y: sin(RingGeometry.angle(i, count: 6)) * 0.9)
+            }
+        }
+    }
+}
+
+private struct AccessButton: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Button { model.changeListening() } label: {
+            HStack(spacing: 7) {
+                if model.access == .running || model.access == .paused {
+                    Circle().fill(model.access == .running ? Color(hex: 0x16ad78) : Color.secondaryInk)
+                        .frame(width: 7, height: 7)
+                    Text(model.access == .running ? "监听中" : "已暂停")
+                } else {
+                    Image(systemName: "keyboard")
+                    Text(model.access == .needsPermission ? "启用全局快捷键" : "检查权限")
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                }
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(model.access == .running || model.access == .paused ? Color.secondaryInk : Color.accent)
+            .padding(.horizontal, 12)
+            .frame(height: 31)
+            .background(model.access == .running || model.access == .paused ? Color.faint :
+                            Color.accent.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(model.access == .running ? "暂停全局快捷键" : "启用全局快捷键")
+    }
+}
+
+private struct WheelCanvas: View {
+    @ObservedObject var model: AppModel
+    @State private var dragTarget: Int?
+
+    private func hit(_ point: CGPoint) -> Int? {
+        let dx = point.x - 194, dy = point.y - 194
+        guard hypot(dx, dy) <= 194 else { return nil }
+        return RingGeometry.selection(dx: dx, dy: dy, size: 388, count: model.items.count)
+    }
+
+    private var editor: some View {
+        RingView(config: model.config, items: model.items, size: 388, active: model.selected,
+                 mode: .editor, dragTarget: dragTarget) { index in
+            NSApp.keyWindow?.makeFirstResponder(nil)
+            model.selected = index
+            model.audio.hover(index)
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 6)
+            .onChanged { event in
+                if hit(event.startLocation) != nil { dragTarget = hit(event.location) }
+            }
+            .onEnded { event in
+                dragTarget = nil
+                if let from = hit(event.startLocation), let to = hit(event.location) { model.swap(from, to) }
+            })
+        .dropDestination(for: URL.self) { urls, point in
+            guard urls.count == 1, let url = urls.first, let index = hit(point) else {
+                model.showToast("请将一个应用或文件夹拖到分区上")
+                return false
+            }
+            return model.proposeDrop(url, at: index)
+        }
+        .alert(item: $model.drop) { proposal in
+            Alert(title: Text("替换「\(proposal.old.displayName)」？"),
+                  message: Text("新动作将打开「\(proposal.new.displayName)」。" +
+                                (proposal.old.kind == .group ? "原有二级分区会一起移除。" : "")),
+                  primaryButton: .default(Text("替换")) { model.applyDrop(proposal) },
+                  secondaryButton: .cancel(Text("取消")))
+        }
+        .help("拖动两个分区交换位置，也可以从访达拖入应用或文件夹。")
+    }
+
+    var body: some View {
+        ZStack {
+            RadialGradient(colors: [Color(hex: 0xe6e3fe), Color(hex: 0xf8f8fd)],
+                           center: .center, startRadius: 45, endRadius: 335)
+            Canvas { context, bounds in
+                var marks = Path()
+                for x in stride(from: 12.0, through: bounds.width, by: 18.0) {
+                    for y in stride(from: 12.0, through: bounds.height, by: 18.0) {
+                        marks.addEllipse(in: CGRect(x: x, y: y, width: 1.35, height: 1.35))
+                    }
+                }
+                context.fill(marks, with: .color(Color(hex: 0x8986ab).opacity(0.32)))
+            }
+            if model.page == .wheel {
+                editor
+            } else {
+                RingView(config: model.config, items: model.items, size: model.config.size,
+                         active: model.selected, mode: .editor) { index in
+                    model.selected = index
+                    model.page = .wheel
+                }
+            }
+            VStack(spacing: 0) {
+                HStack {
+                    if model.page == .wheel {
+                        Button {
+                            if model.parent != nil { model.exitGroup() } else { model.page = .profiles }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: model.parent != nil ? "chevron.left" : "square.stack")
+                                Text(model.parent?.displayName ?? model.editingProfile.name)
+                                    .lineLimit(1).frame(maxWidth: 112)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                if model.parent == nil { Image(systemName: "chevron.down").font(.caption) }
+                            }
+                        }.buttonStyle(StudioButton()).help(model.parent == nil ? "管理轮盘和应用规则" : "返回主轮盘")
+                        Button { model.appendAction() } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: "plus").fontWeight(.semibold)
+                                Text("添加分区")
+                                Text("\(model.items.count)/\(Configuration.capacity.upperBound)")
+                                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                                    .foregroundStyle(Color.secondaryInk)
+                            }
+                        }
+                        .buttonStyle(StudioButton())
+                        .disabled(model.items.count == Configuration.capacity.upperBound)
+                    } else {
+                        Text("实际大小  \(Int(model.config.size)) pt")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color.secondaryInk)
+                    }
+                    Spacer()
+                    Button { model.preview() } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "cursorarrow.motionlines")
+                            Text("试用轮盘")
+                        }
+                    }
+                    .buttonStyle(StudioButton(primary: true))
+                    .help("从主轮盘开始练习按键或鼠标选择，不会执行实际动作")
+                }
+                Spacer()
+                if let toast = model.toast {
+                    Text(toast)
+                        .lineLimit(1)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(Color.ink, in: Capsule())
+                } else {
+                    HStack(spacing: 9) {
+                        Text("按住")
+                        Text(model.config.trigger.title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Color.ink)
+                            .padding(.horizontal, 10)
+                            .frame(height: 27)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.line))
+                            .shadow(color: Color.ink.opacity(0.14), radius: 0, y: 1.6)
+                        arrow
+                        Text("移动选择")
+                        arrow
+                        Text("松开执行")
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.secondaryInk)
+                    .frame(height: 34)
+                }
+            }
+            .padding(24)
+        }
+    }
+
+    private var arrow: some View {
+        Image(systemName: "arrow.right").font(.system(size: 11)).foregroundStyle(Color.secondaryInk.opacity(0.65))
+    }
+}
+
+struct StudioButton: ButtonStyle {
+    var primary = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Self.Configuration) -> some View {
+        let box = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        configuration.label
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(primary ? Color.white : Color.ink)
+            .padding(.horizontal, 13)
+            .frame(height: 34)
+            .background {
+                if primary {
+                    box.fill(LinearGradient(colors: [Color(hex: 0x8466ff), .accent],
+                                            startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .shadow(color: Color.accent.opacity(0.18), radius: 5, y: 3)
+                } else {
+                    box.fill(Color.white).overlay(box.stroke(Color.line))
+                        .shadow(color: Color.ink.opacity(0.05), radius: 2, y: 1)
+                }
+            }
+            .contentShape(box)
+            .opacity(enabled ? (configuration.isPressed ? 0.68 : 1) : 0.45)
+    }
+}
+
+private struct AccessHelp: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 11) {
+                OrbitMark().frame(width: 30, height: 30)
+                Text("在任意应用中唤出轮盘").font(.system(size: 20, weight: .bold))
+            }
+            Text("OrbitRing 需要「输入监控」权限来识别 \(model.config.trigger.title) 的按下和松开。按键内容不会被记录或上传。")
+                .lineSpacing(4)
+            VStack(alignment: .leading, spacing: 11) {
+                step("1", "点击下方按钮，打开系统的输入监控设置。")
+                step("2", "开启 OrbitRing 旁的开关。若未列出，用「+」添加此应用。")
+                step("3", "如果系统提示重新打开，请退出并重新启动 OrbitRing。")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Button("在访达中显示 OrbitRing.app") {
+                NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+            }
+            .buttonStyle(.link)
+            HStack {
+                Spacer()
+                Button("稍后再说") { model.showsAccess = false }
+                    .buttonStyle(StudioButton())
+                    .keyboardShortcut(.cancelAction)
+                Button("打开输入监控设置") { model.requestAccess() }
+                    .buttonStyle(StudioButton(primary: true))
+            }
+        }
+        .padding(27).frame(width: 440).foregroundStyle(Color.ink)
+    }
+
+    private func step(_ number: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 9) {
+            Text(number).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.accent)
+                .frame(width: 21, height: 21).background(Color.accent.opacity(0.10), in: Circle())
+            Text(text).foregroundStyle(Color.secondaryInk)
+        }
+    }
+}

@@ -1,0 +1,25 @@
+name: Test and package macOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run unit tests
+        run: swift test
+      - name: Build universal disk image
+        run: ./Scripts/package-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrbitRing-macOS-universal
+          path: dist/OrbitRing-*.dmg*
+          if-no-files-found: error

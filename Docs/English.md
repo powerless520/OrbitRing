@@ -1,0 +1,30 @@
+# OrbitRing
+
+OrbitRing is a native radial launcher for macOS 14 or later. The UI is currently in Simplified Chinese. Windows and Linux versions are planned.
+
+![OrbitRing editor](Editor.png)
+
+## Build and run
+
+With Xcode or Swift 5.9+ command line tools installed, run these commands.
+
+```sh
+git clone https://github.com/powerless520/OrbitRing.git
+cd OrbitRing
+./build.sh
+open OrbitRing.app
+```
+
+If you have a universal DMG, open it and drag OrbitRing to Applications. Quit any older copy first. Local builds use ad hoc signing and are not notarized. If macOS blocks a downloaded binary, review and build the source locally.
+
+## Getting started
+
+1. Choose **试用轮盘** to practice without running actions. Hold Option, point, and release. You can also click a sector.
+2. Choose **启用全局快捷键** to enable global use. Grant Input Monitoring in System Settings, then relaunch if prompted. Screen capture requires separate permission only if you use screenshot actions.
+3. Hold Option for about 220 ms and move toward a sector. Release to run it. Return to the center or press Escape to cancel. Mouse clicks still reach the app underneath.
+4. Select a sector to change its action. Drag sectors to swap them, or drop an application or folder from Finder. Choose **二级轮盘** to create a submenu. Hover over its parent for 250 ms and move outward to choose an item.
+5. Use **轮盘方案** to create profiles and assign apps. In **偏好设置**, adjust the trigger, size, sounds, and optional flick and haptic feedback.
+
+OrbitRing does not record typed characters or upload your settings. Websites, applications, and Shortcuts you choose to run have their own behavior.
+
+Run `swift test` for automated checks or `./Scripts/package-macos.sh` to build a universal disk image and checksum in `dist/`.

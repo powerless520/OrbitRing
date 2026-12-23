@@ -1,0 +1,205 @@
+import AppKit
+import SwiftUI
+
+@main
+@MainActor
+final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+    private var model = AppModel()
+    private var studio: NSWindow?
+    private var item: NSStatusItem?
+    private var pauseItem: NSMenuItem?
+    private var testingUI = false
+
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = Application()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        if CommandLine.arguments.contains("--render-ui") {
+            testingUI = true
+            model = AppModel(config: Configuration(), persists: false)
+            makeStudio()
+            renderUI()
+            return
+        }
+        #endif
+        installMenu()
+        model.start()
+        showStudio()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if !testingUI { model.stop() }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showStudio()
+        return true
+    }
+
+    private func installMenu() {
+        let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item = status
+        let mark = NSImage(systemSymbolName: "circle.hexagongrid", accessibilityDescription: "OrbitRing")
+            ?? NSImage(systemSymbolName: "circle.grid.2x2", accessibilityDescription: "OrbitRing")
+        mark?.isTemplate = true
+        status.button?.image = mark
+        status.button?.toolTip = "OrbitRing"
+        let menu = NSMenu()
+        menu.delegate = self
+        menu.addItem(entry("编辑轮盘…", #selector(showStudio), ","))
+        menu.addItem(entry("试用轮盘", #selector(previewRing)))
+        menu.addItem(.separator())
+        let pause = entry("启用全局快捷键…", #selector(toggle))
+        pauseItem = pause
+        menu.addItem(pause)
+        menu.addItem(.separator())
+        menu.addItem(entry("退出 OrbitRing", #selector(quit), "q"))
+        status.menu = menu
+
+        let bar = NSMenu()
+        let appMenu = NSMenu(title: "OrbitRing")
+        appMenu.addItem(entry("编辑轮盘…", #selector(showStudio), ","))
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "隐藏 OrbitRing", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(entry("退出 OrbitRing", #selector(quit), "q"))
+        bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = appMenu
+        let edit = NSMenu(title: "编辑")
+        for (title, selector, key) in [
+            ("撤销", "undo:", "z"), ("重做", "redo:", "Z"), ("剪切", "cut:", "x"),
+            ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")
+        ] {
+            edit.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key)
+        }
+        bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = edit
+        let windowMenu = NSMenu(title: "窗口")
+        windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = windowMenu
+        NSApp.mainMenu = bar
+    }
+
+    private func entry(_ title: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
+        let button = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        button.target = self
+        return button
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        model.refreshAccess()
+        switch model.access {
+        case .running: pauseItem?.title = "暂停监听 \(model.config.trigger.title)"
+        case .paused: pauseItem?.title = "恢复监听 \(model.config.trigger.title)"
+        case .needsPermission, .reconnecting: pauseItem?.title = "启用全局快捷键…"
+        }
+    }
+
+    @objc private func toggle() {
+        if model.access == .needsPermission || model.access == .reconnecting { showStudio() }
+        model.changeListening()
+        if model.showsAccess { showStudio() }
+    }
+
+    @objc private func previewRing() {
+        showStudio()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in self?.model.preview() }
+    }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+
+    private func makeStudio() {
+        let rect = NSRect(x: 0, y: 0, width: StudioView.width, height: StudioView.height)
+        let window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.title = "OrbitRing"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.appearance = NSAppearance(named: .aqua)
+        window.isReleasedWhenClosed = false
+        window.backgroundColor = .white
+        window.delegate = self
+        let view = NSHostingView(rootView: StudioView(model: model))
+        view.sizingOptions = []
+        view.frame = rect
+        window.contentView = view
+        window.setContentSize(rect.size)
+        window.center()
+        studio = window
+    }
+
+    @objc private func showStudio() {
+        if studio == nil { makeStudio() }
+        model.refreshAccess()
+        NSApp.setActivationPolicy(.regular)
+        studio?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let closing = notification.object as? NSWindow, closing === studio {
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if !testingUI { model.refreshAccess() }
+    }
+
+    #if DEBUG
+    /// Render just this app's view hierarchy for local UI checks. No desktop capture.
+    private func renderUI() {
+        guard let studio else { exit(1) }
+        studio.setFrameOrigin(NSPoint(x: -12000, y: 0))
+        studio.orderBack(nil)
+        func render(_ name: String, _ root: NSView? = nil) {
+            guard let view = root ?? studio.contentView?.superview else { exit(2) }
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(3) }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            let url = URL(fileURLWithPath: ".build/\(name).png")
+            try! rep.representation(using: .png, properties: [:])!.write(to: url)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+            render("Editor")
+            self.model.selected = 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                render("Folder")
+                self.model.page = .preferences
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    render("Settings")
+                    self.model.addProfile(name: "开发工具", preset: .developer)
+                    self.model.bind(AppRule(id: "com.apple.dt.Xcode", name: "Xcode", profileID: self.model.editingID))
+                    self.model.bind(AppRule(id: "com.apple.Terminal", name: "终端", profileID: self.model.editingID))
+                    self.model.page = .profiles
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                        render("Profiles")
+                        self.model.page = .wheel
+                        self.model.selected = 1
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                            render("Group")
+                            let ring = RingView(config: self.model.config, items: self.model.items, size: 330,
+                                                active: 1, mode: .live, branch: 1, leaf: 0)
+                            let view = NSHostingView(rootView: ring.frame(width: 610, height: 610)
+                                .background(Color(hex: 0xeceafa)).environment(\.colorScheme, .light))
+                            view.frame = NSRect(x: 0, y: 0, width: 610, height: 610)
+                            studio.contentView?.addSubview(view)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                                render("Outer", view)
+                                exit(0)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #endif
+}
