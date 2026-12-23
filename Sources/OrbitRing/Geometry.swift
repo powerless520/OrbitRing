@@ -8,6 +8,12 @@ enum RingGeometry {
         Double(index) * 2 * .pi / Double(count) - .pi / 2
     }
 
+    static func bearing(_ index: Int, count: Int, leaf: Int?, children: Int) -> Double {
+        let parent = angle(index, count: count)
+        guard let leaf, (0..<children).contains(leaf) else { return parent }
+        return parent + Double(leaf) * 2 * .pi / Double(children)
+    }
+
     static func selection(dx: CGFloat, dy: CGFloat, size: CGFloat, count: Int, previous: Int? = nil) -> Int? {
         let radius = hypot(dx, dy)
         guard count > 0, radius > size * neutralRatio else { return nil }

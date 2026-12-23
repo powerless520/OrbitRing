@@ -20,6 +20,19 @@ struct WheelGesture {
         var root: Int?
         var branch: Int?
         var leaf: Int?
+
+        func target(in items: [RingAction]) -> RingAction? {
+            guard let root, items.indices.contains(root) else { return nil }
+            guard let leaf else { return items[root] }
+            guard let children = items[root].children, children.indices.contains(leaf) else { return nil }
+            return children[leaf]
+        }
+
+        func feedbackIndex(after previous: Aim, in items: [RingAction]) -> Int? {
+            guard root != previous.root || (leaf != nil && leaf != previous.leaf),
+                  let item = target(in: items), item.kind != .unassigned else { return nil }
+            return leaf ?? root
+        }
     }
     static let dwell: TimeInterval = 0.25
     private(set) var aim = Aim()
@@ -31,6 +44,7 @@ struct WheelGesture {
     private let preview: Bool
     private let frame: CGRect
     private var hoverStart: TimeInterval?
+    private var returnedToHub = false
 
     init(items: [RingAction], size: CGFloat, origin: CGPoint, frame: CGRect, preview: Bool) {
         self.items = items
@@ -54,13 +68,8 @@ struct WheelGesture {
     var awaitingBranch: Bool { hoverStart != nil }
 
     var selection: RingAction? {
-        guard let index = aim.root else { return nil }
-        let item = items[index]
-        if item.kind == .group {
-            guard let child = aim.leaf else { return nil }
-            return item.children?[child]
-        }
-        return item
+        guard let target = aim.target(in: items), target.kind != .group, target.kind != .unassigned else { return nil }
+        return target
     }
 
     // A flick that ends before presentation has no hover history and cannot open a submenu.
@@ -69,6 +78,7 @@ struct WheelGesture {
         var fresh = self
         fresh.aim = Aim()
         fresh.hoverStart = nil
+        fresh.returnedToHub = false
         fresh.track(cursor, time: 0)
         return fresh.selection
     }
@@ -79,12 +89,16 @@ struct WheelGesture {
         let constrained = origin != center || preview
         let limit = aim.branch == nil ? size/2 : span/2
         let radius = hypot(cursor.x - origin.x, cursor.y - origin.y)
-        guard frame.contains(cursor), radius >= (origin == center ? 10 : 28), distance > size * RingGeometry.neutralRatio,
+        let hub = size * RingGeometry.neutralRatio
+        // Apply the extra margin only after a deliberate return, never to the initial aim.
+        if distance <= hub, aim.root != nil { returnedToHub = true }
+        guard frame.contains(cursor), radius >= (origin == center ? 10 : 28), distance > hub + (returnedToHub ? 4 : 0),
               !constrained || distance <= limit else {
             aim = Aim()
             hoverStart = nil
             return
         }
+        returnedToHub = false
         if let parent = aim.branch, distance >= size * 0.49, let children = items[parent].children {
             let angle = Double(parent) * 2 * .pi / Double(items.count)
             aim.leaf = distance < size * 0.51 ? nil :
@@ -93,6 +107,12 @@ struct WheelGesture {
             return
         }
         let index = RingGeometry.selection(dx: dx, dy: dy, size: size, count: items.count, previous: aim.root)
+        // Unbounded throws still work for direct actions. Submenus require an uninterrupted hit.
+        if let index, items[index].kind == .group, distance > size / 2 {
+            aim = Aim()
+            hoverStart = nil
+            return
+        }
         if index != aim.root {
             aim = Aim(root: index)
             hoverStart = index.flatMap { items[$0].kind == .group ? time : nil }

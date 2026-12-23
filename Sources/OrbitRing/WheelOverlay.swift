@@ -103,9 +103,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
             move(to: NSEvent.mouseLocation)
         case .leftMouseDown: break
         case .leftMouseUp:
-            move(to: NSEvent.mouseLocation)
-            if aim.root != nil, gesture?.selection == nil { return true }
-            release(at: NSEvent.mouseLocation)
+            release(at: NSEvent.mouseLocation, previewClick: true)
         case .flagsChanged:
             let modifiers = event.modifierFlags.intersection([.option, .control, .shift, .command])
             let wanted: NSEvent.ModifierFlags
@@ -135,7 +133,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
             } else { guide.hide() }
             dwell?.cancel()
             dwell = nil
-            if let index = aim.leaf ?? aim.root {
+            if let index = aim.feedbackIndex(after: previous, in: state.items) {
                 audio.hover(index)
                 if config.haptics {
                     NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
@@ -157,9 +155,15 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         } else if pointer != nil { pointer = nil }
     }
 
-    func release(at point: NSPoint) {
-        move(to: point)
-        close(with: gesture?.selection)
+    func release(at point: NSPoint, previewClick: Bool = false) {
+        // Resolve the final pointer position without drawing a frame or playing a second hover cue.
+        guard var final = gesture else { return }
+        final.track(point, time: ProcessInfo.processInfo.systemUptime)
+        if previewClick, final.aim.target(in: final.items)?.kind == .group {
+            move(to: point)
+            return
+        }
+        close(with: final.selection)
     }
 
     func dismiss() { close(with: nil) }

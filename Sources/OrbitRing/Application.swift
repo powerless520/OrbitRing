@@ -467,6 +467,15 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             studio.contentView?.addSubview(layoutDemo)
             await settle()
             render("WindowMore", layoutDemo)
+            var sample = model.items
+            if let actions = sample[4].children, actions.indices.contains(2) {
+                sample[4].children?[2] = RingAction(kind: .unassigned, name: "旧项目")
+                layoutDemo.rootView = RingView(config: model.config, items: sample, size: 326,
+                    active: 4, mode: .live, branch: 4, leaf: 2).frame(width: 580, height: 580)
+                    .background(Color(hex: 0xeceafa)).environment(\.colorScheme, .light)
+                await settle()
+                render("PendingWheel", layoutDemo)
+            }
             layoutDemo.removeFromSuperview()
             model.deleteProfile()
             model.selected = 1

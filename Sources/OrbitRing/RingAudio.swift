@@ -67,7 +67,25 @@ final class RingAudio: ObservableObject {
 
     private func update(_ cue: Cue? = nil) {
         let gain = isEnabled && volume.isFinite ? min(1, max(0, volume)) : 0
+        if gain == 0 && cue != nil { return }
         playback.update(gain: Float(gain), theme: theme, cue: cue, clip: cue.flatMap { custom[$0.slot]?.data })
+    }
+}
+
+// Only synthesize cues the user actually plays. A custom clip bypasses this cache.
+struct CueCache {
+    private var theme: SoundTheme?
+    private(set) var buffers: [Cue: Data] = [:]
+
+    mutating func data(for cue: Cue, theme: SoundTheme) -> Data {
+        if self.theme != theme {
+            buffers.removeAll()
+            self.theme = theme
+        }
+        if let data = buffers[cue] { return data }
+        let data = cue.wave(theme)
+        buffers[cue] = data
+        return data
     }
 }
 
@@ -75,30 +93,22 @@ final class RingAudio: ObservableObject {
 // Only the serial queue accesses the cache and the short-lived players.
 private final class Playback: @unchecked Sendable {
     private let queue = DispatchQueue(label: "OrbitRing.audio", qos: .userInitiated)
-    private var cache: [SoundTheme: [Cue: Data]] = [:]
+    private var cache = CueCache()
     private var players: [AVAudioPlayer] = []
     private weak var lastHover: AVAudioPlayer?
-
-    init() {
-        queue.async { [self] in
-            for theme in SoundTheme.allCases {
-                for cue in Cue.allCases {
-                    cache[theme, default: [:]][cue] = cue.wave(theme)
-                }
-            }
-        }
-    }
 
     func update(gain: Float, theme: SoundTheme, cue: Cue?, clip: Data?) {
         queue.async { [self] in
             guard gain > 0 else {
                 players.forEach { $0.stop() }
                 players.removeAll()
+                cache = CueCache()
                 return
             }
             players.forEach { $0.volume = gain }
-            guard let cue, let data = clip ?? cache[theme]?[cue],
-                  let player = try? AVAudioPlayer(data: data) else { return }
+            guard let cue else { return }
+            let data = clip ?? cache.data(for: cue, theme: theme)
+            guard let player = try? AVAudioPlayer(data: data) else { return }
             if clip != nil || cue.slot != .hover {
                 lastHover?.stop()
             }

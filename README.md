@@ -2,7 +2,7 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A radial launcher for macOS and Windows. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.0/OrbitRing-2.5.0-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.0/OrbitRing-2.5.0-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.5.0 与校验文件</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.1/OrbitRing-2.5.1-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.1/OrbitRing-2.5.1-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.5.1 与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#插件与工作流">插件与工作流</a> · <a href="#分享主题">分享主题</a> · <a href="#跨平台方案">方案迁移</a> · <a href="#快捷操作">快捷操作</a> · <a href="Docs/Platforms.md">平台支持</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
@@ -115,11 +115,11 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
 ### 直接使用示例插件
 
-1. 下载[日常工作台](https://github.com/powerless520/OrbitRing/releases/download/v2.5.0/Desk.plugin.json)，在轮盘编辑器里选中准备替换的分区，点击「插件 → 导入文件」。
+1. 下载[日常工作台](https://github.com/powerless520/OrbitRing/releases/download/v2.5.1/Desk.plugin.json)，在轮盘编辑器里选中准备替换的分区，点击「插件 → 导入文件」。
 2. 核对预览中的步骤和网址，点击「安装插件」，再手动启用。安装和启用都不会运行工作流。
 3. 在「下载工作区」旁点击「绑定当前分区」，确认替换。下次划向该分区并松手，就会打开下载文件夹，等待 350 毫秒，再在同一目录打开终端。
 
-另一个示例[开发助手](https://github.com/powerless520/OrbitRing/releases/download/v2.5.0/Developer.plugin.json)提供「开始开发」和「项目入口」。前者需要先给 `editor` 选择本机编辑器，后者会打开项目主页和问题列表。可从菜单栏或系统托盘选择「停止工作流」取消剩余步骤。
+另一个示例[开发助手](https://github.com/powerless520/OrbitRing/releases/download/v2.5.1/Developer.plugin.json)提供「开始开发」和「项目入口」。前者需要先给 `editor` 选择本机编辑器，后者会打开项目主页和问题列表。可从菜单栏或系统托盘选择「停止工作流」取消剩余步骤。
 
 ![macOS 插件管理](Docs/Plugins.png)
 
@@ -137,8 +137,8 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
 | 示例主题 | 外观 | 动效 | 内置音色 |
 | --- | --- | --- | --- |
-| [下载极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.5.0/PolarNight.theme.json) | 霓虹、自选蓝色 | 旋入 190 ms | 电子脉冲 |
-| [下载玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.5.0/RoseGlass.theme.json) | 磨砂玻璃、玫红色、54% 不透明度 | 淡入 220 ms | 轻机械 |
+| [下载极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.5.1/PolarNight.theme.json) | 霓虹、自选蓝色 | 旋入 190 ms | 电子脉冲 |
+| [下载玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.5.1/RoseGlass.theme.json) | 磨砂玻璃、玫红色、54% 不透明度 | 淡入 220 ms | 轻机械 |
 
 主题对当前设备上的所有轮盘生效。导入只更新外观、高亮色、动效、不透明度和内置音色。不会更改分区、应用规则、触发键、静音、音量和本机音频。主题文件上限为 16 KB，与「导出方案」生成的动作配置分开使用。
 
@@ -153,6 +153,10 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 <details><summary>查看二级轮盘待配置分区示例</summary>
 
 ![定位待配置的子分区](Docs/Pending.png)
+
+圆心显示「待配置」时松键会取消。补好动作后，该分区才会执行。
+
+<p align="center"><img src="Docs/PendingWheel.png" width="390" alt="圆心提示待配置，指示弧对准外圈的旧项目"></p>
 
 </details>
 
@@ -170,9 +174,10 @@ macOS 从菜单栏或「偏好设置」进入，Windows 从编辑器或托盘进
 
 Mac 和 Windows 都可以在「偏好设置」开启「快速划选」，默认关闭。先在屏幕中间试试，按下触发键，迅速向右上方划出一段再松开。使用默认六分区时，这会打开「下载」文件夹。熟悉方向后，无需等轮盘显示完毕。
 
-- **切换分区**。在两区分界线附近轻微抖动时，轮盘保留上一次高亮。继续向目标分区移动即可切换。回到圆心会立即取消选择。
+- **切换分区**。在两区分界线附近轻微抖动时，轮盘保留上一次高亮。回到圆心会立即取消选择。再次向外移动时，圆心边缘有 4 个逻辑单位的缓冲，减少松键前的误选。
 - **屏幕边缘**。轮盘会按可用空间向内移动并适当缩小。此时请正常长按，把指针移入可见分区再松键。在内移后的轮盘外松开会取消。
-- **二级轮盘**。快速划过父分区不会触发子动作。停留约 250 毫秒，待外圈出现后再向外划。
+- **二级轮盘**。在父分区内连续停留约 250 毫秒，待外圈出现后再向外划。移出父分区会重新计时。圆心的指示弧会跟随当前选中的子分区。
+- **待配置分区**。圆心显示「待配置」时，松键会取消，不会弹出错误窗口。可在轮盘方案里点「定位待配置」补上动作。
 - **先试用**。「试用轮盘」可以练习方向和取消，不会执行实际动作。开启快速划选后，在其他应用中松键会执行所选动作。
 
 <details><summary>查看 Windows 快速划选开关</summary>

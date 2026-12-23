@@ -58,25 +58,25 @@ struct RingView: View {
 
     private var palette: (Color, Color) { config.palette }
     private var count: Int { items.count }
-    private var groupSelected: Bool {
-        guard let active, items.indices.contains(active) else { return false }
-        return items[active].kind == .group && leaf == nil
+    private var pointedItem: RingAction? {
+        WheelGesture.Aim(root: active, branch: branch, leaf: leaf).target(in: items)
     }
 
-    private var selectedChord: KeyChord? {
-        guard let active, items.indices.contains(active) else { return nil }
-        let item = items[active]
-        if let leaf, let children = item.children, children.indices.contains(leaf) {
-            return children[leaf].chord
+    private var hubIcon: String {
+        switch pointedItem?.kind {
+        case nil: return "xmark"
+        case .group: return "circle.grid.2x2"
+        case .unassigned: return "exclamationmark.circle"
+        default: return "checkmark"
         }
-        return item.chord
     }
 
     private var instruction: String {
-        if active == nil { return "取消" }
-        if groupSelected { return branch == nil ? "悬停展开" : "滑向外圈" }
+        guard let item = pointedItem else { return "取消" }
+        if item.kind == .unassigned { return "待配置" }
+        if item.kind == .group { return branch == nil ? "悬停展开" : "滑向外圈" }
         if mode == .preview { return previewHeld ? "松开体验" : "点击体验" }
-        if let active, items.indices.contains(active), items[active].kind == .textTools { return "松开预览" }
+        if item.kind == .textTools { return "松开预览" }
         return "松开执行"
     }
 
@@ -206,12 +206,18 @@ struct RingView: View {
                 .shadow(color: Color.ink.opacity(0.24), radius: 6, y: 4)
             Circle().inset(by: 4).stroke(paint.border(false), lineWidth: 1)
             if let active {
-                let sweep = 0.36 / Double(count)
+                let children = items.indices.contains(active) ? (items[active].children?.count ?? 0) : 0
+                let sweep = 0.36 / Double(leaf != nil && children > 0 ? children : count)
+                let bearing = RingGeometry.bearing(active, count: count, leaf: leaf, children: children)
                 Circle().inset(by: 4)
                     .trim(from: 0.5 - sweep, to: 0.5 + sweep)
                     .stroke(paint.theme == .neon ? paint.glow : palette.0, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .shadow(color: paint.theme == .neon ? paint.light : .clear, radius: 4)
-                    .rotationEffect(.radians(RingGeometry.angle(active, count: count) - .pi))
+                    .rotationEffect(.radians(bearing - .pi))
+                    .transaction { transaction in
+                        // Avoid sweeping the long way around when crossing the zero-angle seam.
+                        if mode != .editor { transaction.animation = nil }
+                    }
             }
             VStack(spacing: size * 0.009) {
                 if mode == .editor {
@@ -222,12 +228,12 @@ struct RingView: View {
                         .font(.system(size: size * 0.026, weight: .bold, design: .rounded))
                         .foregroundStyle(paint.centerDetail)
                 } else {
-                    if let chord = selectedChord, chord.isValid {
+                    if let chord = pointedItem?.chord, chord.isValid {
                         Text(chord.title)
                             .font(.system(size: size * 0.058, weight: .semibold, design: .rounded))
                             .lineLimit(1).minimumScaleFactor(0.5).frame(width: size * 0.245)
                     } else {
-                        Image(systemName: active == nil ? "xmark" : (groupSelected ? "circle.grid.2x2" : "checkmark"))
+                        Image(systemName: hubIcon)
                             .font(.system(size: size * 0.057, weight: .semibold))
                     }
                     Text(instruction)
