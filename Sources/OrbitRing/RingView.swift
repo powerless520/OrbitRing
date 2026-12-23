@@ -105,7 +105,9 @@ struct RingView: View {
                 .allowsHitTesting(false)
         }
         .frame(width: size, height: size)
-        .animation(reduceMotion ? nil : .spring(response: min(config.look.duration + 0.05, 0.22), dampingFraction: 0.81), value: active)
+        .animation(reduceMotion ? nil : mode == .editor
+                   ? .spring(response: min(config.look.duration + 0.05, 0.22), dampingFraction: 0.81)
+                   : .easeOut(duration: 0.075), value: active)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: branch)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: leaf)

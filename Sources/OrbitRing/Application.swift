@@ -6,6 +6,7 @@ import SwiftUI
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private var model = AppModel()
     private var studio: NSWindow?
+    private var lastStudioFrame: NSRect?
     private var item: NSStatusItem?
     private var pauseItem: NSMenuItem?
     private var pluginStop: NSMenuItem?
@@ -304,7 +305,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         view.frame = rect
         window.contentView = view
         window.setContentSize(rect.size)
-        window.center()
+        if let frame = lastStudioFrame, NSScreen.screens.contains(where: { $0.visibleFrame.contains(frame) }) {
+            window.setFrame(frame, display: false)
+        } else {
+            window.center()
+        }
         studio = window
     }
 
@@ -321,6 +326,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowWillClose(_ notification: Notification) {
         if let closing = notification.object as? NSWindow, closing === studio {
             model.tools.showingText = false
+            // Retain the model, not the entire SwiftUI tree and its refresh subscription.
+            lastStudioFrame = closing.frame
+            closing.delegate = nil
+            closing.contentView = nil
+            studio = nil
             NSApp.setActivationPolicy(.accessory)
         }
     }

@@ -29,14 +29,21 @@ struct WheelGesture {
     let center: CGPoint
     let span: CGFloat
     private let preview: Bool
+    private let frame: CGRect
     private var hoverStart: TimeInterval?
 
     init(items: [RingAction], size: CGFloat, origin: CGPoint, frame: CGRect, preview: Bool) {
         self.items = items
-        self.size = size
         self.origin = origin
         self.preview = preview
-        span = Self.diameter(size, items: items)
+        self.frame = frame
+        let factor = Self.diameter(1, items: items)
+        let normal = min(size, max(1, (min(frame.width, frame.height) - 40) / factor))
+        let clearance = min(origin.x - frame.minX, frame.maxX - origin.x, origin.y - frame.minY, frame.maxY - origin.y)
+        let margin = normal * factor / 2 + 16
+        let blend = max(0, min(1, 1 - clearance / margin))
+        self.size = min(normal, max(240, normal * (1 - 0.18 * blend)))
+        span = self.size * factor
         center = RingGeometry.center(near: origin, frame: frame, diameter: span)
     }
 
@@ -56,13 +63,23 @@ struct WheelGesture {
         return item
     }
 
+    // A flick that ends before presentation has no hover history and cannot open a submenu.
+    func directSelection(at cursor: CGPoint) -> RingAction? {
+        guard !preview, center == origin else { return nil }
+        var fresh = self
+        fresh.aim = Aim()
+        fresh.hoverStart = nil
+        fresh.track(cursor, time: 0)
+        return fresh.selection
+    }
+
     mutating func track(_ cursor: CGPoint, time: TimeInterval) {
         let dx = cursor.x - center.x, dy = center.y - cursor.y
         let distance = hypot(dx, dy)
         let constrained = origin != center || preview
         let limit = aim.branch == nil ? size/2 : span/2
         let radius = hypot(cursor.x - origin.x, cursor.y - origin.y)
-        guard radius >= 10, distance > size * RingGeometry.neutralRatio,
+        guard frame.contains(cursor), radius >= (origin == center ? 10 : 28), distance > size * RingGeometry.neutralRatio,
               !constrained || distance <= limit else {
             aim = Aim()
             hoverStart = nil
@@ -72,10 +89,10 @@ struct WheelGesture {
             let angle = Double(parent) * 2 * .pi / Double(items.count)
             aim.leaf = distance < size * 0.51 ? nil :
                 RingGeometry.selection(dx: dx*cos(angle) + dy*sin(angle),
-                                       dy: dy*cos(angle) - dx*sin(angle), size: size, count: children.count)
+                                       dy: dy*cos(angle) - dx*sin(angle), size: size, count: children.count, previous: aim.leaf)
             return
         }
-        let index = RingGeometry.selection(dx: dx, dy: dy, size: size, count: items.count)
+        let index = RingGeometry.selection(dx: dx, dy: dy, size: size, count: items.count, previous: aim.root)
         if index != aim.root {
             aim = Aim(root: index)
             hoverStart = index.flatMap { items[$0].kind == .group ? time : nil }

@@ -223,19 +223,21 @@ struct DesktopFrost: NSViewRepresentable {
 
 struct RingEntrance: ViewModifier {
     let look: RingLook
+    var live = false
+    var instant = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shown = false
 
     func body(content: Content) -> some View {
         let motion = look.entrance(reduceMotion: reduceMotion)
-        let visible = shown || motion == .off
+        let visible = instant || shown || motion == .off
         let zoom = motion == .pop || motion == .spin
         return content
-            .scaleEffect(visible || !zoom ? 1 : 0.81)
-            .rotationEffect(.degrees(visible || motion != .spin ? 0 : -17))
-            .opacity(visible ? 1 : 0.12)
+            .scaleEffect(visible || !zoom ? 1 : (live ? 0.91 : 0.81))
+            .rotationEffect(.degrees(visible || motion != .spin ? 0 : (live ? -8 : -17)))
+            .opacity(visible ? 1 : (live ? 0.45 : 0.12))
             .onAppear {
-                if motion == .off { shown = true }
+                if instant || motion == .off { shown = true }
                 else {
                     let timing = motion == .pop ? Animation.spring(duration: look.duration, bounce: 0.2)
                         : Animation.easeOut(duration: look.duration)

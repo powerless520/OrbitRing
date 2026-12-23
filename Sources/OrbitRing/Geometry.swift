@@ -8,10 +8,17 @@ enum RingGeometry {
         Double(index) * 2 * .pi / Double(count) - .pi / 2
     }
 
-    static func selection(dx: CGFloat, dy: CGFloat, size: CGFloat, count: Int) -> Int? {
-        guard count > 0, hypot(dx, dy) > size * neutralRatio else { return nil }
+    static func selection(dx: CGFloat, dy: CGFloat, size: CGFloat, count: Int, previous: Int? = nil) -> Int? {
+        let radius = hypot(dx, dy)
+        guard count > 0, radius > size * neutralRatio else { return nil }
         let turns = (atan2(dy, dx) + .pi / 2) / (2 * .pi)
-        return (Int(floor(turns * Double(count) + 0.5)) + count) % count
+        let next = (Int(floor(turns * Double(count) + 0.5)) + count) % count
+        guard let previous, previous != next, (0..<count).contains(previous) else { return next }
+        // Hysteresis only on a transition. Cap at 3° so the hub never feels sticky.
+        let delta = abs(turns - floor(turns) - Double(previous) / Double(count))
+        let distance = min(delta, 1 - delta) * 2 * .pi
+        let buffer = min(.pi / 60, 4 / radius)
+        return distance < .pi / Double(count) + buffer ? previous : next
     }
 
     static func center(near origin: CGPoint, frame: CGRect, diameter: CGFloat) -> CGPoint {

@@ -96,7 +96,7 @@ final class TriggerMonitor: NSObject {
         return CGEvent.tapIsEnabled(tap: tap)
     }
 
-    private let onShow: (NSPoint) -> Void
+    private let onShow: (NSPoint, Bool, NSPoint?) -> Void
     private let onMove: (NSPoint) -> Void
     private let onRelease: (NSPoint) -> Void
     private let onCancel: () -> Void
@@ -111,7 +111,7 @@ final class TriggerMonitor: NSObject {
         CGEventSource.flagsState(.combinedSessionState).modifiers
     }
 
-    init(onShow: @escaping (NSPoint) -> Void, onMove: @escaping (NSPoint) -> Void,
+    init(onShow: @escaping (NSPoint, Bool, NSPoint?) -> Void, onMove: @escaping (NSPoint) -> Void,
          onRelease: @escaping (NSPoint) -> Void, onCancel: @escaping () -> Void) {
         self.onShow = onShow
         self.onMove = onMove
@@ -229,8 +229,7 @@ final class TriggerMonitor: NSObject {
                 if effect == .disarm, let flick, canFlick(flick, to: atRelease) {
                     // Both events can arrive in one run-loop cycle, before the next animation frame.
                     apply(.disarm)
-                    onShow(flick.start)
-                    onRelease(atRelease)
+                    onShow(flick.start, true, atRelease)
                 } else {
                     apply(effect, at: atRelease)
                 }
@@ -249,7 +248,7 @@ final class TriggerMonitor: NSObject {
         guard quickFlick, let screen = NSScreen.screens.first(where: { $0.frame.contains(candidate.start) }),
               NSWorkspace.shared.frontmostApplication?.processIdentifier == frontPID else { return false }
         return candidate.qualifies(at: point, time: ProcessInfo.processInfo.systemUptime,
-                                    size: diameter, screen: screen.frame, span: wheelSpan)
+                                    size: diameter, screen: screen.visibleFrame, span: wheelSpan)
     }
 
     private func apply(_ effect: HoldGesture.Effect, at point: NSPoint? = nil) {
@@ -265,21 +264,31 @@ final class TriggerMonitor: NSObject {
             wheelSpan = span
             frontPID = app?.processIdentifier
             let start = Flick(start: NSEvent.mouseLocation, time: ProcessInfo.processInfo.systemUptime)
-            if quickFlick { flick = start }
-            gestureTimer = timer(after: quickFlick ? 1.0/90 : delay, repeats: quickFlick) { monitor in
+            if quickFlick, let screen = NSScreen.screens.first(where: { $0.frame.contains(start.start) }),
+               RingGeometry.center(near: start.start, frame: screen.visibleFrame, diameter: wheelSpan) == start.start {
+                flick = start
+            }
+            let inspecting = flick != nil
+            gestureTimer = timer(after: inspecting ? 1.0 / 60 : delay, repeats: inspecting) { monitor in
                 guard monitor.currentFlags == monitor.trigger.flags,
                       NSEvent.pressedMouseButtons == 0 else { return monitor.cancel() }
-                let isFast = monitor.canFlick(start, to: NSEvent.mouseLocation)
-                if monitor.quickFlick && !isFast &&
-                    ProcessInfo.processInfo.systemUptime - start.time < monitor.delay { return }
-                monitor.apply(monitor.gesture.delayElapsed(), at: isFast ? start.start : nil)
+                let elapsed = ProcessInfo.processInfo.systemUptime - start.time
+                let fast = inspecting && elapsed <= 0.28 && monitor.canFlick(start, to: NSEvent.mouseLocation)
+                if inspecting && !fast && elapsed < monitor.delay {
+                    if elapsed >= 0.28 {
+                        monitor.gestureTimer?.fireDate = Date(timeIntervalSinceNow: monitor.delay - elapsed)
+                    }
+                    return
+                }
+                monitor.apply(monitor.gesture.delayElapsed(), at: fast ? start.start : nil)
             }
+            if inspecting { gestureTimer?.fireDate = Date(timeIntervalSinceNow: 0.055) }
         case .show:
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == frontPID else { cancel(); return }
             mismatchedFrames = 0
             lastPoint = point ?? NSEvent.mouseLocation
             gestureTimer = timer(after: 1.0 / 60, repeats: true) { $0.trackPointer() }
-            onShow(lastPoint)
+            onShow(lastPoint, point != nil, nil)
             if point != nil { trackPointer() }
         case .release:
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == frontPID {

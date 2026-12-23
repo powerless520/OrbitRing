@@ -38,7 +38,9 @@ final class AppModel: ObservableObject {
     var showTextPanel: ((TextRequest) -> Void)?
 
     private lazy var monitor = TriggerMonitor(
-        onShow: { [weak self] point in self?.begin(at: point, preview: false) },
+        onShow: { [weak self] point, quick, end in
+            self?.begin(at: point, preview: false, quick: quick, releasedAt: end)
+        },
         onMove: { [weak self] point in self?.overlay.move(to: point) },
         onRelease: { [weak self] point in self?.overlay.release(at: point) },
         onCancel: { [weak self] in self?.overlay.dismiss() }
@@ -147,7 +149,7 @@ final class AppModel: ObservableObject {
         replayID += 1
     }
 
-    private func begin(at point: NSPoint, preview: Bool) {
+    private func begin(at point: NSPoint, preview: Bool, quick: Bool = false, releasedAt: NSPoint? = nil) {
         guard !overlay.isPreview && !localInputActive else { return }
         sender.cancel()
         if preview {
@@ -157,7 +159,8 @@ final class AppModel: ObservableObject {
         let front = NSWorkspace.shared.frontmostApplication
         guard let profile = preview ? editingProfile : config.profile(for: front?.bundleIdentifier) else { return }
         if let source = SelectionReader.read(front: front, enabled: tools.automaticSelection, preview: preview) {
-            overlay.present(at: point, config: config, items: SelectionMenu.entries, preview: false) { [weak self] item in
+            overlay.present(at: point, config: config, items: SelectionMenu.entries, preview: false,
+                            quick: quick, releasedAt: releasedAt) { [weak self] item in
                 guard let item, let op = SelectionMenu.operation(for: item) else { return }
                 let request = TextRequest(source: source, operation: op)
                 DispatchQueue.main.async { [weak self] in
@@ -169,7 +172,8 @@ final class AppModel: ObservableObject {
         }
         let target = !preview && profile.hasKeyPress ? KeySender.capture(front) : .unavailable
         let plan = profile.hasWindowPlacement ? windows.prepare(app: front, preview: preview, point: point) : nil
-        overlay.present(at: point, config: config, items: profile.actions, preview: preview, plan: plan) { [weak self] action in
+        overlay.present(at: point, config: config, items: profile.actions, preview: preview, plan: plan,
+                        quick: quick, releasedAt: releasedAt) { [weak self] action in
             guard let self else { return }
             defer { windows.clearTarget() }
             if preview {
@@ -225,7 +229,8 @@ final class AppModel: ObservableObject {
             return
         }
         // Give the compositor a frame to clear the overlay before interactive capture.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { [weak self] in
+        let delay: TimeInterval = [.screenshot, .captureClipboard].contains(action.kind) ? 0.10 : 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             self?.runner.run(action) { [weak self] message in
                 NSApp.activate(ignoringOtherApps: true)
                 let alert = NSAlert()

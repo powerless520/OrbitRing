@@ -2,7 +2,7 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A radial launcher for macOS and Windows. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/OrbitRing-2.4.0-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/OrbitRing-2.4.0-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.4.0 与校验文件</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.0/OrbitRing-2.5.0-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.0/OrbitRing-2.5.0-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.5.0 与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#插件与工作流">插件与工作流</a> · <a href="#分享主题">分享主题</a> · <a href="#跨平台方案">方案迁移</a> · <a href="#快捷操作">快捷操作</a> · <a href="Docs/Platforms.md">平台支持</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
@@ -22,6 +22,7 @@
 | 功能 | macOS | Windows 预览版 |
 | --- | --- | --- |
 | 按住唤出、二级轮盘、试用与多套方案 | 支持 | 支持 |
+| 快速划选、分区防抖和屏幕边缘适配 | 支持 | 支持 |
 | 选区截图到桌面或剪贴板、文件夹、终端、应用、网址 | 支持 | 支持 |
 | 窗口布局 | 13 种，带目标框预览 | 13 种，部分窗口受系统限制 |
 | 自定义名称、图标、按住时长、直径 | 支持 | 支持 |
@@ -114,11 +115,11 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
 ### 直接使用示例插件
 
-1. 下载[日常工作台](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/Desk.plugin.json)，在轮盘编辑器里选中准备替换的分区，点击「插件 → 导入文件」。
+1. 下载[日常工作台](https://github.com/powerless520/OrbitRing/releases/download/v2.5.0/Desk.plugin.json)，在轮盘编辑器里选中准备替换的分区，点击「插件 → 导入文件」。
 2. 核对预览中的步骤和网址，点击「安装插件」，再手动启用。安装和启用都不会运行工作流。
 3. 在「下载工作区」旁点击「绑定当前分区」，确认替换。下次划向该分区并松手，就会打开下载文件夹，等待 350 毫秒，再在同一目录打开终端。
 
-另一个示例[开发助手](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/Developer.plugin.json)提供「开始开发」和「项目入口」。前者需要先给 `editor` 选择本机编辑器，后者会打开项目主页和问题列表。可从菜单栏或系统托盘选择「停止工作流」取消剩余步骤。
+另一个示例[开发助手](https://github.com/powerless520/OrbitRing/releases/download/v2.5.0/Developer.plugin.json)提供「开始开发」和「项目入口」。前者需要先给 `editor` 选择本机编辑器，后者会打开项目主页和问题列表。可从菜单栏或系统托盘选择「停止工作流」取消剩余步骤。
 
 ![macOS 插件管理](Docs/Plugins.png)
 
@@ -136,8 +137,8 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
 | 示例主题 | 外观 | 动效 | 内置音色 |
 | --- | --- | --- | --- |
-| [下载极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/PolarNight.theme.json) | 霓虹、自选蓝色 | 旋入 190 ms | 电子脉冲 |
-| [下载玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/RoseGlass.theme.json) | 磨砂玻璃、玫红色、54% 不透明度 | 淡入 220 ms | 轻机械 |
+| [下载极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.5.0/PolarNight.theme.json) | 霓虹、自选蓝色 | 旋入 190 ms | 电子脉冲 |
+| [下载玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.5.0/RoseGlass.theme.json) | 磨砂玻璃、玫红色、54% 不透明度 | 淡入 220 ms | 轻机械 |
 
 主题对当前设备上的所有轮盘生效。导入只更新外观、高亮色、动效、不透明度和内置音色。不会更改分区、应用规则、触发键、静音、音量和本机音频。主题文件上限为 16 KB，与「导出方案」生成的动作配置分开使用。
 
@@ -165,6 +166,23 @@ macOS 从菜单栏或「偏好设置」进入，Windows 从编辑器或托盘进
 
 ## 快捷操作
 
+### 快速划选与取消
+
+Mac 和 Windows 都可以在「偏好设置」开启「快速划选」，默认关闭。先在屏幕中间试试，按下触发键，迅速向右上方划出一段再松开。使用默认六分区时，这会打开「下载」文件夹。熟悉方向后，无需等轮盘显示完毕。
+
+- **切换分区**。在两区分界线附近轻微抖动时，轮盘保留上一次高亮。继续向目标分区移动即可切换。回到圆心会立即取消选择。
+- **屏幕边缘**。轮盘会按可用空间向内移动并适当缩小。此时请正常长按，把指针移入可见分区再松键。在内移后的轮盘外松开会取消。
+- **二级轮盘**。快速划过父分区不会触发子动作。停留约 250 毫秒，待外圈出现后再向外划。
+- **先试用**。「试用轮盘」可以练习方向和取消，不会执行实际动作。开启快速划选后，在其他应用中松键会执行所选动作。
+
+<details><summary>查看 Windows 快速划选开关</summary>
+
+![Windows 偏好设置](Docs/WindowsPreferences.png)
+
+</details>
+
+### 在 Mac 上开始使用
+
 以下操作说明和界面以 macOS 版为例。
 
 1. 在编辑器中点击「试用轮盘」。可以按住 ⌥ Option 移动后松开，也可以点击分区。试用不执行实际动作，无需授权。
@@ -172,7 +190,7 @@ macOS 从菜单栏或「偏好设置」进入，Windows 从编辑器或托盘进
 3. 看到「监听中」后，在其他应用中按住 **⌥ Option 约 220 毫秒**，将鼠标移向高亮分区，**松键执行**。无需点击鼠标。
 4. 想取消时，移回圆心再松开，或按 Esc。鼠标点击、滚动和其他快捷键也会取消。OrbitRing 不拦截事件，下层应用仍能收到点击和按键。
 
-关闭编辑器后应用常驻菜单栏，可随时暂停、恢复、编辑或退出。屏幕边缘的轮盘会向内移动，此时需要把鼠标移入实际分区。
+关闭编辑器后，应用释放编辑器视图并常驻菜单栏，可随时暂停、恢复、编辑或退出。
 
 | 默认方向 | 动作 |
 | --- | --- |
