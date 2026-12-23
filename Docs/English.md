@@ -28,6 +28,8 @@ Wheel settings take effect immediately. Both apps group rapid edits into one bac
 
 Windows releases page controls when you close the editor and stops trigger polling on session lock or sleep. Mac backs off permission retries to about 30 seconds. After granting Input Monitoring access, return to OrbitRing or open its menu to recheck immediately.
 
+On Windows, replacing settings preserves the previous version in `%LOCALAPPDATA%\OrbitRing\settings.json.bak`. If the main file is missing or damaged, OrbitRing offers to restore a usable backup at startup. If the files are damaged and no backup works, you can start with defaults. Choose **否** to quit without changing any files. After recovery, unreadable files are kept with a `.corrupt-` marker in their names.
+
 ### Quick flicks and edge behavior
 
 On Mac and Windows, enable **偏好设置 → 快速划选** to flick toward an action and release before the hold delay ends. It is off by default. Try the upper-right direction in the default six-sector layout to open Downloads. Submenus still need a 250 ms hover.
