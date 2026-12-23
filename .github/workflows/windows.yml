@@ -23,6 +23,8 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - name: Check interchange and gesture behavior
+        env:
+          ORBIT_THEME_OUTPUT: windows-theme.json
         run: dotnet run --project Windows/Tests/Tests.csproj -- windows-example.json
       - name: Build WPF application
         run: dotnet build Windows/OrbitRing.csproj -c Release -o win-out
@@ -51,4 +53,7 @@ jobs:
             windows-rules.png
             windows-browser.png
             windows-browser-count.txt
+            windows-theme.json
+            windows-theme-*.png
+            windows-audio.png
             smoke-error.txt

@@ -12,8 +12,8 @@ using System.Windows.Media.Imaging;
 using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("OrbitRing")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyFileVersion("2.2.0.0")]
 
 namespace OrbitRing
 {
@@ -23,6 +23,7 @@ namespace OrbitRing
         private Studio studio;
         private Forms.NotifyIcon tray;
         private Monitor monitor;
+        private CuePlayer audio;
         private bool checking;
         private readonly string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OrbitRing");
 
@@ -37,7 +38,7 @@ namespace OrbitRing
                 if (test) return app.Smoke();
                 try { app.Start(); return app.Run(); }
                 catch (Exception error) { MessageBox.Show(error.Message, "OrbitRing"); return 1; }
-                finally { app.monitor?.Dispose(); app.tray?.Dispose(); }
+                finally { app.monitor?.Dispose(); app.audio?.Dispose(); app.tray?.Dispose(); }
             }
         }
 
@@ -45,7 +46,8 @@ namespace OrbitRing
         {
             string path = Path.Combine(directory, "settings.json");
             settings = File.Exists(path) ? Settings.Load(File.ReadAllBytes(path)) : new Settings();
-            studio = new Studio(settings, Save, CheckUpdate);
+            audio = new CuePlayer(settings, Path.Combine(directory, "Sounds"));
+            studio = new Studio(settings, audio, Save, CheckUpdate);
             MainWindow = studio;
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("打开 OrbitRing", null, (s, e) => ShowEditor());
@@ -73,7 +75,7 @@ namespace OrbitRing
                 Visible = true
             };
             tray.DoubleClick += (s, e) => ShowEditor();
-            monitor = new Monitor(settings, () => studio.Busy || Windows.OfType<Snip>().Any(), (item, original) => {
+            monitor = new Monitor(settings, audio, () => studio.Busy || Windows.OfType<Snip>().Any(), (item, original) => {
                 Dispatcher.BeginInvoke(new Action(() => {
                     try { Native.Run(item, original); }
                     catch (Exception error) {
@@ -133,7 +135,8 @@ namespace OrbitRing
             int code = 1;
             try {
                 var config = new Settings();
-                var test = new Studio(config, () => {}, () => {});
+                var silent = new CuePlayer(config, null);
+                var test = new Studio(config, silent, () => {}, () => {});
                 test.Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(() => {
                     try {
                         test.UpdateLayout();
@@ -159,7 +162,15 @@ namespace OrbitRing
                         if (config.Resolve(own) != work) throw new InvalidDataException("Incorrect test app route");
                         config.Bind(own, null);
                         if (config.Resolve(own) != null) throw new InvalidDataException("Exclusion ignored");
-                        var popup = new Overlay(config.Active.actions, 330, false, false, choice => {});
+                        foreach (var mode in ThemeSpec.Styles.Keys) {
+                            config.look.theme = mode;
+                            config.look.tint = mode == "neon" ? "blue" : "violet";
+                            test.ShowAppearance();
+                            Snapshot(test, "windows-theme-" + mode + ".png");
+                        }
+                        test.ShowAudio();
+                        Snapshot(test, "windows-audio.png");
+                        var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
                         code = 0;
                     } catch (Exception ex) { File.WriteAllText("smoke-error.txt", ex.ToString()); }

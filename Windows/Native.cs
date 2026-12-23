@@ -246,6 +246,7 @@ namespace OrbitRing
 
         private readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         private readonly Settings settings;
+        private readonly CuePlayer audio;
         private readonly Func<bool> blocked;
         private readonly Action<Sector, IntPtr> finished;
         private readonly Callback keyboard, mouse;
@@ -256,9 +257,9 @@ namespace OrbitRing
         private Overlay overlay;
         private Profile heldProfile;
 
-        public Monitor(Settings settings, Func<bool> blocked, Action<Sector, IntPtr> finished)
+        public Monitor(Settings settings, CuePlayer audio, Func<bool> blocked, Action<Sector, IntPtr> finished)
         {
-            this.settings = settings; this.blocked = blocked; this.finished = finished;
+            this.settings = settings; this.audio = audio; this.blocked = blocked; this.finished = finished;
             keyboard = (code, msg, data) => {
                 if (code >= 0 && (msg.ToInt32() == 0x100 || msg.ToInt32() == 0x104)) interrupted = true;
                 return CallNextHookEx(IntPtr.Zero, code, msg, data);
@@ -308,7 +309,7 @@ namespace OrbitRing
                 return;
             }
             if (overlay == null && watch.ElapsedMilliseconds >= settings.delay) {
-                overlay = new Overlay(heldProfile.actions, settings.size, false, settings.sound, item => {
+                overlay = new Overlay(heldProfile.actions, settings, false, audio, item => {
                     if (item != null) finished(item, foreground);
                 });
                 overlay.Show();

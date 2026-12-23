@@ -13,15 +13,14 @@ namespace OrbitRing
     {
         internal void ShowRules()
         {
-            preferences = false;
-            rulesPage = true;
+            page = Page.Rules;
             group = null; selected = 0;
             Render();
         }
 
         internal void ShowBrowser()
         {
-            preferences = rulesPage = false;
+            page = Page.Editor;
             group = null;
             selected = Math.Max(0, model.Active.actions.FindIndex(s => s.UsesBrowser));
             Render();
@@ -40,7 +39,7 @@ namespace OrbitRing
             int index;
             if (!model.Active.LocatePending(out parent, out index, Items[selected])) return;
             group = parent; selected = index;
-            preferences = rulesPage = false;
+            page = Page.Editor;
             Render();
             Note("选择右侧动作类型重新绑定，分区名称和图标将保留。");
         }
@@ -135,12 +134,12 @@ namespace OrbitRing
             Grid.SetColumn(main, 1); layout.Children.Add(main);
             var info = new StackPanel();
             DockPanel.SetDock(info, Dock.Top); main.Children.Add(info);
-            var preview = new Dial(model.Active.actions, 152, true, triggers[model.trigger]) { Selected = 0, IsHitTestVisible = false };
+            var preview = new Dial(model.Active.actions, 152, true, triggers[model.trigger], model.look) { Selected = 0, IsHitTestVisible = false };
             var heading = new StackPanel { Width = 440, VerticalAlignment = VerticalAlignment.Center };
             heading.Children.Add(Label(model.Active.name, 21, Paint.Dark, true));
             heading.Children.Add(Gap(Label(model.Active.actions.Count + " 个分区    ·    已绑定 " +
                 model.rules.Count(r => r.profileID == model.Active.id) + " 个应用", 13, Paint.Muted), 9));
-            var actions = Line(Button("编辑分区", () => { rulesPage = false; Render(); }, true), Gap(Button("试用", Preview), 0, 7),
+            var actions = Line(Button("编辑分区", () => { page = Page.Editor; Render(); }, true), Gap(Button("试用", Preview), 0, 7),
                 Gap(Button("重命名", Rename), 0, 7));
             if (model.Active != model.DefaultProfile) {
                 actions.Children.Add(Gap(Button("设为默认", () => SetDefault(model.Active)), 0, 7));

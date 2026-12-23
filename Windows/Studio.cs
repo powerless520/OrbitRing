@@ -22,13 +22,15 @@ namespace OrbitRing
         private readonly Grid workspace = new Grid();
         private readonly TextBlock status = Label("", 12, Paint.Muted);
         private readonly string[] triggers = { "左 Alt", "左 Ctrl", "左 Shift" };
-        private bool preferences, rulesPage;
+        private enum Page { Editor, Rules, Appearance, Audio, Preferences }
+        private Page page;
+        private readonly CuePlayer audio;
         private Sector group;
         private int selected;
         private Dial dial;
         private bool previewing;
         public bool Exiting;
-        public bool Busy => previewing || modal || (IsActive && (rulesPage || preferences || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBoxItem));
+        public bool Busy => previewing || modal || (IsActive && (page != Page.Editor || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBoxItem));
         private bool modal;
         private List<Sector> Items => group == null ? model.Active.actions : group.children;
 
@@ -92,9 +94,9 @@ namespace OrbitRing
             return field;
         }
 
-        public Studio(Settings model, Action save, Action check)
+        public Studio(Settings model, CuePlayer audio, Action save, Action check)
         {
-            this.model = model; this.save = save;
+            this.model = model; this.audio = audio; this.save = save;
             Title = "OrbitRing  " + Product.Version;
             Width = Math.Min(1000, SystemParameters.WorkArea.Width - 24);
             Height = Math.Min(712, SystemParameters.WorkArea.Height - 24);
@@ -112,9 +114,10 @@ namespace OrbitRing
             var brand = Line(Label("◉", 26, Paint.Accent, true), Gap(Label("OrbitRing", 21, Paint.Dark, true), 0, 9));
             brand.HorizontalAlignment = HorizontalAlignment.Left;
             header.Children.Add(brand);
-            var navigation = Line(Button("轮盘编辑", () => { preferences = rulesPage = false; Render(); }),
+            var navigation = Line(Button("轮盘编辑", () => { page = Page.Editor; Render(); }),
                 Gap(Button("轮盘方案", ShowRules), 0, 8),
-                Gap(Button("偏好设置", () => { preferences = true; rulesPage = false; Render(); }), 0, 8),
+                Gap(Button("外观动效", ShowAppearance), 0, 8),
+                Gap(Button("偏好设置", () => { page = Page.Preferences; Render(); }), 0, 8),
                 Gap(Button("检查更新", check), 0, 8));
             navigation.HorizontalAlignment = HorizontalAlignment.Center;
             header.Children.Add(navigation);
@@ -143,33 +146,41 @@ namespace OrbitRing
         public void Render()
         {
             workspace.Children.Clear(); refreshStatus();
-            if (rulesPage) { RenderRules(); return; }
+            if (page == Page.Rules) { RenderRules(); return; }
+            bool styling = page == Page.Appearance || page == Page.Audio;
             var left = new Grid { Margin = new Thickness(22) };
             var panel = new Border {
-                Background = new RadialGradientBrush(Paint.Color("#E2DEFE"), Paint.Color("#F7F7FE")),
+                Background = DialStyle.Backdrop(model.look.theme),
                 BorderBrush = Paint.Ink("#E6E6F0"), BorderThickness = new Thickness(0, 1, 1, 1), Child = left
             };
             workspace.Children.Add(panel);
-            dial = new Dial(Items, preferences ? Math.Min(410, model.size) : 380, true, triggers[model.trigger]) {
+            dial = new Dial(Items, page != Page.Editor ? Math.Min(410, model.size) : 380, true, triggers[model.trigger], model.look) {
                 Selected = selected, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
                 Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Opacity = .25, Color = Paint.Color("#292756") }
             };
-            dial.Pick = i => { selected = i; preferences = false; Render(); };
+            dial.Pick = i => {
+                selected = i;
+                if (!styling) page = Page.Editor;
+                audio.Play(SoundSlot.Hover);
+                Render();
+            };
             left.Children.Add(dial);
             var profile = Choice(model.profiles.Select(p => p.name), model.current, i => { model.current = i; Reset(); }, 165);
             var tools = Line(group == null ? (FrameworkElement)profile : Button("‹ 返回主轮盘", () => {
                 selected = model.Active.actions.IndexOf(group); group = null; Render();
             }), Gap(Button("＋ 新建", NewProfile), 0, 8), Gap(Button("导入", Import), 0, 8), Gap(Button("导出", Export), 0, 8));
+            if (styling) tools = Line(Button("导入主题", ImportTheme), Gap(Button("导出主题", ExportTheme), 0, 8));
             tools.VerticalAlignment = VerticalAlignment.Top; tools.HorizontalAlignment = HorizontalAlignment.Left;
             left.Children.Add(tools);
             var test = Button("试用轮盘", Preview, true);
             test.HorizontalAlignment = HorizontalAlignment.Right; test.VerticalAlignment = VerticalAlignment.Top;
             left.Children.Add(test);
-            var hint = Label("按住  " + triggers[model.trigger] + "    →    移动选择    →    松开执行", 14, Paint.Muted, true);
+            var hint = Label("按住  " + triggers[model.trigger] + "    →    移动选择    →    松开执行",
+                14, model.look.IsDark ? Paint.Light : Paint.Muted, true);
             hint.HorizontalAlignment = HorizontalAlignment.Center; hint.VerticalAlignment = VerticalAlignment.Bottom;
             left.Children.Add(hint);
             int pending = model.Active.PendingCount;
-            if (pending > 0 && !preferences) {
+            if (pending > 0 && page == Page.Editor) {
                 var locate = Button("定位待配置  " + pending, LocatePending);
                 locate.VerticalAlignment = VerticalAlignment.Bottom;
                 locate.HorizontalAlignment = HorizontalAlignment.Right;
@@ -178,7 +189,12 @@ namespace OrbitRing
             var editor = new StackPanel { Margin = new Thickness(22, 19, 14, 15) };
             var scroller = new ScrollViewer { Content = editor, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             Grid.SetColumn(scroller, 1); workspace.Children.Add(scroller);
-            if (preferences) Preferences(editor); else Fields(editor);
+            switch (page) {
+                case Page.Appearance: Appearance(editor); break;
+                case Page.Audio: SoundEditor(editor); break;
+                case Page.Preferences: Preferences(editor); break;
+                default: Fields(editor); break;
+            }
             Note(group == null ? "默认轮盘 · " + model.DefaultProfile.name + "     |     应用规则 " + model.rules.Count +
                 " 条    ·    设置自动保存，关闭窗口后常驻系统托盘" : "正在编辑二级轮盘   ·   停留 250 毫秒展开子分区");
         }
@@ -266,9 +282,8 @@ namespace OrbitRing
             AddSlider(right, "轮盘直径", model.size, 260, 440, 10, "DIP", x => {
                 model.size = x; dial.Diameter = Math.Min(410, x); dial.InvalidateVisual();
             });
-            var sound = new CheckBox { Content = "确认时播放系统提示音", IsChecked = model.sound };
-            sound.Click += (s, e) => { model.sound = sound.IsChecked == true; Changed(); };
-            right.Children.Add(Gap(sound, 24));
+            right.Children.Add(Gap(Button("外观动效  ·  " + ThemeSpec.Styles[model.look.theme], ShowAppearance), 24));
+            right.Children.Add(Gap(Button("自定义音效  ·  " + (model.sound ? ThemeSpec.Sounds[model.look.soundTheme] : "已静音"), ShowAudio), 12));
             var help = Label("点击「试用轮盘」后移动鼠标并点击分区，不会实际运行。真实使用时按住触发键，松开执行。回到圆心或按 Esc 取消。", 13, Paint.Muted);
             help.TextWrapping = TextWrapping.Wrap; help.LineHeight = 22;
             right.Children.Add(Gap(help, 28));
@@ -318,7 +333,7 @@ namespace OrbitRing
         {
             if (previewing) return;
             previewing = true;
-            var pop = new Overlay(model.Active.actions, model.size, true, model.sound, picked => {
+            var pop = new Overlay(model.Active.actions, model, true, audio, picked => {
                 previewing = false; Note(picked == null ? "已取消试用" : "试用「" + picked.Label + "」，未执行动作");
             });
             pop.Show();

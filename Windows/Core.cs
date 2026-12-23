@@ -10,7 +10,7 @@ namespace OrbitRing
 {
     internal static class Product
     {
-        public const string Version = "2.1.0";
+        public const string Version = "2.2.0";
         public const string Releases = "https://github.com/powerless520/OrbitRing/releases/";
         public static Version ReleaseVersion(Uri location)
         {
@@ -300,6 +300,8 @@ namespace OrbitRing
         [DataMember] public int size = 330;
         [DataMember] public int trigger = 0;
         [DataMember] public bool sound = true;
+        [DataMember] public ThemeSpec look = new ThemeSpec();
+        [DataMember] public int? volume = 42;
         [DataMember] public bool paused = false;
         public Profile Active => profiles[current];
         public Profile DefaultProfile => profiles.FirstOrDefault(p => p.id == defaultID) ?? profiles[0];
@@ -364,6 +366,8 @@ namespace OrbitRing
             data.trigger = Math.Max(0, Math.Min(2, data.trigger));
             data.delay = Math.Max(100, Math.Min(600, data.delay));
             data.size = Math.Max(260, Math.Min(440, data.size));
+            if (data.look == null || !data.look.Valid) data.look = new ThemeSpec();
+            data.volume = Math.Min(100, Math.Max(0, data.volume ?? 42));
             return data;
         }
     }

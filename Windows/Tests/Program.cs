@@ -78,8 +78,70 @@ internal static class Tests
             Check(!Sector.ValidWeb(link), "unsafe link");
         Check(Sector.ValidWeb("https://example.org/?a=2&b=3"), "web");
         ContextTests();
+        ThemeTests();
         Console.WriteLine("OrbitRing Windows core checks passed: " + count);
         return 0;
+    }
+
+    private static void ThemeTests()
+    {
+        var original = ThemeSpec.Read("Shared/PolarNight.theme.json");
+        Check(original.theme == "neon" && original.motion == "spin" && original.durationMS == 190, "shared theme");
+        Check(original.soundTheme == "synth" && original.ColorText == "#528BFF", "shared accent");
+        var application = new Settings { look = original, volume = 0, sound = false };
+        application.Bind(@"C:\test\editor.exe", application.Active.id);
+        var saved = Settings.Load(Json.Write(application));
+        Check(saved.look.customRGB == 0x528bff && saved.volume == 0 && !saved.sound, "theme persistence");
+        var old = new Settings { look = null, volume = null, sound = false };
+        var upgraded = Settings.Load(Json.Write(old));
+        Check(upgraded.look.theme == "classic" && upgraded.volume == 42 && !upgraded.sound, "old settings");
+        var bytes = original.Export();
+        var json = Encoding.UTF8.GetString(bytes);
+        foreach (string forbidden in new[] {"editor.exe","volume","profiles","rules","trigger","wav","target","paused"})
+            Check(!json.Contains(forbidden), "theme privacy " + forbidden);
+        Check(ThemeSpec.Import(bytes).customRGB == original.customRGB, "custom color round trip");
+        var other = new ThemeSpec { theme = "glass", motion = "fade", soundTheme = "tactile",
+                                    frostPercent = 54, durationMS = 220, tint = "pink" };
+        string destination = Environment.GetEnvironmentVariable("ORBIT_THEME_OUTPUT");
+        if (!string.IsNullOrEmpty(destination)) File.WriteAllBytes(destination, other.Export());
+        foreach (var theme in ThemeSpec.Styles.Keys)
+        foreach (var motion in ThemeSpec.Motion.Keys) {
+            var copy = other.Copy();
+            copy.theme = theme; copy.motion = motion;
+            var roundTrip = ThemeSpec.Import(copy.Export());
+            Check(roundTrip.theme == theme && roundTrip.motion == motion && roundTrip.ColorText == "#D83489", "mode round trip");
+        }
+        foreach (var invalid in new[] {
+            new ThemeSpec { format = "OrbitRing" }, new ThemeSpec { version = 0 },
+            new ThemeSpec { customRGB = -1 }, new ThemeSpec { customRGB = 0x1000000 },
+            new ThemeSpec { theme = "unknown" }, new ThemeSpec { motion = "invalid" },
+            new ThemeSpec { durationMS = 79 }, new ThemeSpec { durationMS = 321 },
+            new ThemeSpec { frostPercent = 37 }, new ThemeSpec { frostPercent = 93 },
+            new ThemeSpec { soundTheme = "unknown" }, new ThemeSpec { tint = null }
+        }) Invalid(() => ThemeSpec.Import(Json.Write(invalid)));
+        Invalid(() => ThemeSpec.Import(Archive.Export(Profile.Default())));
+        Invalid(() => ThemeSpec.Import(new byte[ThemeSpec.MaxBytes + 1]));
+        Invalid(() => ThemeSpec.Import(Encoding.UTF8.GetBytes("{")));
+        foreach (SoundSlot slot in Enum.GetValues(typeof(SoundSlot))) {
+            var sounds = ThemeSpec.Sounds.Keys.Select(tone => WaveClip.BuiltIn(slot, tone)).ToList();
+            Check(!sounds[0].SequenceEqual(sounds[1]) && !sounds[1].SequenceEqual(sounds[2]), "distinct tones");
+            foreach (var sound in sounds) {
+                var loaded = WaveClip.Normalize(sound, slot);
+                Check(loaded.SequenceEqual(sound), "WAV round trip");
+                Check(WaveClip.Scale(loaded, 0).Skip(44).All(b => b == 0), "silence");
+                Check(WaveClip.Scale(loaded, 100).SequenceEqual(sound), "full gain");
+            }
+        }
+        var damaged = WaveClip.BuiltIn(SoundSlot.Open, "glass");
+        damaged[20] = 3;
+        Invalid(() => WaveClip.Normalize(damaged, SoundSlot.Open));
+        var longClip = WaveClip.BuiltIn(SoundSlot.Confirm, "synth");
+        Array.Resize(ref longClip, 44100*2+44);
+        BitConverter.GetBytes(longClip.Length-8).CopyTo(longClip,4);
+        BitConverter.GetBytes(longClip.Length-44).CopyTo(longClip,40);
+        Check(WaveClip.Normalize(longClip, SoundSlot.Open).Length == longClip.Length, "one second allowed");
+        Invalid(() => WaveClip.Normalize(longClip, SoundSlot.Hover));
+        Invalid(() => WaveClip.Normalize(new byte[WaveClip.MaxBytes + 1], SoundSlot.Open));
     }
 
     private static void ContextTests()
