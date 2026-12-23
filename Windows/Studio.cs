@@ -214,8 +214,22 @@ namespace OrbitRing
             right.Children.Add(Gap(field, 8));
             if (item.children != null)
                 right.Children.Add(Gap(Button("编辑二级轮盘", () => { group = item; selected = 0; Render(); }, true), 16));
+            var reset = Button("默认图标", () => { item.symbol = ""; Changed(); Render(); });
+            right.Children.Add(Gap(Line(Label("图标", 13, Paint.Muted), Gap(reset, 0, 195)), 11));
+            var icons = new UniformGrid { Rows = 2, Columns = 6 };
+            foreach (var entry in Paint.Symbols) {
+                var key = entry.Key;
+                var icon = Button(entry.Value, () => { item.symbol = key; Changed(); Render(); },
+                    item.symbol == key, 47);
+                icon.FontFamily = new FontFamily("Segoe MDL2 Assets");
+                icon.FontSize = 16;
+                icon.ToolTip = key;
+                icon.Margin = new Thickness(0, 4, 0, 0);
+                icons.Children.Add(icon);
+            }
+            right.Children.Add(icons);
 
-            right.Children.Add(Gap(Label("调整布局  ·  " + Items.Count + " / 8", 13, Paint.Muted), 26));
+            right.Children.Add(Gap(Label("调整布局  ·  " + Items.Count + " / 8", 13, Paint.Muted), 16));
             right.Children.Add(Gap(Line(Button("＋ 添加分区", () => {
                 if (Items.Count >= 8) { Note("每层最多 8 个分区"); return; }
                 Items.Add(new Sector("unassigned")); selected = Items.Count - 1; Changed(); Render();
@@ -224,7 +238,7 @@ namespace OrbitRing
                 if (!Confirm("从轮盘中移除「" + item.Label + "」？")) return;
                 Items.RemoveAt(selected); selected = Math.Min(selected, Items.Count-1); Changed(); Render();
             }), 0, 9)), 8));
-            right.Children.Add(Gap(Label("轮盘方案", 13, Paint.Muted), 23));
+            right.Children.Add(Gap(Label("轮盘方案", 13, Paint.Muted), 15));
             right.Children.Add(Gap(Line(Button("重命名", Rename), Gap(Button("删除方案", () => {
                 if (model.profiles.Count == 1) { Note("至少保留一套方案"); return; }
                 if (!Confirm("永久删除此轮盘方案？")) return;
@@ -348,7 +362,8 @@ namespace OrbitRing
                     Gap(Button("导入副本", () => confirm.DialogResult = true, true), 0, 8)), 15));
                 confirm.Content = column;
                 if (confirm.ShowDialog() != true) return;
-                string basis = profile.name.Length > 18 ? profile.name.Substring(0, 18) : profile.name;
+                string basis = profile.name.Length > 18 ? profile.name.Substring(0, 18).TrimEnd() : profile.name;
+                if (basis.Length > 0 && char.IsHighSurrogate(basis[basis.Length-1])) basis = basis.Substring(0, basis.Length-1);
                 for (int n = 2; model.profiles.Any(p => p.name == profile.name); ++n) profile.name = basis + " (" + n + ")";
                 model.profiles.Add(profile); Changed(); Render(); Note("已导入「" + profile.name + "」，请从左上方切换。");
             } catch (Exception ex) { MessageBox.Show(this, ex.Message, "导入失败"); }

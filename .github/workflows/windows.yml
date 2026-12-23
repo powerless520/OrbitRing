@@ -1,11 +1,13 @@
 name: Windows desktop checks
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: [master]
     paths:
       - 'Windows/**'
       - 'Shared/**'
+      - 'Scripts/package-windows.ps1'
       - '.github/workflows/windows.yml'
 permissions:
   contents: read
@@ -31,6 +33,14 @@ jobs:
           if (-not $test.WaitForExit(45000)) { throw "Window self-test timed out" }
           if (Test-Path 'smoke-error.txt') { Get-Content 'smoke-error.txt' }
           if ($test.ExitCode -ne 0 -or -not (Test-Path 'windows-preview.png')) { throw "Editor failed to render" }
+      - name: Package Windows portable application
+        shell: pwsh
+        run: ./Scripts/package-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrbitRing-Windows-portable
+          path: dist/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:

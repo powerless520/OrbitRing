@@ -133,8 +133,8 @@ namespace OrbitRing
         [DataMember] public List<Sector> actions;
         public Profile(string label, List<Sector> entries) { name = label; actions = entries; }
         public static Profile Default() => new Profile("通用轮盘", new List<Sector> {
-            new Sector("screenshot"), new Sector("folder","下载","~/Downloads"), new Sector("terminal","终端"),
-            new Sector("browser","浏览器"), new Sector("folder","主目录","~"), new Sector("captureClipboard")
+            new Sector("screenshot"), new Sector("folder","下载","~/Downloads") { symbol="tray.and.arrow.down" }, new Sector("terminal","终端"),
+            new Sector("browser","浏览器"), new Sector("folder","主目录","~") { symbol="house" }, new Sector("captureClipboard")
         });
 
         public IEnumerable<Sector> All => actions.Concat(actions.Where(a => a.children != null).SelectMany(a => a.children));

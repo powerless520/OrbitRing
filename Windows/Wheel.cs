@@ -21,12 +21,20 @@ namespace OrbitRing
         public static readonly Brush Accent = Ink("#6849EB"), Dark = Ink("#202039"), Muted = Ink("#696A85");
         public static readonly Brush Light = Ink("#E4E2FF"), White = Brushes.White;
         public static readonly FontFamily Font = new FontFamily("Segoe UI, Microsoft YaHei UI");
+        public static readonly Dictionary<string, string> Symbols = new Dictionary<string, string> {
+            {"camera.viewfinder","\uE722"}, {"folder","\uE838"}, {"terminal","\uE756"},
+            {"globe","\uE774"}, {"doc.on.clipboard","\uE77F"}, {"tray.and.arrow.down","\uE896"},
+            {"app","\uE71D"}, {"star","\uE734"}, {"house","\uE80F"}, {"trash","\uE74D"},
+            {"music.note","\uE8D6"}, {"gearshape","\uE713"}
+        };
         public static string Glyph(Sector item)
         {
+            if (item.kind == "unassigned") return "\uE7BA";
+            if (item.symbol != null && Symbols.ContainsKey(item.symbol)) return Symbols[item.symbol];
             switch (item.kind) {
                 case "screenshot": return "\uE722";
                 case "captureClipboard": return "\uE77F";
-                case "folder": return "\uE8B7";
+                case "folder": return "\uE838";
                 case "terminal": return "\uE756";
                 case "browser": case "website": return "\uE774";
                 case "application": return "\uE71D";
@@ -160,7 +168,7 @@ namespace OrbitRing
         private readonly DispatcherTimer timer;
         private readonly Action<Sector> finish;
         private bool closed;
-        private long Now => System.Diagnostics.Stopwatch.GetTimestamp() * 1000 / System.Diagnostics.Stopwatch.Frequency;
+        private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
 
         public Overlay(List<Sector> items, int size, bool preview, bool sound, Action<Sector> finish)
         {
@@ -204,7 +212,7 @@ namespace OrbitRing
             double dx = (local.X - dial.ActualWidth/2) / dial.Diameter;
             double dy = (local.Y - dial.ActualHeight/2) / dial.Diameter;
             double travel = Math.Sqrt(Math.Pow(p.X-startX, 2) + Math.Pow(p.Y-startY, 2));
-            aim.Track(dial.Items, dx, dy, travel, bounded, Now);
+            aim.Track(dial.Items, dx, dy, travel, bounded, clock.ElapsedMilliseconds);
             dial.Update(aim);
         }
 

@@ -1,4 +1,4 @@
-name: Test and package macOS
+name: Test and package OrbitRing
 
 on:
   workflow_dispatch:
@@ -10,6 +10,8 @@ permissions:
   contents: read
 
 jobs:
+  windows:
+    uses: ./.github/workflows/windows.yml
   build:
     runs-on: macos-latest
     timeout-minutes: 20
@@ -48,7 +50,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [build, windows]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -58,6 +60,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: OrbitRing-macOS-universal
+      - uses: actions/download-artifact@v4
+        with:
+          name: OrbitRing-Windows-portable
       - name: Verify files and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,15 +70,18 @@ jobs:
         run: |
           set -euo pipefail
           image="OrbitRing-${GITHUB_REF_NAME#v}-macOS-universal.dmg"
+          win="OrbitRing-${GITHUB_REF_NAME#v}-Windows-portable.zip"
           test -s "$image"
+          test -s "$win"
           test -s notes.md
-          sha256sum -c "$image.sha256"
+          sha256sum -c "$image.sha256" "$win.sha256"
+          unzip -tq "$win"
           if gh release view "$GITHUB_REF_NAME" --json tagName >/dev/null 2>&1; then
             echo "Release already exists. Existing assets will be preserved."
             exit 0
           fi
           printf '\n### SHA-256\n\n```text\n' >> notes.md
-          cat "$image.sha256" >> notes.md
+          cat "$image.sha256" "$win.sha256" >> notes.md
           printf '```\n' >> notes.md
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "OrbitRing $GITHUB_REF_NAME" \
-            --notes-file notes.md --latest "$image" "$image.sha256"
+            --notes-file notes.md --latest "$image" "$image.sha256" "$win" "$win.sha256"

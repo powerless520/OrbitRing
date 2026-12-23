@@ -127,8 +127,9 @@ namespace OrbitRing
                 test.Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(() => {
                     try {
                         test.UpdateLayout();
-                        var image = new RenderTargetBitmap((int)test.ActualWidth, (int)test.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-                        image.Render(test);
+                        var content = (FrameworkElement)test.Content;
+                        var image = new RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                        image.Render(content);
                         var png = new PngBitmapEncoder();
                         png.Frames.Add(BitmapFrame.Create(image));
                         using (var file = File.Create("windows-preview.png")) png.Save(file);
