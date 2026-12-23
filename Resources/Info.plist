@@ -8,8 +8,8 @@
     <key>CFBundleExecutable</key><string>OrbitRing</string>
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>14</string>
-    <key>CFBundleShortVersionString</key><string>1.3.1</string>
+    <key>CFBundleVersion</key><string>15</string>
+    <key>CFBundleShortVersionString</key><string>1.4.0</string>
     <key>CFBundleIconFile</key><string>OrbitRing</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>

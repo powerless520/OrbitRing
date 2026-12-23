@@ -2,7 +2,7 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A customizable radial launcher for macOS. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.3.1/OrbitRing-1.3.1-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.3.1</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.4.0/OrbitRing-1.4.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.4.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#快捷操作">快捷操作</a> · <a href="#应用专属轮盘">应用专属轮盘</a> · <a href="Docs/Platforms.md">跨平台规划</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
@@ -44,11 +44,23 @@ open OrbitRing.app
 | 上 | 框选截图，PNG 保存至桌面 |
 | 右上 | 打开下载文件夹 |
 | 右下 | 打开系统终端，可指定工作目录 |
-| 下 | 打开 Safari，可替换为其他应用 |
+| 下 | 打开浏览器，新建轮盘默认跟随系统，可单独指定 Safari 或第三方浏览器 |
 | 左下 | 在访达打开主目录 |
 | 左上 | 框选截图并复制到剪贴板 |
 
 首次截图可能需要在「隐私与安全性 → 屏幕与系统录音」中另行授权。不使用截图时，无需授予该权限。
+
+## 指定浏览器
+
+每个分区独立选择浏览器，不会改变 macOS 的默认设置。比如工作台用 Chrome，个人书签用 Safari。
+
+- **只启动浏览器**。点选底部「浏览器」分区，或将动作类型设为「打开浏览器」。在右侧「浏览器」下拉列表选择「跟随系统」、Safari 或另一款已安装的浏览器。
+- **用指定浏览器访问网址**。选「打开网址」，输入完整的 HTTP 或 HTTPS 链接，在「网址」右侧选择浏览器。在两种动作之间切换会保留浏览器选择。
+- **列表中找不到浏览器**。先打开一次新安装的浏览器，再点击列表右上角的刷新按钮。OrbitRing 列出向 macOS 注册了 HTTP 和 HTTPS 的浏览器。指定浏览器不可用时会提示重新选择，网址不会被自动交给其他浏览器。
+
+升级后，旧版预设的 Safari 分区仍使用 Safari，旧网址动作仍跟随系统。方案导出时只记录指定浏览器的应用标识。含浏览器新功能的 JSON 方案请使用 v1.4.0 或更高版本导入。
+
+![为 GitHub 分区单独选择 Safari](Docs/Website.png)
 
 ## 自定义动作
 
@@ -99,6 +111,7 @@ swift test
 | `WheelOverlay.swift`、`RingView.swift` | 悬浮窗口和轮盘绘制 |
 | `Configuration.swift`、`ProfilesView.swift` | 配置迁移、方案和应用规则 |
 | `Actions.swift`、`ActionEditor.swift` | 动作定义、输入校验、执行和编辑 |
+| `BrowserCatalog.swift`、`BrowserPicker.swift` | 已安装浏览器、默认浏览器和分区选择 |
 | `RingAudio.swift` | 本地合成界面提示音 |
 
 从 1.0 升级后，原布局会成为「通用轮盘」，旧配置保留在原键下。由于临时签名会随代码变化，重新构建后 macOS 可能要求重新授权。

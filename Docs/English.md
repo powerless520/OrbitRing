@@ -6,7 +6,7 @@ OrbitRing is a native radial launcher for macOS 14 or later. The UI is currently
 
 ## Build and run
 
-[Download the universal DMG](https://github.com/powerless520/OrbitRing/releases/download/v1.3.1/OrbitRing-1.3.1-macOS-universal.dmg) · [Latest release and checksum](https://github.com/powerless520/OrbitRing/releases/latest)
+[Download the universal DMG](https://github.com/powerless520/OrbitRing/releases/download/v1.4.0/OrbitRing-1.4.0-macOS-universal.dmg) · [Latest release and checksum](https://github.com/powerless520/OrbitRing/releases/latest)
 
 With Xcode or Swift 5.9+ command line tools installed, run these commands.
 
@@ -27,6 +27,12 @@ If you have a universal DMG, open it and drag OrbitRing to Applications. Quit an
 4. Select a sector to change its action. Drag sectors to swap them, or drop an application or folder from Finder. Choose **二级轮盘** to create a submenu. Hover over its parent for 250 ms and move outward to choose an item.
 5. Use **轮盘方案** to create profiles and assign apps. In **偏好设置**, adjust the trigger, size, sounds, and optional flick and haptic feedback.
 6. Use **导出方案** to save a single profile as JSON. Review paths, URLs and Shortcut names before sharing. **导入方案** previews the actions and adds a new copy without assigning it to apps or changing the default. Switch the default from the menu bar.
+
+## Choose a browser
+
+Set the action to **打开浏览器** to launch an installed browser, or choose **打开网址** and use the picker next to the URL label. Each sector can follow the system default (**跟随系统**) or use a specific browser such as Safari or Chrome. OrbitRing never changes the macOS default. If the selected app is missing, OrbitRing asks you to choose again instead of sending the URL to another browser.
+
+Existing Safari shortcuts retain Safari. New browser sectors follow the system unless you choose an override. Profiles that include a browser action or an explicit browser selection require OrbitRing 1.4.0 or later.
 
 OrbitRing does not record typed characters or upload your settings. Websites, applications, and Shortcuts you choose to run have their own behavior.
 

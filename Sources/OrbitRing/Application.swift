@@ -205,38 +205,45 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let url = URL(fileURLWithPath: ".build/\(name).png")
             try! rep.representation(using: .png, properties: [:])!.write(to: url)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+        Task { @MainActor in
+            func settle() async { try? await Task.sleep(nanoseconds: 250_000_000) }
+            await settle()
             render("Editor")
-            self.model.selected = 1
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                render("Folder")
-                self.model.page = .preferences
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                    render("Settings")
-                    self.model.addProfile(name: "开发工具", preset: .developer)
-                    self.model.bind(AppRule(id: "com.apple.dt.Xcode", name: "Xcode", profileID: self.model.editingID))
-                    self.model.bind(AppRule(id: "com.apple.Terminal", name: "终端", profileID: self.model.editingID))
-                    self.model.page = .profiles
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-                        render("Profiles")
-                        self.model.page = .wheel
-                        self.model.selected = 1
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-                            render("Group")
-                            let ring = RingView(config: self.model.config, items: self.model.items, size: 330,
-                                                active: 1, mode: .live, branch: 1, leaf: 0)
-                            let view = NSHostingView(rootView: ring.frame(width: 610, height: 610)
-                                .background(Color(hex: 0xeceafa)).environment(\.colorScheme, .light))
-                            view.frame = NSRect(x: 0, y: 0, width: 610, height: 610)
-                            studio.contentView?.addSubview(view)
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-                                render("Outer", view)
-                                exit(0)
-                            }
-                        }
-                    }
-                }
-            }
+            model.selected = 3
+            await settle()
+            render("Browser")
+            let original = model.items[3]
+            model.items[3] = RingAction(kind: .website, name: "GitHub",
+                                        target: "https://github.com/powerless520/OrbitRing",
+                                        browserID: InstalledBrowser.safariID)
+            await settle()
+            render("Website")
+            model.items[3] = original
+            model.selected = 1
+            await settle()
+            render("Folder")
+            model.page = .preferences
+            await settle()
+            render("Settings")
+            model.addProfile(name: "开发工具", preset: .developer)
+            model.bind(AppRule(id: "com.apple.dt.Xcode", name: "Xcode", profileID: model.editingID))
+            model.bind(AppRule(id: "com.apple.Terminal", name: "终端", profileID: model.editingID))
+            model.page = .profiles
+            await settle()
+            render("Profiles")
+            model.page = .wheel
+            model.selected = 1
+            await settle()
+            render("Group")
+            let ring = RingView(config: model.config, items: model.items, size: 330,
+                                active: 1, mode: .live, branch: 1, leaf: 0)
+            let view = NSHostingView(rootView: ring.frame(width: 610, height: 610)
+                .background(Color(hex: 0xeceafa)).environment(\.colorScheme, .light))
+            view.frame = NSRect(x: 0, y: 0, width: 610, height: 610)
+            studio.contentView?.addSubview(view)
+            await settle()
+            render("Outer", view)
+            exit(0)
         }
     }
     #endif

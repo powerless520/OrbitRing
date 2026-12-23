@@ -5,7 +5,7 @@ import XCTest
 final class ActionTests: XCTestCase {
     func testDefaultsAreStableAndRoundTrip() throws {
         let actions = RingAction.defaults
-        XCTAssertEqual(actions.map(\.kind), [.screenshot, .folder, .terminal, .application, .folder, .captureClipboard])
+        XCTAssertEqual(actions.map(\.kind), [.screenshot, .folder, .terminal, .browser, .folder, .captureClipboard])
         XCTAssertEqual(Set(actions.map(\.id)).count, actions.count)
         XCTAssertEqual(actions, RingAction.defaults)
         XCTAssertTrue(actions.allSatisfy { $0.validationMessage == nil })

@@ -309,6 +309,7 @@ private struct ImportReview: View {
     let profile: WheelProfile
     let confirm: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var browsers = BrowserCatalog()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
@@ -329,6 +330,7 @@ private struct ImportReview: View {
                 Button("导入新方案") { confirm() }.buttonStyle(StudioButton(primary: true))
             }
         }.padding(24).frame(width: 480)
+            .onAppear { browsers = .discover() }
     }
 
     private func row(_ item: RingAction) -> some View {
@@ -337,6 +339,15 @@ private struct ImportReview: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.displayName).fontWeight(.medium)
                 Text(item.kind.title).font(.caption).foregroundStyle(Color.secondaryInk)
+                if item.kind.usesBrowser {
+                    if let id = item.browserID {
+                        if let app = browsers.browser(id: id) {
+                            Text("\(app.name) · \(id)").font(.caption)
+                        } else {
+                            Text("本机未安装 · \(id)").font(.caption).foregroundStyle(Color.orange)
+                        }
+                    } else { Text(browsers.systemDescription).font(.caption) }
+                }
                 if !item.target.isEmpty {
                     Text(verbatim: item.target).font(.system(size: 12, design: .monospaced))
                         .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)

@@ -278,7 +278,7 @@ enum Preset: String, CaseIterable, Identifiable {
             return [RingAction(kind: .screenshot),
                     RingAction(kind: .group, name: "常用目录", symbol: "folder"),
                     RingAction(kind: .terminal, name: "终端"),
-                    RingAction(kind: .application, name: "浏览器", symbol: "safari", target: "/Applications/Safari.app"),
+                    RingAction(kind: .browser),
                     RingAction(kind: .folder, name: "应用程序", symbol: "app", target: "/Applications"),
                     RingAction(kind: .captureClipboard)]
         }

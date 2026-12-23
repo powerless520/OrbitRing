@@ -100,10 +100,11 @@ struct Configuration: Codable, Equatable {
         let enabled: Bool
     }
 
-    private static let storageKey = "orbit.configuration.v2"
+    private static let storageKey = "orbit.configuration.v3"
     static func load(from defaults: UserDefaults = .standard) -> Self {
         var config = Self()
-        if let data = defaults.data(forKey: storageKey) {
+        let current = defaults.data(forKey: storageKey)
+        if let data = current ?? defaults.data(forKey: "orbit.configuration.v2") {
             guard let stored = try? JSONDecoder().decode(Self.self, from: data) else { return config }
             config = stored
         } else if let data = defaults.data(forKey: "orbit.configuration.v1"),
@@ -122,6 +123,11 @@ struct Configuration: Codable, Equatable {
               Set(config.profiles.map(\.id)).count == config.profiles.count,
               config.profiles.contains(where: { $0.id == config.defaultID }),
               Set(config.rules.map(\.id)).count == config.rules.count else { return Self() }
+        if current == nil {
+            for i in config.profiles.indices {
+                config.profiles[i].actions = config.profiles[i].actions.map { $0.upgradingLegacyBrowser() }
+            }
+        }
         config.delay = min(0.6, max(0.1, config.delay))
         config.size = min(440, max(260, config.size))
         config.volume = min(1, max(0, config.volume))

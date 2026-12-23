@@ -24,7 +24,9 @@ struct ProfileArchive: Codable {
         try validate(source)
         var portable = source
         portable.actions = source.actions.map { normalized($0, home: home) }
-        let archive = Self(format: "OrbitRing", version: 1, profile: portable)
+        let items = portable.actions + portable.actions.flatMap { $0.children ?? [] }
+        let needsBrowserSupport = items.contains { $0.kind == .browser || $0.browserID != nil }
+        let archive = Self(format: "OrbitRing", version: needsBrowserSupport ? 2 : 1, profile: portable)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(archive)
@@ -44,9 +46,12 @@ struct ProfileArchive: Codable {
     static func decode(_ data: Data, existing: [WheelProfile]) throws -> WheelProfile {
         guard data.count <= limit else { throw Issue.tooLarge }
         guard let archive = try? JSONDecoder().decode(Self.self, from: data),
-              archive.format == "OrbitRing", archive.version == 1 else { throw Issue.unsupported }
-        let original = archive.profile
+              archive.format == "OrbitRing", (1...2).contains(archive.version) else { throw Issue.unsupported }
+        var original = archive.profile
         try validate(original)
+        if archive.version == 1 {
+            original.actions = original.actions.map { $0.upgradingLegacyBrowser() }
+        }
         let base = original.name.trimmingCharacters(in: .whitespacesAndNewlines)
         var name = base
         var n = 2

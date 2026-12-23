@@ -1,9 +1,10 @@
 import AppKit
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
-    case screenshot, captureClipboard, folder, terminal, application, website, shortcut, trash, group
+    case screenshot, captureClipboard, folder, terminal, application, browser, website, shortcut, trash, group
 
     var id: String { rawValue }
+    var usesBrowser: Bool { self == .browser || self == .website }
 
     var title: String {
         switch self {
@@ -12,6 +13,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .folder: return "打开文件夹"
         case .terminal: return "打开终端"
         case .application: return "打开应用"
+        case .browser: return "打开浏览器"
         case .website: return "打开网址"
         case .shortcut: return "运行快捷指令"
         case .trash: return "打开废纸篓"
@@ -26,6 +28,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .folder: return "folder"
         case .terminal: return "terminal"
         case .application: return "app"
+        case .browser: return "safari"
         case .website: return "globe"
         case .shortcut: return "square.stack.3d.up"
         case .trash: return "trash"
@@ -35,17 +38,17 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
 
     var needsTarget: Bool {
         switch self {
-        case .screenshot, .captureClipboard, .trash, .group: return false
+        case .screenshot, .captureClipboard, .trash, .group, .browser: return false
         case .folder, .terminal, .application, .website, .shortcut: return true
         }
     }
 
     var placeholder: String {
         switch self {
-        case .screenshot, .captureClipboard, .trash, .group: return ""
+        case .screenshot, .captureClipboard, .trash, .group, .browser: return ""
         case .folder: return "~/Downloads"
         case .terminal: return "工作目录（可选）"
-        case .application: return "/Applications/Safari.app"
+        case .application: return "/Applications/Example.app"
         case .website: return "https://example.com"
         case .shortcut: return "快捷指令的完整名称"
         }
@@ -53,19 +56,24 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
 }
 
 struct RingAction: Codable, Identifiable, Equatable {
+    static let originalBrowserSlot = UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB104")!
     var id: UUID
     var kind: ActionKind
     var name: String
     var symbol: String
     var target: String
+    // nil follows the system. Store a bundle ID rather than a machine-specific app path.
+    var browserID: String?
     var children: [RingAction]?
 
-    init(id: UUID = UUID(), kind: ActionKind, name: String = "", symbol: String = "", target: String = "") {
+    init(id: UUID = UUID(), kind: ActionKind, name: String = "", symbol: String = "", target: String = "",
+         browserID: String? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
         self.symbol = symbol
         self.target = target
+        self.browserID = browserID
         if kind == .group {
             children = Self.utilities
         }
@@ -85,6 +93,27 @@ struct RingAction: Codable, Identifiable, Equatable {
         return copy
     }
 
+    /// Upgrade the old built-in slot without rewriting unrelated "Open Application" actions.
+    func upgradingLegacyBrowser() -> RingAction {
+        var copy = self
+        if kind == .application, target == "/Applications/Safari.app",
+           id == Self.originalBrowserSlot || (name == "浏览器" && symbol == "safari") {
+            copy.kind = .browser
+            copy.browserID = InstalledBrowser.safariID
+            copy.target = ""
+        }
+        copy.children = children?.map { $0.upgradingLegacyBrowser() }
+        return copy
+    }
+
+    mutating func selectBrowser(_ browser: InstalledBrowser?, previous: InstalledBrowser?) {
+        guard kind.usesBrowser else { return }
+        if kind == .browser, name.isEmpty || name == "浏览器" || (browserID != nil && name == previous?.name) {
+            name = browser?.name ?? ""
+        }
+        browserID = browser?.id
+    }
+
     static func fromDrop(_ url: URL) -> RingAction? {
         guard url.isFileURL, let info = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]),
               info.isDirectory == true else { return nil }
@@ -100,8 +129,7 @@ struct RingAction: Codable, Identifiable, Equatable {
         RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB102")!, kind: .folder,
                    name: "下载", symbol: "tray.and.arrow.down", target: "~/Downloads"),
         RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB103")!, kind: .terminal, name: "终端"),
-        RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB104")!, kind: .application,
-                   name: "浏览器", symbol: "safari", target: "/Applications/Safari.app"),
+        RingAction(id: originalBrowserSlot, kind: .browser),
         RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB105")!, kind: .folder,
                    name: "访达", target: "~"),
         RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB106")!, kind: .captureClipboard)
@@ -113,7 +141,7 @@ struct RingAction: Codable, Identifiable, Equatable {
         URL(fileURLWithPath: (value as NSString).expandingTildeInPath, isDirectory: true)
     }
 
-    fileprivate var websiteURL: URL? {
+    var websiteURL: URL? {
         guard let url = URL(string: value),
               let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme),
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
@@ -126,6 +154,7 @@ struct RingAction: Codable, Identifiable, Equatable {
     var displayName: String {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !label.isEmpty { return label }
+        if kind == .browser { return "浏览器" }
         guard !value.isEmpty, validationMessage == nil else { return kind.title }
         switch kind {
         case .folder: return value == "~" ? "主目录" : fileURL.lastPathComponent
@@ -144,6 +173,9 @@ struct RingAction: Codable, Identifiable, Equatable {
 
     // Keep validation cheap while editing. Only access the actual file on execution.
     var validationMessage: String? {
+        if let browserID, !kind.usesBrowser || !InstalledBrowser.validID(browserID) {
+            return "浏览器设置无效，请重新选择。"
+        }
         guard kind.needsTarget else { return nil }
         if value.rangeOfCharacter(from: .controlCharacters) != nil { return "目标不能包含控制字符。" }
         switch kind {
@@ -216,8 +248,17 @@ final class ActionRunner {
             }
         case .application:
             try await workspace.openApplication(at: action.fileURL, configuration: config)
-        case .website:
-            if let url = action.websiteURL { try await workspace.open(url, configuration: config) }
+        case .browser, .website:
+            switch try BrowserCatalog.discover().destination(for: action) {
+            case .launch(let app):
+                try await workspace.openApplication(at: app, configuration: config)
+            case .web(let url, using: let app):
+                if let app {
+                    try await workspace.open([url], withApplicationAt: app, configuration: config)
+                } else {
+                    try await workspace.open(url, configuration: config)
+                }
+            }
         case .trash:
             try await workspace.open(URL.trashDirectory, configuration: config)
         case .screenshot, .captureClipboard, .shortcut, .group:

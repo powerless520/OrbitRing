@@ -131,7 +131,8 @@ private struct ActionFields: View {
                                     if action.kind == .group {
                                         replaceWith = kind
                                     } else {
-                                        action = RingAction(id: action.id, kind: kind)
+                                        let browser = kind.usesBrowser && action.kind.usesBrowser ? action.browserID : nil
+                                        action = RingAction(id: action.id, kind: kind, browserID: browser)
                                     }
                                 }
                             } label: {
@@ -155,16 +156,30 @@ private struct ActionFields: View {
                           primaryButton: .destructive(Text("更换动作")) { action = RingAction(id: action.id, kind: kind) },
                           secondaryButton: .cancel(Text("取消")))
                 }
-                if !action.kind.needsTarget {
+                if !action.kind.needsTarget && action.kind != .browser {
                     Text(hint)
                         .font(.system(size: 12))
                         .foregroundStyle(Color.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if action.kind.needsTarget {
+            if action.kind == .browser {
                 VStack(alignment: .leading, spacing: 7) {
-                    fieldTitle(targetTitle)
+                    fieldTitle("浏览器")
+                    BrowserPicker(action: $action)
+                    Text("仅启动所选浏览器。要指定页面，请选「打开网址」。")
+                        .font(.system(size: 11)).foregroundStyle(Color.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else if action.kind.needsTarget {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 5) {
+                        fieldTitle(targetTitle)
+                        if action.kind == .website {
+                            Spacer()
+                            BrowserPicker(action: $action, compact: true)
+                        }
+                    }
                     HStack(spacing: 6) {
                         TextField(action.kind.placeholder, text: $action.target)
                             .textFieldStyle(.plain)
@@ -269,7 +284,7 @@ private struct ActionFields: View {
     }
 }
 
-private struct OptionStyle: ButtonStyle {
+struct OptionStyle: ButtonStyle {
     @State private var hovering = false
     func makeBody(configuration: Self.Configuration) -> some View {
         configuration.label
