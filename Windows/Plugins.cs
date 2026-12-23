@@ -213,7 +213,11 @@ namespace OrbitRing
             string[] ids = reference.Split('/');
             var installed = settings.plugins.FirstOrDefault(p => p.manifest.id == ids[0]);
             if (installed == null) throw new InvalidDataException("请先安装对应插件。");
-            var steps = installed.Plan(ids[1], exists);
+            await Execute(installed.Plan(ids[1], exists), dispatch, token);
+        }
+
+        internal static async Task Execute(IList<Sector> steps, Action<Sector> dispatch, CancellationToken token)
+        {
             for (int i = 0; i < steps.Count; ++i) {
                 token.ThrowIfCancellationRequested();
                 var item = steps[i];

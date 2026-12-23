@@ -7,5 +7,6 @@
     <Compile Include="../Core.cs" />
     <Compile Include="../Theme.cs" />
     <Compile Include="../Plugins.cs" />
+    <Compile Include="../WorkflowDraft.cs" />
   </ItemGroup>
 </Project>

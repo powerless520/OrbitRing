@@ -58,5 +58,6 @@ jobs:
             windows-theme-*.png
             windows-audio.png
             windows-plugins.png
+            windows-workflow.png
             windows-plugin.json
             smoke-error.txt

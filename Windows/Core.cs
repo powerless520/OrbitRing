@@ -10,7 +10,7 @@ namespace OrbitRing
 {
     internal static class Product
     {
-        public const string Version = "2.3.0";
+        public const string Version = "2.4.0";
         public const string Releases = "https://github.com/powerless520/OrbitRing/releases/";
         public static Version ReleaseVersion(Uri location)
         {

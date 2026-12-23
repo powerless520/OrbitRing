@@ -12,8 +12,8 @@ using System.Windows.Media.Imaging;
 using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("OrbitRing")]
-[assembly: AssemblyVersion("2.3.0.0")]
-[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyVersion("2.4.0.0")]
+[assembly: AssemblyFileVersion("2.4.0.0")]
 
 namespace OrbitRing
 {
@@ -182,6 +182,10 @@ namespace OrbitRing
                         config.plugins[0].enabled = true;
                         test.ShowPlugins();
                         Snapshot(test, "windows-plugins.png");
+                        var editor = test.WorkflowWindow(config.plugins[0].manifest);
+                        editor.Show();
+                        Snapshot(editor, "windows-workflow.png");
+                        editor.Close();
                         var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
                         code = 0;
@@ -192,7 +196,7 @@ namespace OrbitRing
             } catch (Exception ex) { File.WriteAllText("smoke-error.txt", ex.ToString()); return 1; }
         }
 
-        private static void Snapshot(Studio test, string path)
+        private static void Snapshot(Window test, string path)
         {
             test.UpdateLayout();
             var content = (FrameworkElement)test.Content;

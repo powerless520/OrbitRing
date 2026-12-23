@@ -80,9 +80,65 @@ internal static class Tests
         ContextTests();
         ThemeTests();
         PluginTests();
+        WorkflowTests();
         Console.WriteLine("OrbitRing Windows core checks passed: " + count);
         return 0;
     }
+
+    private static void WorkflowTests()
+    {
+        var draft = new WorkflowDraft();
+        var key = draft.File.id;
+        Check(Plugin.Identifier(key) && key != new WorkflowDraft().File.id, "unique generated plugin id");
+        Check(draft.Problem() == null && draft.File.commands.Count == 1, "starter draft");
+        var old = Plugin.Read("Shared/Plugins/Desk.plugin.json");
+        draft = new WorkflowDraft(old);
+        var top = draft.Current;
+        Check(draft.File.revision == old.revision + 1 && top.id == old.commands[0].id, "revision and stable action ids");
+        Check(draft.Move(0, 2) && top.steps[2].kind == "folder" && top.steps[1].kind == "terminal", "drop at destination");
+        Check(old.commands[0].steps[0].kind == "folder", "editing keeps original untouched");
+        Check(!draft.Move(-1, 0) && !draft.Move(0, 3) && !draft.Move(0, 0), "move bounds");
+        draft.Move(0, 2);
+        Check(draft.Problem().Contains("最后"), "trailing wait");
+        draft.Move(2, 1);
+        draft.AddStep("website");
+        Check(draft.Problem().Contains("第 4 步"), "highlight step number");
+        draft.Current.steps[3].value = "https://example.org";
+        draft.AddStep("wait");
+        draft.AddStep("application");
+        var steps = draft.Current.steps;
+        steps[1].value = "3000";
+        steps[4].value = "2001";
+        Check(draft.Problem().Contains("5 秒"), "combined wait limit");
+        steps[4].value = "2000";
+        Check(draft.Problem() == null, "wait boundary");
+        Invalid(() => draft.TrialStep(5, null, _ => true));
+        Invalid(() => draft.TrialStep(5, @"C:\Apps\demo.exe", _ => false));
+        Check(draft.TrialStep(5, @"C:\Apps\demo.exe", _ => true).target == @"C:\Apps\demo.exe" &&
+            !draft.File.EditableSource().Contains("demo.exe"), "ephemeral trial application");
+        var effects = new List<string>();
+        PluginFlow.Execute(new[] { draft.TrialStep(3, null, _ => false) }, a => effects.Add(a.target),
+            System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+        Check(effects.SequenceEqual(new[] { "https://example.org" }), "single step only");
+        Check(WorkflowDraft.NewStep("terminal", "~/Desktop").value == "~/Desktop", "preserve folder");
+        Check(WorkflowDraft.NewStep("browser", "x").value == "", "clear unrelated fields");
+        for (int n = 0; n < 10; n++) draft.AddStep("browser");
+        Check(steps.Count == 8, "max steps");
+        for (int n = 0; n < 10; n++) draft.RemoveStep(0);
+        Check(steps.Count == 1, "min steps");
+        for (int n = 0; n < 14; n++) draft.AddCommand();
+        string id = draft.Current.id;
+        Check(draft.File.commands.Count == 12 && draft.Problem() == null, "max actions and valid identifiers");
+        Invalid(() => draft.LoadSource(Encoding.UTF8.GetBytes("{}")));
+        Check(draft.Current.id == id, "broken source does not destroy edits");
+        draft.LoadSource(Encoding.UTF8.GetBytes(draft.File.EditableSource()));
+        Check(draft.Current.id == id, "retain selection on source toggle");
+        for (int n = 0; n < 14; n++) draft.RemoveCommand();
+        Check(draft.File.commands.Single() == draft.Current, "min actions");
+        draft.Current.name = " ";
+        Check(draft.Problem() != null, "reject empty action name");
+    }
+
 
     private static void PluginTests()
     {

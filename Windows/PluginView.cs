@@ -104,7 +104,7 @@ namespace OrbitRing
             if (current == null) {
                 var welcome = new StackPanel { Width = 450, VerticalAlignment = VerticalAlignment.Center };
                 welcome.Children.Add(Label("把几个动作合成一个分区", 22, Paint.Dark, true));
-                welcome.Children.Add(Gap(Body("例如，打开下载文件夹，等待 350 毫秒，然后在同一目录打开终端。可从 JSON 模板新建，也可导入他人分享的插件。", 14), 15));
+                welcome.Children.Add(Gap(Body("例如，打开下载文件夹，等待 350 毫秒，然后在同一目录打开终端。拖动步骤就能排序，也可导入他人分享的插件。", 14), 15));
                 welcome.Children.Add(Gap(Button("从示例开始", () => EditPlugin(null), true), 20));
                 main.Children.Add(welcome);
                 return;
@@ -206,28 +206,6 @@ namespace OrbitRing
             Height = 353, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(12),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas, Microsoft YaHei UI")
         };
-
-        private void EditPlugin(Plugin original)
-        {
-            modal = true;
-            try {
-                var dialog = Dialog(original == null ? "新建插件" : "编辑插件");
-                var panel = (StackPanel)dialog.Content;
-                panel.Children.Add(Body("编辑 JSON 后点击预览。不同插件请使用不同的 id。", 13));
-                string template = "{\n  \"format\":\"OrbitRingPlugin\", \"version\":1,\n  \"id\":\"local.workspace\", \"name\":\"我的工作台\", \"revision\":1,\n  \"commands\":[{\n    \"id\":\"start\", \"name\":\"进入工作\",\n    \"steps\":[\n      {\"kind\":\"folder\", \"value\":\"~/Downloads\"},\n      {\"kind\":\"wait\", \"value\":\"350\"},\n      {\"kind\":\"terminal\", \"value\":\"~/Downloads\"}\n    ]\n  }]\n}";
-                var box = CodeBox(original == null ? template : original.EditableSource(), false);
-                panel.Children.Add(Gap(box, 12));
-                panel.Children.Add(Gap(Line(Button("取消", () => dialog.DialogResult = false),
-                    Gap(Button("预览步骤", () => {
-                        try {
-                            var candidate = Plugin.Parse(Encoding.UTF8.GetBytes(box.Text));
-                            if (Review(candidate, dialog)) dialog.DialogResult = true;
-                        }
-                        catch (Exception ex) { MessageBox.Show(dialog, ex.Message, "请检查插件"); }
-                    }, true), 0, 8)), 16));
-                dialog.ShowDialog();
-            } finally { modal = false; }
-        }
 
         private void ImportPlugin()
         {
