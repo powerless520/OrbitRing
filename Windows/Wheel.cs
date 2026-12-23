@@ -155,9 +155,12 @@ namespace OrbitRing
             Sectors(dc, Items, Selected, false, 0, style);
             if (Branch >= 0 && Branch < Items.Count && Items[Branch].children != null)
                 Sectors(dc, Items[Branch].children, Leaf, true, Math.PI * 2 * Branch / Items.Count, style);
-            style.Hub(dc, s * .151, Items.Count, Selected);
-            bool group = Selected >= 0 && Selected < Items.Count && Items[Selected].kind == "group" && Leaf < 0;
-            string center = Editor ? Trigger : Selected < 0 ? "取消" : group ? (Branch < 0 ? "停留展开" : "滑向外圈") : Trigger;
+            var target = Selected >= 0 && Selected < Items.Count ? Items[Selected] : null;
+            int children = target?.children?.Count ?? 0;
+            style.Hub(dc, s * .151, Items.Count, Selected, Leaf, children);
+            if (Leaf >= 0 && Leaf < children) target = target.children[Leaf];
+            string center = Editor ? Trigger : target == null ? "取消" : target.kind == "unassigned" ? "待配置" :
+                target.kind == "group" ? (Branch < 0 ? "停留展开" : "滑向外圈") : Trigger;
             if (s > 88) Text(dc, center, new Point(), s * (Editor ? .053 : .036), style.Text, s * .265);
             dc.Pop();
         }
@@ -215,36 +218,62 @@ namespace OrbitRing
                 if (flick.HasValue) Track();
             };
             if (preview) {
-                MouseLeftButtonUp += (s, e) => { Track(); if (aim.Branch < 0 && aim.Index >= 0 && dial.Items[aim.Index].kind == "group") return; Complete(true); };
+                // WPF delivers pointer events to the interactive preview. Only dwell needs a timer.
+                timer = new DispatcherTimer();
+                timer.Tick += (s, e) => { timer.Stop(); Track(); };
+                MouseMove += (s, e) => Track();
+                MouseLeave += (s, e) => Track();
+                MouseLeftButtonUp += (s, e) => Complete(true);
+                MouseRightButtonDown += (s, e) => Complete(false);
+                MouseWheel += (s, e) => Complete(false);
                 PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) Complete(false); };
                 Deactivated += (s, e) => Complete(false);
-                timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-                timer.Tick += (s, e) => Track();
-                timer.Start();
             }
         }
 
-        internal void Track()
+        private void ScheduleDwell(long now)
+        {
+            if (timer == null) return;
+            timer.Stop();
+            if (!aim.OpenAt.HasValue) return;
+            timer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, aim.OpenAt.Value - now));
+            timer.Start();
+        }
+
+        internal void Track(bool releasing = false)
         {
             if (closed || !IsLoaded) return;
             var p = Forms.Cursor.Position;
-            if (previous == p && !(aim.Index >= 0 && aim.Branch < 0 && dial.Items[aim.Index].kind == "group")) return;
+            long now = clock.ElapsedMilliseconds;
+            if (previous == p && (!aim.OpenAt.HasValue || now < aim.OpenAt.Value)) {
+                if (timer != null && !timer.IsEnabled && aim.OpenAt.HasValue) ScheduleDwell(now);
+                return;
+            }
             previous = p;
+            long? deadline = aim.OpenAt;
             // The window stays fixed while the inner dial animates.
             var local = PointFromScreen(new Point(p.X, p.Y));
             double dx = (local.X - dial.ActualWidth/2) / dial.Diameter;
             double dy = (local.Y - dial.ActualHeight/2) / dial.Diameter;
             double travel = Math.Sqrt(Math.Pow(p.X-startX, 2) + Math.Pow(p.Y-startY, 2));
             aim.Track(dial.Items, dx, dy, screen.Contains(p) ? travel / scale : 0, bounded,
-                      clock.ElapsedMilliseconds, dial.Diameter, shifted);
-            if (aim.Index >= 0 && (aim.Index != dial.Selected || aim.Child != dial.Leaf)) audio.Play(SoundSlot.Hover);
+                      now, dial.Diameter, shifted);
+            if (deadline != aim.OpenAt) ScheduleDwell(now);
+            if (releasing && !preview) return;
+            bool entered = aim.Index != dial.Selected || (aim.Child >= 0 && aim.Child != dial.Leaf);
+            if (!releasing && aim.Index >= 0 && entered &&
+                (aim.Selected(dial.Items) != null || (aim.Child < 0 && dial.Items[aim.Index].kind == "group")))
+                audio.Play(SoundSlot.Hover);
             dial.Update(aim);
         }
 
         public void Complete(bool commit)
         {
             if (closed) return;
-            if (commit) Track();
+            if (commit) {
+                Track(true);
+                if (preview && aim.Index >= 0 && aim.Child < 0 && dial.Items[aim.Index].kind == "group") return;
+            }
             closed = true;
             timer?.Stop();
             var choice = commit ? aim.Selected(dial.Items) : null;

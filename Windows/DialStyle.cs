@@ -103,7 +103,7 @@ namespace OrbitRing
             }
         }
 
-        public void Hub(DrawingContext context, double radius, int count, int selected)
+        public void Hub(DrawingContext context, double radius, int count, int selected, int child, int childCount)
         {
             var surface = Graphite ? Paint.Ink("#101113") : Neon ? Paint.Ink("#0D0D21") :
                 Glass ? Paint.Ink("#DFECF4FF") : Paint.Ink("#29293E");
@@ -111,8 +111,8 @@ namespace OrbitRing
             var edge = Glass ? Paint.White : Neon ? Brush(Alpha(glow,.7)) : Paint.Ink("#555673");
             context.DrawEllipse(null, new Pen(edge, 1), new Point(), radius - 4, radius - 4);
             if (selected < 0) return;
-            double a = Math.PI * 2 * selected / count - Math.PI / 2;
-            double delta = Math.PI * .73 / count, r = radius-4;
+            double a = Aim.Bearing(selected, count, child, childCount);
+            double delta = Math.PI * .73 / (child >= 0 && child < childCount ? childCount : count), r = radius-4;
             var arc = new StreamGeometry();
             using (var p = arc.Open()) {
                 p.BeginFigure(new Point(r*Math.Cos(a-delta),r*Math.Sin(a-delta)), false, false);

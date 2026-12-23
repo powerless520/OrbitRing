@@ -10,7 +10,7 @@ namespace OrbitRing
 {
     internal static class Product
     {
-        public const string Version = "2.5.0";
+        public const string Version = "2.5.1";
         public const string Releases = "https://github.com/powerless520/OrbitRing/releases/";
         public static Version ReleaseVersion(Uri location)
         {
@@ -430,7 +430,21 @@ namespace OrbitRing
     internal sealed class Aim
     {
         public int Index = -1, Branch = -1, Child = -1;
-        private long entered;
+        private bool returnedToHub;
+        public long? OpenAt { get; private set; }
+
+        private void Clear()
+        {
+            Index = Branch = Child = -1;
+            OpenAt = null;
+        }
+
+        public static double Bearing(int index, int count, int child, int children)
+        {
+            double turns = (double)index / count;
+            if (child >= 0 && child < children) turns += (double)child / children;
+            return 2 * Math.PI * turns - Math.PI / 2;
+        }
         public static int Direction(double dx, double dy, int count, int previous = -1, double diameter = 330)
         {
             var turn = (Math.Atan2(dy, dx) + Math.PI / 2) / (2 * Math.PI);
@@ -445,10 +459,14 @@ namespace OrbitRing
         public void Track(List<Sector> items, double dx, double dy, double distanceFromStart, bool bounded, long ms, double diameter = 330, bool shifted = false)
         {
             double radius = Math.Sqrt(dx * dx + dy * dy);
-            if (distanceFromStart < (shifted ? 28 : 10) || radius <= 0.17 || (bounded && radius > (Branch < 0 ? .50 : .79))) {
-                Index = Branch = Child = -1;
+            // Crossing into the hub cancels immediately. Require a small deliberate move to re-arm.
+            if (radius <= .17 && Index >= 0) returnedToHub = true;
+            if (distanceFromStart < (shifted ? 28 : 10) || radius <= .17 + (returnedToHub ? 4 / diameter : 0) ||
+                (bounded && radius > (Branch < 0 ? .50 : .79))) {
+                Clear();
                 return;
             }
+            returnedToHub = false;
             if (Branch >= 0 && radius >= .49) {
                 double a = 2 * Math.PI * Branch / items.Count;
                 Child = radius < .51 ? -1 : Direction(dx * Math.Cos(a) + dy * Math.Sin(a),
@@ -456,16 +474,25 @@ namespace OrbitRing
                 return;
             }
             int next = Direction(dx, dy, items.Count, Index, diameter);
+            bool group = items[next].kind == "group";
+            if (group && radius > .5) { Clear(); return; }
             Child = -1;
-            if (next != Index) { Index = next; Branch = -1; entered = ms; }
-            else if (items[Index].kind == "group" && ms - entered >= 250 && radius <= .5) Branch = Index;
+            if (next != Index) {
+                Index = next;
+                Branch = -1;
+                OpenAt = group ? (long?)(ms + 250) : null;
+            } else if (OpenAt.HasValue && ms >= OpenAt.Value) {
+                Branch = Index;
+                OpenAt = null;
+            }
         }
 
         public Sector Selected(List<Sector> items)
         {
             if (Index < 0) return null;
-            if (items[Index].kind != "group") return items[Index];
-            return Child < 0 ? null : items[Index].children[Child];
+            var target = items[Index];
+            if (target.kind == "group") target = Child < 0 ? null : target.children[Child];
+            return target?.kind == "unassigned" ? null : target;
         }
     }
 }

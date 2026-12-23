@@ -12,8 +12,8 @@ using System.Windows.Media.Imaging;
 using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("OrbitRing")]
-[assembly: AssemblyVersion("2.5.0.0")]
-[assembly: AssemblyFileVersion("2.5.0.0")]
+[assembly: AssemblyVersion("2.5.1.0")]
+[assembly: AssemblyFileVersion("2.5.1.0")]
 
 namespace OrbitRing
 {
@@ -191,6 +191,17 @@ namespace OrbitRing
                         editor.Close();
                         var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
+                        var nested = Profile.Default().actions;
+                        nested[1] = new Sector("group", "常用目录");
+                        nested[1].children[1] = new Sector("unassigned", "旧项目");
+                        var preview = new Overlay(nested, config, true, silent, choice => {
+                            if (choice != null) throw new InvalidDataException("Preview committed an action");
+                        });
+                        preview.Show();
+                        var dial = (Dial)preview.Content;
+                        dial.Update(new Aim { Index = 1, Branch = 1, Child = 1 });
+                        Snapshot(preview, "windows-precision.png");
+                        preview.Complete(false);
                         code = 0;
                     } catch (Exception ex) { File.WriteAllText("smoke-error.txt", ex.ToString()); }
                     finally { test.Exiting = true; Shutdown(); }

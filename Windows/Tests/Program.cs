@@ -82,9 +82,60 @@ internal static class Tests
         PluginTests();
         WorkflowTests();
         WheelMotionTests();
+        PrecisionTests();
         Console.WriteLine("OrbitRing Windows core checks passed: " + count);
         return 0;
     }
+
+    private static void PrecisionTests()
+    {
+        var items = Profile.Default().actions;
+        items[0] = new Sector("group");
+        var aim = new Aim();
+        void Up(double radius, long time) => aim.Track(items, 0, -radius / 330, radius, false, time);
+        Up(110, 0);
+        Check(aim.OpenAt == 250, "one deadline on parent entry");
+        Up(118, 170);
+        Check(aim.OpenAt == 250, "same sector keeps original deadline");
+        Up(203, 180);
+        Check(aim.OpenAt == null && aim.Index < 0, "outside parent clears deadline");
+        Up(105, 1000);
+        Check(aim.OpenAt == 1250, "fresh deadline");
+        Check(aim.Branch == -1, "outside time does not count toward submenu dwell");
+        Up(110, 1249);
+        Check(aim.Branch == -1, "dwell restarts on reentry");
+        Up(110, 1250);
+        Check(aim.Branch == 0 && aim.OpenAt == null, "continuous dwell opens submenu once");
+        items[0].children[0] = new Sector("unassigned", "旧电脑的编辑器");
+        Up(201, 1300);
+        Check(aim.Child == 0 && aim.Selected(items) == null, "pending leaf never commits");
+        Up(0, 1400);
+        items[0] = new Sector("unassigned", "旧电脑的编辑器");
+        Up(108, 1500);
+        Check(aim.Index == 0 && aim.Selected(items) == null, "pending sector never commits");
+        items[0] = new Sector("terminal");
+        Up(201, 1600);
+        Check(aim.Selected(items).kind == "terminal", "unbounded direction still works");
+        Up(54, 1700);
+        foreach (var radius in new[] { 57, 58, 59, 55, 58 }) {
+            Up(radius, 1800);
+            Check(aim.Selected(items) == null, "hub jitter after cancellation");
+        }
+        Up(62, 1900);
+        Check(aim.Index == 0, "intentional return");
+        Up(57, 2000);
+        Check(aim.Index == 0, "no early cancellation");
+        for (int count = 3; count <= 8; count++) {
+            for (int parent = 0; parent < count; ++parent) {
+                double a = 2 * Math.PI * parent / count - Math.PI / 2;
+                Check(Math.Abs(Aim.Bearing(parent, count, -1, 0) - a) < 1e-10, "parent arc");
+                for (int leaf = 0; leaf < 5; ++leaf)
+                    Check(Math.Abs(Aim.Bearing(parent, count, leaf, 5) - a - 2 * Math.PI * leaf / 5) < 1e-10,
+                        "hub angle follows rotated child");
+            }
+        }
+    }
+
 
     private static void WheelMotionTests()
     {

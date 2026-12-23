@@ -52,6 +52,7 @@ jobs:
             windows-example.json
             windows-preview.png
             windows-preferences.png
+            windows-precision.png
             windows-rules.png
             windows-browser.png
             windows-browser-count.txt
