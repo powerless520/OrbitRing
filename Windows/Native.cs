@@ -244,7 +244,7 @@ namespace OrbitRing
         [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr handle, int code, IntPtr message, IntPtr data);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
 
-        private readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        private readonly DispatcherTimer timer = new DispatcherTimer();
         private readonly Settings settings;
         private readonly CuePlayer audio;
         private readonly Func<bool> blocked;
@@ -256,6 +256,11 @@ namespace OrbitRing
         private readonly Stopwatch watch = new Stopwatch();
         private Overlay overlay;
         private Profile heldProfile;
+        private Point origin;
+        private Rectangle work;
+        private double scale, clearance, factor;
+        private bool fast;
+        private int heldTrigger;
 
         public Monitor(Settings settings, CuePlayer audio, Func<bool> blocked, Action<Sector, IntPtr> finished)
         {
@@ -269,7 +274,52 @@ namespace OrbitRing
                 return CallNextHookEx(IntPtr.Zero, code, msg, data);
             };
             timer.Tick += Tick;
-            timer.Start();
+            Refresh();
+        }
+
+        public void Refresh()
+        {
+            if (settings.paused) {
+                timer.Stop();
+                ReleaseHooks();
+                held = false; heldProfile = null;
+                var active = overlay;
+                overlay = null;
+                active?.Complete(false);
+                return;
+            }
+            if (!timer.IsEnabled) {
+                // Resuming with the trigger down must not arm a new gesture mid-shortcut.
+                interrupted = held = Native.Pressed(Keys[settings.trigger]);
+                heldTrigger = Keys[settings.trigger];
+            }
+            var interval = TimeSpan.FromMilliseconds(WheelMotion.PollMilliseconds(false, held, settings.quickFlick));
+            if (interval != timer.Interval) timer.Interval = interval;
+            if (!timer.IsEnabled) timer.Start();
+        }
+
+        private void BeginFlick()
+        {
+            origin = Forms.Cursor.Position;
+            work = Forms.Screen.FromPoint(origin).WorkingArea;
+            scale = Native.Scale(origin.X, origin.Y);
+            clearance = Math.Min(Math.Min(origin.X - work.Left, work.Right - origin.X),
+                                 Math.Min(origin.Y - work.Top, work.Bottom - origin.Y)) / scale;
+            factor = heldProfile.actions.Any(a => a.kind == "group") ? 1.64 : 1.08;
+        }
+
+        private bool IsFlick(Point p) => fast && WheelMotion.Flick(watch.ElapsedMilliseconds,
+            (p.X - origin.X) / scale, (p.Y - origin.Y) / scale, settings.size, factor, clearance, work.Contains(p));
+
+        private void ReleaseFlick(Point p)
+        {
+            // No transient window, animation or hover sound when release beats the next draw.
+            var aim = new Aim();
+            aim.Track(heldProfile.actions, (p.X - origin.X) / (scale * settings.size),
+                      (p.Y - origin.Y) / (scale * settings.size), double.MaxValue, false, watch.ElapsedMilliseconds);
+            var choice = aim.Selected(heldProfile.actions);
+            audio.Play(choice == null ? SoundSlot.Cancel : SoundSlot.Confirm);
+            if (choice != null) finished(choice, foreground);
         }
 
         private void Tick(object sender, EventArgs args)
@@ -277,8 +327,11 @@ namespace OrbitRing
             int trigger = Keys[settings.trigger];
             bool down = Native.Pressed(trigger);
             if (!held && !down) return;
+            if (held && trigger != heldTrigger) interrupted = true;
             if (down && !held) {
-                held = true;
+                held = true; heldTrigger = trigger;
+                fast = settings.quickFlick;
+                Refresh();
                 foreground = Native.GetForegroundWindow();
                 interrupted = settings.paused || blocked() || foreground == IntPtr.Zero;
                 if (!interrupted) {
@@ -288,13 +341,14 @@ namespace OrbitRing
                 }
                 if (!interrupted) {
                     watch.Restart();
+                    if (fast) BeginFlick();
                     IntPtr module = GetModuleHandle(null);
                     keyHook = SetWindowsHookExW(13, keyboard, module, 0);
                     mouseHook = SetWindowsHookExW(14, mouse, module, 0);
                     if (keyHook == IntPtr.Zero || mouseHook == IntPtr.Zero) interrupted = true;
                 }
             }
-            if (settings.paused || blocked() || foreground != Native.GetForegroundWindow() ||
+            if (interrupted || settings.paused || blocked() || foreground != Native.GetForegroundWindow() ||
                 Native.Pressed(1) || Native.Pressed(2) || Native.Pressed(4) || Native.Pressed(27) ||
                 Native.Pressed(0x5B) || Native.Pressed(0x5C) || Native.Pressed(0xA1) ||
                 Native.Pressed(0xA3) || Native.Pressed(0xA5) || Keys.Any(k => k != trigger && Native.Pressed(k)))
@@ -304,16 +358,21 @@ namespace OrbitRing
                 ReleaseHooks();
                 var active = overlay;
                 overlay = null;
-                if (!down) { held = false; heldProfile = null; }
+                if (!down && !interrupted && active == null && fast) {
+                    var p = Forms.Cursor.Position;
+                    if (IsFlick(p)) ReleaseFlick(p);
+                }
+                if (!down) { held = false; heldProfile = null; Refresh(); }
                 active?.Complete(!interrupted && !down);
                 return;
             }
-            if (overlay == null && watch.ElapsedMilliseconds >= settings.delay) {
-                overlay = new Overlay(heldProfile.actions, settings, false, audio, item => {
-                    if (item != null) finished(item, foreground);
-                });
-                overlay.Show();
-            }
+            if (overlay != null) { overlay.Track(); return; }
+            bool flick = fast && IsFlick(Forms.Cursor.Position);
+            if (!flick && watch.ElapsedMilliseconds < settings.delay) return;
+            overlay = new Overlay(heldProfile.actions, settings, false, audio, item => {
+                if (item != null) finished(item, foreground);
+            }, flick ? (Point?)origin : null);
+            overlay.Show();
         }
 
         private void ReleaseHooks()

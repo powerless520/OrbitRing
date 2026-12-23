@@ -81,9 +81,83 @@ internal static class Tests
         ThemeTests();
         PluginTests();
         WorkflowTests();
+        WheelMotionTests();
         Console.WriteLine("OrbitRing Windows core checks passed: " + count);
         return 0;
     }
+
+    private static void WheelMotionTests()
+    {
+        int boundaries = 0, raw = 0, filtered = 0;
+        for (int count = 3; count <= 8; count++) {
+            var items = Enumerable.Range(0, count).Select(i => new Sector("folder")).ToList();
+            for (int i = 0; i < count; i++) {
+                foreach (var sign in new[] { -1, 1 }) {
+                    double edge = (2*i + sign) * Math.PI / count - Math.PI / 2;
+                    var aim = new Aim();
+                    int Sample(double offset) {
+                        var a = edge + sign * offset/120;
+                        double x = 120*Math.Cos(a)/330, y = 120*Math.Sin(a)/330;
+                        aim.Track(items, x, y, 120, false, 0);
+                        return Aim.Direction(x, y, count);
+                    }
+                    int last = Sample(-12);
+                    Check(aim.Index == i, "initial direction");
+                    foreach (double j in new[] { 1, -1, 2, -2, 1.5, -1.5, 2.5, -2.5, 3, -3 }) {
+                        int old = aim.Index;
+                        int next = Sample(j);
+                        if (last != next) raw++;
+                        if (old != aim.Index) filtered++;
+                        last = next;
+                    }
+                    boundaries++;
+                    Sample(6);
+                    Check(aim.Index == (i + sign + count) % count, "intentional switch");
+                    aim.Track(items, 0, 0, 0, false, 12);
+                    Check(aim.Index < 0 && Sample(1) == aim.Index, "release into hub clears memory");
+                }
+            }
+        }
+        Check(boundaries == 66 && raw == 660 && filtered == 0, "jitter on 66 boundaries");
+        var nested = Profile.Default().actions;
+        nested[2] = new Sector("group");
+        var outer = new Aim();
+        double phase = Math.PI * 4 / nested.Count - Math.PI/2;
+        void AimAt(double a, double r, int time) => outer.Track(nested, r*Math.Cos(a), r*Math.Sin(a), r*330, true, time);
+        double boundary = phase + Math.PI/nested.Count;
+        AimAt(boundary-.08, .36, 0);
+        AimAt(boundary+.015, .36, 251);
+        Check(outer.Branch == 2, "jitter does not reset dwell");
+        double leafBoundary = phase + Math.PI/nested[2].children.Count;
+        AimAt(leafBoundary-.06, .65, 260);
+        AimAt(leafBoundary+.012, .65, 270);
+        Check(outer.Child == 0, "rotated child jitter");
+        AimAt(leafBoundary+.04, .65, 280);
+        Check(outer.Child == 1, "rotated child switch");
+        AimAt(phase, .50, 290);
+        Check(outer.Child == -1 && outer.Selected(nested) == null, "neutral gap");
+        outer.Track(nested, 0, -.35, 24, true, 300, 330, true);
+        Check(outer.Index == -1 && outer.Branch == -1, "shifted edge guard");
+        outer.Track(nested, 0, -.35, 30, true, 310, 330, true);
+        Check(outer.Index == 0, "intentional edge move");
+        outer.Track(nested, 0, -.55, 60, true, 320, 330, true);
+        Check(outer.Index == -1, "overshooting edge cancels");
+        Check(WheelMotion.Fit(330, 1.64, 1280, 720, 300) == 330, "center size stable");
+        Check(Math.Abs(WheelMotion.Fit(330, 1.64, 1280, 720, 0) - 270.6) < .01, "compact edge size");
+        Check(WheelMotion.Fit(440, 1.64, 500, 320, -10)*1.64 <= 311, "fit small work area");
+        bool Flick(long ms, double dx = 100, double clearance = 320, bool same = true) =>
+            WheelMotion.Flick(ms, dx, 0, 330, 1.64, clearance, same);
+        Check(Flick(55) && Flick(280) && !Flick(54) && !Flick(281), "quick time");
+        Check(!Flick(100, 90) && !Flick(100, 102, 229) && !Flick(100, 110, 320, false), "quick safeguards");
+        Check(WheelMotion.PollMilliseconds(false, false, false) == 32 && WheelMotion.PollMilliseconds(true, true, true) == 0 &&
+            WheelMotion.PollMilliseconds(false, true, false) == 16 && WheelMotion.PollMilliseconds(false, false, true) == 16, "poll schedule");
+        var settings = new Settings();
+        Check(!settings.quickFlick, "opt-in flick");
+        settings.quickFlick = true;
+        Check(Settings.Load(Json.Write(settings)).quickFlick, "flick saved locally");
+        Console.WriteLine("Boundary replay: {0} cases, raw {1}, stable {2}", boundaries, raw, filtered);
+    }
+
 
     private static void WorkflowTests()
     {

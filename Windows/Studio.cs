@@ -276,6 +276,8 @@ namespace OrbitRing
             right.Children.Add(Gap(last, 16));
         }
 
+        internal void ShowPreferences() { page = Page.Preferences; Render(); }
+
         private void Preferences(StackPanel right)
         {
             right.Children.Add(Label("触发与反馈", 19, Paint.Dark, true));
@@ -285,11 +287,15 @@ namespace OrbitRing
             AddSlider(right, "轮盘直径", model.size, 260, 440, 10, "DIP", x => {
                 model.size = x; dial.Diameter = Math.Min(410, x); dial.InvalidateVisual();
             });
+            var quick = new CheckBox { Content = "快速划选", IsChecked = model.quickFlick, FontSize = 13 };
+            quick.Click += (s, e) => { model.quickFlick = quick.IsChecked == true; Changed(); };
+            right.Children.Add(Gap(quick, 18));
+            right.Children.Add(Gap(Body("按下触发键后迅速划出并松开，可提前执行。靠近屏幕边缘时仍需长按。"), 6));
             right.Children.Add(Gap(Button("外观动效  ·  " + ThemeSpec.Styles[model.look.theme], ShowAppearance), 24));
             right.Children.Add(Gap(Button("自定义音效  ·  " + (model.sound ? ThemeSpec.Sounds[model.look.soundTheme] : "已静音"), ShowAudio), 12));
             var help = Label("点击「试用轮盘」后移动鼠标并点击分区，不会实际运行。真实使用时按住触发键，松开执行。回到圆心或按 Esc 取消。", 13, Paint.Muted);
             help.TextWrapping = TextWrapping.Wrap; help.LineHeight = 22;
-            right.Children.Add(Gap(help, 28));
+            right.Children.Add(Gap(help, 15));
         }
 
         private void AddSlider(StackPanel right, string title, int value, int min, int max, int step, string unit, Action<int> set)

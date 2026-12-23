@@ -122,13 +122,13 @@ namespace OrbitRing
             context.DrawGeometry(null, new Pen(Brush(Neon ? glow : light), 2.5), arc);
         }
 
-        public static void Animate(FrameworkElement element, ThemeSpec look)
+        public static void Animate(FrameworkElement element, ThemeSpec look, bool live = false)
         {
             if (look.motion == "off" || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) return;
             var duration = new Duration(TimeSpan.FromMilliseconds(look.durationMS));
             var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
             element.RenderTransformOrigin = new Point(.5,.5);
-            element.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(.15, 1, duration) { EasingFunction = ease });
+            element.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(live ? .45 : .15, 1, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
             if (look.motion == "fade") return;
             var group = new TransformGroup();
             var scale = new ScaleTransform(1,1);
@@ -138,11 +138,11 @@ namespace OrbitRing
             element.RenderTransform = group;
             IEasingFunction bounce = ease;
             if (look.motion == "pop") bounce = new BackEase { Amplitude = .75, EasingMode = EasingMode.EaseOut };
-            var zoom = new DoubleAnimation(.81, 1, duration) { EasingFunction = bounce };
+            var zoom = new DoubleAnimation(live ? .91 : .81, 1, duration) { EasingFunction = bounce, FillBehavior = FillBehavior.Stop };
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, zoom);
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, zoom);
             if (look.motion == "spin")
-                rotation.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(-17, 0, duration) { EasingFunction = ease });
+                rotation.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(live ? -8 : -17, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
         }
     }
 }

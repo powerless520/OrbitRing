@@ -167,7 +167,10 @@ namespace OrbitRing
     {
         private readonly Aim aim = new Aim();
         private readonly Dial dial;
-        private readonly bool preview, bounded;
+        private readonly bool preview, bounded, shifted;
+        private readonly double scale;
+        private readonly System.Drawing.Rectangle screen;
+        private System.Drawing.Point? previous;
         private readonly CuePlayer audio;
         private readonly int startX, startY;
         private readonly DispatcherTimer timer;
@@ -175,16 +178,20 @@ namespace OrbitRing
         private bool closed;
         private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
 
-        public Overlay(List<Sector> items, Settings settings, bool preview, CuePlayer audio, Action<Sector> finish)
+        public Overlay(List<Sector> items, Settings settings, bool preview, CuePlayer audio, Action<Sector> finish, System.Drawing.Point? flick = null)
         {
             this.preview = preview; this.finish = finish; this.audio = audio;
             int size = settings.size;
-            var point = Forms.Cursor.Position;
+            var point = flick ?? Forms.Cursor.Position;
             startX = point.X; startY = point.Y;
-            var work = Forms.Screen.FromPoint(point).WorkingArea;
-            double scale = Native.Scale(point.X, point.Y);
+            var display = Forms.Screen.FromPoint(point);
+            screen = display.Bounds;
+            var work = display.WorkingArea;
+            scale = Native.Scale(point.X, point.Y);
             double factor = items.Any(a => a.kind == "group") ? 1.64 : 1.08;
-            double diameter = Math.Min(size, (Math.Min(work.Width, work.Height) - 10) / (scale * factor));
+            double room = Math.Min(Math.Min(point.X - work.Left, work.Right - point.X),
+                                   Math.Min(point.Y - work.Top, work.Bottom - point.Y)) / scale;
+            double diameter = WheelMotion.Fit(size, factor, work.Width / scale, work.Height / scale, room);
             dial = new Dial(items, diameter, false, preview ? "点击体验" : "松开执行", settings.look);
             WindowStyle = WindowStyle.None; AllowsTransparency = true;
             ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = preview;
@@ -193,7 +200,8 @@ namespace OrbitRing
             int px = (int)Math.Ceiling(Width * scale);
             int x = Math.Min(work.Right - px, Math.Max(work.Left, point.X - px/2));
             int y = Math.Min(work.Bottom - px, Math.Max(work.Top, point.Y - px/2));
-            bounded = preview || Math.Abs(x + px/2 - startX) > 1 || Math.Abs(y + px/2 - startY) > 1;
+            shifted = Math.Abs(x + px/2 - startX) > 1 || Math.Abs(y + px/2 - startY) > 1;
+            bounded = preview || shifted;
             SourceInitialized += (s, e) => {
                 var handle = new WindowInteropHelper(this).Handle;
                 if (!preview) Native.MakePassive(handle);
@@ -202,29 +210,33 @@ namespace OrbitRing
             Loaded += (s, e) => {
                 if (closed) return;
                 Native.PlaceOverlay(new WindowInteropHelper(this).Handle, x, y, px);
-                DialStyle.Animate(dial, settings.look);
+                if (!flick.HasValue) DialStyle.Animate(dial, settings.look, !preview);
                 audio.Play(SoundSlot.Open);
+                if (flick.HasValue) Track();
             };
             if (preview) {
                 MouseLeftButtonUp += (s, e) => { Track(); if (aim.Branch < 0 && aim.Index >= 0 && dial.Items[aim.Index].kind == "group") return; Complete(true); };
                 PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) Complete(false); };
                 Deactivated += (s, e) => Complete(false);
+                timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+                timer.Tick += (s, e) => Track();
+                timer.Start();
             }
-            timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-            timer.Tick += (s, e) => Track();
-            timer.Start();
         }
 
-        private void Track()
+        internal void Track()
         {
             if (closed || !IsLoaded) return;
             var p = Forms.Cursor.Position;
+            if (previous == p && !(aim.Index >= 0 && aim.Branch < 0 && dial.Items[aim.Index].kind == "group")) return;
+            previous = p;
             // The window stays fixed while the inner dial animates.
             var local = PointFromScreen(new Point(p.X, p.Y));
             double dx = (local.X - dial.ActualWidth/2) / dial.Diameter;
             double dy = (local.Y - dial.ActualHeight/2) / dial.Diameter;
             double travel = Math.Sqrt(Math.Pow(p.X-startX, 2) + Math.Pow(p.Y-startY, 2));
-            aim.Track(dial.Items, dx, dy, travel, bounded, clock.ElapsedMilliseconds);
+            aim.Track(dial.Items, dx, dy, screen.Contains(p) ? travel / scale : 0, bounded,
+                      clock.ElapsedMilliseconds, dial.Diameter, shifted);
             if (aim.Index >= 0 && (aim.Index != dial.Selected || aim.Child != dial.Leaf)) audio.Play(SoundSlot.Hover);
             dial.Update(aim);
         }
@@ -234,7 +246,7 @@ namespace OrbitRing
             if (closed) return;
             if (commit) Track();
             closed = true;
-            timer.Stop();
+            timer?.Stop();
             var choice = commit ? aim.Selected(dial.Items) : null;
             Close();
             audio.Play(choice == null ? SoundSlot.Cancel : SoundSlot.Confirm);

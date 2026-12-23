@@ -12,8 +12,8 @@ using System.Windows.Media.Imaging;
 using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("OrbitRing")]
-[assembly: AssemblyVersion("2.4.0.0")]
-[assembly: AssemblyFileVersion("2.4.0.0")]
+[assembly: AssemblyVersion("2.5.0.0")]
+[assembly: AssemblyFileVersion("2.5.0.0")]
 
 namespace OrbitRing
 {
@@ -100,6 +100,7 @@ namespace OrbitRing
 
         private void Save()
         {
+            monitor?.Refresh();
             try {
                 Directory.CreateDirectory(directory);
                 var path = Path.Combine(directory, "settings.json");
@@ -148,6 +149,8 @@ namespace OrbitRing
                     try {
                         test.UpdateLayout();
                         Snapshot(test, "windows-preview.png");
+                        test.ShowPreferences();
+                        Snapshot(test, "windows-preferences.png");
                         var work = Profile.Default(); work.name = "开发工具";
                         config.profiles.Add(work);
                         config.Bind(@"C:\SampleApps\Code.exe", work.id);
