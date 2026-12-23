@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum AccessState { case running, paused, needsPermission, reconnecting }
-enum Page { case wheel, profiles, preferences }
+enum Page { case wheel, profiles, appearance, preferences }
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -21,12 +21,14 @@ final class AppModel: ObservableObject {
     @Published var page = Page.wheel
     @Published var access = AccessState.needsPermission
     @Published var showsAccess = false
+    @Published var showsSounds = false
+    @Published private(set) var replayID = 0
     @Published var toast: String?
     private var dismissToast: DispatchWorkItem?
     private let runner = ActionRunner()
     private let sender = KeySender()
     private var recording = false
-    let audio = RingAudio()
+    let audio: RingAudio
 
     private lazy var monitor = TriggerMonitor(
         onShow: { [weak self] point in self?.begin(at: point, preview: false) },
@@ -38,6 +40,7 @@ final class AppModel: ObservableObject {
 
     init(config: Configuration = .load(), persists: Bool = true) {
         self.persists = persists
+        self.audio = RingAudio(loadFiles: persists)
         self.editingID = config.defaultID
         self.config = config
     }
@@ -113,6 +116,10 @@ final class AppModel: ObservableObject {
 
     func preview() {
         begin(at: NSEvent.mouseLocation, preview: true)
+    }
+
+    func replay() {
+        replayID += 1
     }
 
     private func begin(at point: NSPoint, preview: Bool) {

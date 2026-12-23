@@ -6,7 +6,7 @@ struct PreferencesEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("触发与外观").font(.system(size: 19, weight: .bold))
+            Text("触发设置").font(.system(size: 19, weight: .bold))
             HStack {
                 fieldTitle("触发键")
                 Spacer()
@@ -27,23 +27,16 @@ struct PreferencesEditor: View {
                 .fixedSize(horizontal: false, vertical: true)
             slider("轮盘直径", value: $model.config.size, range: 260...440, step: 10,
                    label: "\(Int(model.config.size)) pt")
-            HStack(spacing: 13) {
-                fieldTitle("高亮颜色")
-                Spacer()
-                ForEach(Tint.allCases) { tint in
-                    Button { model.config.tint = tint } label: {
-                        Circle().fill(LinearGradient(colors: [tint.colors.0, tint.colors.1],
-                                                    startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: 25, height: 25)
-                            .overlay {
-                                if model.config.tint == tint {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
-                                }
-                            }
-                    }.buttonStyle(.plain).help(tint.title).accessibilityLabel(tint.title)
-                }
-            }
+            Button { model.page = .appearance } label: {
+                HStack {
+                    Image(systemName: "paintpalette").foregroundStyle(Color.accent)
+                    fieldTitle("外观动效")
+                    Spacer()
+                    Text("\(model.config.look.theme.title) · \(model.config.look.motion.title)")
+                        .foregroundStyle(Color.secondaryInk)
+                    Image(systemName: "chevron.right").foregroundStyle(Color.secondaryInk).font(.caption)
+                }.inputFrame()
+            }.buttonStyle(.plain)
             Color.line.frame(height: 1)
             HStack {
                 Text("音效").font(.system(size: 17, weight: .semibold))
@@ -69,6 +62,14 @@ struct PreferencesEditor: View {
                 slider("音量", value: $model.config.volume, range: 0...1, step: 0.01,
                        label: "\(Int((model.config.volume * 100).rounded()))%")
             }.disabled(!model.config.sound)
+            Button { model.showsSounds = true } label: {
+                HStack {
+                    Image(systemName: "waveform").foregroundStyle(Color.accent)
+                    fieldTitle("自定义音效")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.secondaryInk)
+                }.inputFrame()
+            }.buttonStyle(.plain)
             HStack {
                 fieldTitle("触控板触觉反馈")
                 Spacer()

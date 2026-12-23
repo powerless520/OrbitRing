@@ -225,6 +225,25 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.page = .preferences
             await settle()
             render("Settings")
+            model.page = .appearance
+            for theme in WheelTheme.allCases {
+                model.config.look.theme = theme
+                model.selected = theme == .neon ? 1 : 0
+                if theme == .neon { model.config.tint = .blue }
+                else { model.config.tint = .violet }
+                model.replay()
+                await settle()
+                await settle()
+                render("Theme-\(theme.rawValue)")
+            }
+            model.config.resetAppearance()
+            let sound = NSHostingView(rootView: SoundEditor(model: model)
+                .font(.system(size: 13)).tint(Color.accent).environment(\.colorScheme, .light))
+            sound.frame = NSRect(origin: .zero, size: sound.fittingSize)
+            studio.contentView?.addSubview(sound)
+            await settle()
+            render("Sounds", sound)
+            sound.removeFromSuperview()
             model.addProfile(name: "文本编辑", preset: .editing)
             model.page = .wheel
             await settle()

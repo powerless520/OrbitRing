@@ -174,8 +174,6 @@ private struct Stage: View {
     let preview: Bool
     let point: CGPoint
     let bounds: CGSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var open = false
 
     private var instruction: String {
         if overlay.held { return "试用中   ·   移动选择，松键体验   ·   Esc 退出" }
@@ -200,11 +198,9 @@ private struct Stage: View {
             RingView(config: config, items: items, size: config.size, active: overlay.aim.root,
                      mode: preview ? .preview : .live, branch: overlay.aim.branch,
                      leaf: overlay.aim.leaf, previewHeld: overlay.held, pointer: overlay.pointer)
-                .scaleEffect(open || reduceMotion ? 1 : 0.86)
-                .opacity(open || reduceMotion ? 1 : 0.2)
+                .modifier(RingEntrance(look: config.look))
                 .position(point)
         }
         .frame(width: bounds.width, height: bounds.height)
-        .onAppear { withAnimation(.easeOut(duration: 0.115)) { open = true } }
     }
 }

@@ -15,17 +15,19 @@ struct StudioView: View {
             } else {
                 HStack(spacing: 0) {
                     WheelCanvas(model: model)
-                Color.line.frame(width: 1)
-                Group {
-                    if model.page == .wheel {
-                        ActionEditor(model: model)
-                    } else {
-                        PreferencesEditor(model: model)
+                    Color.line.frame(width: 1)
+                    Group {
+                        if model.page == .wheel {
+                            ActionEditor(model: model)
+                        } else if model.page == .appearance {
+                            AppearanceEditor(model: model)
+                        } else {
+                            PreferencesEditor(model: model)
+                        }
                     }
-                }
-                .padding(.horizontal, 25)
-                .padding(.vertical, 23)
-                .frame(width: 350)
+                    .padding(.horizontal, 25)
+                    .padding(.vertical, 23)
+                    .frame(width: 350)
                 }
             }
         }
@@ -36,6 +38,9 @@ struct StudioView: View {
         .tint(Color.accent)
         .sheet(isPresented: $model.showsAccess) {
             AccessHelp(model: model)
+        }
+        .sheet(isPresented: $model.showsSounds) {
+            SoundEditor(model: model)
         }
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
             if model.access != .paused { model.refreshAccess() }
@@ -59,6 +64,7 @@ struct StudioView: View {
             HStack(spacing: 2) {
                 tab(.wheel, "轮盘编辑", icon: "circle.grid.2x2")
                 tab(.profiles, "轮盘方案", icon: "square.stack")
+                tab(.appearance, "外观动效", icon: "paintpalette")
                 tab(.preferences, "偏好设置", icon: "slider.horizontal.3")
             }
             .padding(4)
@@ -136,6 +142,13 @@ private struct AccessButton: View {
 private struct WheelCanvas: View {
     @ObservedObject var model: AppModel
     @State private var dragTarget: Int?
+    private var hint: Color {
+        switch model.config.look.theme {
+        case .glass: return Color.ink.opacity(0.82)
+        case .neon, .graphite: return Color.white.opacity(0.84)
+        case .classic: return Color.secondaryInk
+        }
+    }
 
     private func hit(_ point: CGPoint) -> Int? {
         let dx = point.x - 194, dy = point.y - 194
@@ -177,19 +190,17 @@ private struct WheelCanvas: View {
 
     var body: some View {
         ZStack {
-            RadialGradient(colors: [Color(hex: 0xe6e3fe), Color(hex: 0xf8f8fd)],
-                           center: .center, startRadius: 45, endRadius: 335)
-            Canvas { context, bounds in
-                var marks = Path()
-                for x in stride(from: 12.0, through: bounds.width, by: 18.0) {
-                    for y in stride(from: 12.0, through: bounds.height, by: 18.0) {
-                        marks.addEllipse(in: CGRect(x: x, y: y, width: 1.35, height: 1.35))
-                    }
-                }
-                context.fill(marks, with: .color(Color(hex: 0x8986ab).opacity(0.32)))
-            }
+            WheelBackdrop(theme: model.config.look.theme)
             if model.page == .wheel {
                 editor
+            } else if model.page == .appearance {
+                RingView(config: model.config, items: model.items, size: model.config.size,
+                         active: model.selected, mode: .editor) { index in
+                    model.selected = index
+                    model.audio.hover(index)
+                }
+                .modifier(RingEntrance(look: model.config.look))
+                .id(model.replayID)
             } else {
                 RingView(config: model.config, items: model.items, size: model.config.size,
                          active: model.selected, mode: .editor) { index in
@@ -225,7 +236,7 @@ private struct WheelCanvas: View {
                     } else {
                         Text("实际大小  \(Int(model.config.size)) pt")
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.secondaryInk)
+                            .foregroundStyle(hint)
                     }
                     Spacer()
                     Button { model.preview() } label: {
@@ -261,7 +272,7 @@ private struct WheelCanvas: View {
                         Text("松开执行")
                     }
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.secondaryInk)
+                    .foregroundStyle(hint)
                     .frame(height: 34)
                 }
             }
@@ -270,7 +281,7 @@ private struct WheelCanvas: View {
     }
 
     private var arrow: some View {
-        Image(systemName: "arrow.right").font(.system(size: 11)).foregroundStyle(Color.secondaryInk.opacity(0.65))
+        Image(systemName: "arrow.right").font(.system(size: 11)).foregroundStyle(hint.opacity(0.7))
     }
 }
 

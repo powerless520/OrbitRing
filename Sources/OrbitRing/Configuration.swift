@@ -71,6 +71,12 @@ struct Configuration: Codable, Equatable {
     var theme: SoundTheme = .glass
     var volume = 0.42
     var enabled = true
+    // Keep legacy layouts decodable without changing their saved appearance.
+    private var appearance: RingLook?
+    var look: RingLook {
+        get { appearance ?? RingLook() }
+        set { appearance = newValue == RingLook() ? nil : newValue }
+    }
 
     var defaultIndex: Int { profiles.firstIndex(where: { $0.id == defaultID }) ?? 0 }
     var actions: [RingAction] {
@@ -104,10 +110,11 @@ struct Configuration: Codable, Equatable {
         let enabled: Bool
     }
 
-    private static let storageKey = "orbit.configuration.v4"
+    private static let storageKey = "orbit.configuration.v5"
     static func load(from defaults: UserDefaults = .standard) -> Self {
         var config = Self()
-        let current = defaults.data(forKey: storageKey) ?? defaults.data(forKey: "orbit.configuration.v3")
+        let current = defaults.data(forKey: storageKey) ?? defaults.data(forKey: "orbit.configuration.v4")
+            ?? defaults.data(forKey: "orbit.configuration.v3")
         if let data = current ?? defaults.data(forKey: "orbit.configuration.v2") {
             guard let stored = try? JSONDecoder().decode(Self.self, from: data) else { return config }
             config = stored
@@ -135,6 +142,7 @@ struct Configuration: Codable, Equatable {
         config.delay = min(0.6, max(0.1, config.delay))
         config.size = min(440, max(260, config.size))
         config.volume = min(1, max(0, config.volume))
+        config.look.normalize()
         return config
     }
 

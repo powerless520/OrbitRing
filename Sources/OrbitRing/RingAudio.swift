@@ -1,14 +1,36 @@
 import AVFoundation
 
 enum SoundTheme: String, CaseIterable, Identifiable, Codable, Sendable {
-    case glass, tactile
+    case glass, tactile, synth
 
     var id: String { rawValue }
-    var title: String { self == .glass ? "清透玻璃" : "轻机械" }
+    var title: String {
+        switch self {
+        case .glass: return "清透玻璃"
+        case .tactile: return "轻机械"
+        case .synth: return "电子脉冲"
+        }
+    }
 }
 
 @MainActor
-final class RingAudio {
+final class RingAudio: ObservableObject {
+    private let library: SoundLibrary
+    @Published private(set) var custom: [SoundSlot: CustomClip]
+    init(library: SoundLibrary = SoundLibrary(), loadFiles: Bool = true) {
+        self.library = library
+        custom = loadFiles ? library.load() : [:]
+    }
+
+    func replace(_ slot: SoundSlot, from url: URL) throws {
+        let clip = try library.store(url, for: slot)
+        custom[slot] = clip
+    }
+
+    func restore(_ slot: SoundSlot) throws {
+        try library.reset(slot)
+        custom[slot] = nil
+    }
     var theme: SoundTheme = .glass
     var volume: Double = 0.45 { didSet { if oldValue != volume { update() } } }
     var isEnabled = true { didSet { if oldValue != isEnabled { update() } } }
@@ -30,11 +52,22 @@ final class RingAudio {
 
     func confirm() { update(.confirm) }
     func cancel() { update(.cancel) }
-    func preview() { confirm() }
+    func preview() {
+        guard isEnabled else { return }
+        playback.update(gain: Float(min(1, max(0, volume))), theme: theme, cue: .confirm, clip: nil)
+    }
+    func preview(_ slot: SoundSlot) {
+        switch slot {
+        case .open: open()
+        case .hover: update(.tick)
+        case .confirm: confirm()
+        case .cancel: cancel()
+        }
+    }
 
     private func update(_ cue: Cue? = nil) {
         let gain = isEnabled && volume.isFinite ? min(1, max(0, volume)) : 0
-        playback.update(gain: Float(gain), theme: theme, cue: cue)
+        playback.update(gain: Float(gain), theme: theme, cue: cue, clip: cue.flatMap { custom[$0.slot]?.data })
     }
 }
 
@@ -44,6 +77,7 @@ private final class Playback: @unchecked Sendable {
     private let queue = DispatchQueue(label: "OrbitRing.audio", qos: .userInitiated)
     private var cache: [SoundTheme: [Cue: Data]] = [:]
     private var players: [AVAudioPlayer] = []
+    private weak var lastHover: AVAudioPlayer?
 
     init() {
         queue.async { [self] in
@@ -55,7 +89,7 @@ private final class Playback: @unchecked Sendable {
         }
     }
 
-    func update(gain: Float, theme: SoundTheme, cue: Cue?) {
+    func update(gain: Float, theme: SoundTheme, cue: Cue?, clip: Data?) {
         queue.async { [self] in
             guard gain > 0 else {
                 players.forEach { $0.stop() }
@@ -63,8 +97,14 @@ private final class Playback: @unchecked Sendable {
                 return
             }
             players.forEach { $0.volume = gain }
-            guard let cue, let data = cache[theme]?[cue],
+            guard let cue, let data = clip ?? cache[theme]?[cue],
                   let player = try? AVAudioPlayer(data: data) else { return }
+            if clip != nil || cue.slot != .hover {
+                lastHover?.stop()
+            }
+            if cue.slot == .hover { lastHover = player }
+            players.removeAll { !$0.isPlaying }
+            if players.count >= 4 { players.removeFirst().stop() }
             player.volume = gain
             guard player.play() else { return }
             players.append(player)
@@ -75,8 +115,17 @@ private final class Playback: @unchecked Sendable {
     }
 }
 
-private enum Cue: CaseIterable, Sendable {
+enum Cue: CaseIterable, Sendable {
     case open, tick, tock, confirm, cancel
+
+    var slot: SoundSlot {
+        switch self {
+        case .open: return .open
+        case .tick, .tock: return .hover
+        case .confirm: return .confirm
+        case .cancel: return .cancel
+        }
+    }
 
     func wave(_ theme: SoundTheme) -> Data {
         let rate = 44_100
@@ -92,16 +141,20 @@ private enum Cue: CaseIterable, Sendable {
         var mono = [Double](repeating: 0, count: Int(duration * Double(rate)))
         func strike(_ offset: Double, _ frequency: Double, _ gain: Double, _ decay: Double) {
             let start = Int(offset * Double(rate))
-            let pitch = glass ? frequency : frequency * 0.51
-            let tail = glass ? decay : decay * 0.49
-            let attack = glass ? 0.0024 : 0.00055
+            let pitch = theme == .synth ? frequency * 0.74 : (glass ? frequency : frequency * 0.51)
+            let tail = theme == .synth ? decay * 0.8 : (glass ? decay : decay * 0.49)
+            let attack = theme == .tactile ? 0.00055 : 0.0024
             var noise: UInt32 = 73
             for i in start..<mono.count {
                 let t = Double(i - start) / Double(rate)
                 let phase = 2 * Double.pi * pitch * t
                 let envelope = min(1, t / attack) * exp(-t / tail)
                 let sample: Double
-                if glass {
+                if theme == .synth {
+                    let sweep = (self == .cancel ? 1.0 : -1.0) * 2.7 * (1 - exp(-t / 0.009))
+                    let pulse = 0.83 + 0.17 * cos(2 * Double.pi * t * 38)
+                    sample = pulse * (sin(phase + sweep) + 0.24 * sin(2 * (phase + sweep)))
+                } else if glass {
                     // Slightly inharmonic, fast-decaying upper partials.
                     let sheen = 0.21 * sin(phase * 2.76) + 0.09 * sin(phase * 4.13)
                     sample = sin(phase) + sheen * exp(-t / 0.009)

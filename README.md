@@ -2,7 +2,7 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A customizable radial launcher for macOS. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.5.0/OrbitRing-1.5.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.5.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.6.0/OrbitRing-1.6.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.6.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#快捷操作">快捷操作</a> · <a href="#应用专属轮盘">应用专属轮盘</a> · <a href="Docs/Platforms.md">跨平台规划</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
@@ -49,6 +49,27 @@ open OrbitRing.app
 | 左上 | 框选截图并复制到剪贴板 |
 
 首次截图可能需要在「隐私与安全性 → 屏幕与系统录音」中另行授权。不使用截图时，无需授予该权限。
+
+## 外观动效与自定义音效
+
+点击「外观动效」可切换经典、磨砂玻璃、霓虹或极简暗色。左侧按实际大小预览主轮盘，点击「试用轮盘」可在桌面上查看主轮盘和二级轮盘。主题对这台 Mac 上的全部方案生效。
+
+| 磨砂玻璃 | 霓虹 | 极简暗色 |
+| --- | --- | --- |
+| ![磨砂玻璃](Docs/Theme-glass.png) | ![霓虹](Docs/Theme-neon.png) | ![极简暗色](Docs/Theme-graphite.png) |
+
+- **高亮颜色**。在预设色右侧点彩色加号选择任意高亮色。磨砂玻璃可调节不透明度，极简暗色用浅色选区和高亮色描边。桌面模糊由 macOS 合成，无需录制屏幕。
+- **唤出动效**。可选择轻弹、淡入、旋入或关闭，时长为 80 至 320 毫秒。点「重播」重新观察效果。系统的减少动态效果、降低透明度设置优先生效。动效时长不会改变触发延时。
+- **声音**。在「偏好设置」中选择清透玻璃、轻机械或电子脉冲。打开「自定义音效」，可以为唤出、切换、确认和取消分别导入声音，按播放按钮试听，点回转箭头恢复内置音效。
+- **文件限制**。支持系统可解码的 WAV、AIFF、MP3、M4A 等音频，每个文件不超过 2 MB。切换分区音效最长 0.5 秒，其他音效最长 2 秒。导入失败会保留原有音效。
+
+自定义声音以本地副本保存在 `~/Library/Application Support/OrbitRing/Sounds/`，移动原文件不会影响使用。轮盘 JSON 不含外观、个人音频或其来源路径。恢复默认外观只重置主题、高亮色和动效，不改变分区、应用绑定、触发键或声音。
+
+<details><summary>查看音效设置</summary>
+
+<p align="center"><img src="Docs/Sounds.png" width="514" alt="按四种操作导入、试听和恢复音效"></p>
+
+</details>
 
 ## 把快捷键放进轮盘
 
@@ -128,7 +149,8 @@ swift test
 | `Actions.swift`、`ActionEditor.swift` | 动作定义、输入校验、执行和编辑 |
 | `BrowserCatalog.swift`、`BrowserPicker.swift` | 已安装浏览器、默认浏览器和分区选择 |
 | `KeyChord.swift`、`ChordRecorder.swift`、`KeySender.swift` | 组合键录制、校验与原窗口定向发送 |
-| `RingAudio.swift` | 本地合成界面提示音 |
+| `Appearance.swift`、`AppearanceEditor.swift` | 主题、桌面毛玻璃、高亮色与动效 |
+| `RingAudio.swift`、`SoundLibrary.swift`、`SoundEditor.swift` | 本地合成、导入和试听声音 |
 
 从 1.0 升级后，原布局会成为「通用轮盘」，旧配置保留在原键下。由于临时签名会随代码变化，重新构建后 macOS 可能要求重新授权。
 

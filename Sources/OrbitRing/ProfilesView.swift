@@ -150,19 +150,7 @@ struct ProfilesView: View {
         let profile = model.editingProfile
         let preferred = profile.id == model.config.defaultID
         return HStack(spacing: 27) {
-            ZStack {
-                ForEach(Array(profile.actions.enumerated()), id: \.element.id) { index, action in
-                    let angle = RingGeometry.angle(index, count: profile.actions.count)
-                    Petal(angle: angle, count: profile.actions.count, inset: index == 0 ? 0 : 3)
-                        .fill(index == 0 ? model.config.tint.colors.1 : Color(hex: 0x303046))
-                        .overlay {
-                            Image(systemName: action.displaySymbol).font(.system(size: 15))
-                                .foregroundStyle(.white)
-                                .offset(x: 53 * cos(angle), y: 53 * sin(angle))
-                        }
-                }
-                Text(model.config.trigger.glyph).font(.system(size: 18, weight: .semibold))
-            }.frame(width: 160, height: 160)
+            MiniWheel(config: model.config, theme: model.config.look.theme, items: profile.actions, size: 160)
             VStack(alignment: .leading, spacing: 13) {
                 HStack {
                     Text(profile.name).font(.system(size: 21, weight: .bold)).lineLimit(1)
