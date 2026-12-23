@@ -83,9 +83,85 @@ internal static class Tests
         WorkflowTests();
         WheelMotionTests();
         PrecisionTests();
+        SettingsWriterTests();
         Console.WriteLine("OrbitRing Windows core checks passed: " + count);
         return 0;
     }
+
+    private static void SettingsWriterTests()
+    {
+        var model = new Settings();
+        for (int i = 1; i < 25; i++) model.profiles.Add(Profile.Default());
+        model.Active.actions[1] = new Sector("group");
+        model.Bind(@"C:\Demo\editor.exe", model.profiles[2].id);
+        model.Install(Plugin.Read("Shared/Plugins/Developer.plugin.json"));
+        model.plugins[0].bindings["editor"] = @"C:\Demo\editor.exe";
+        model.plugins[0].enabled = true;
+        string expected = Encoding.UTF8.GetString(Json.Write(model));
+        var detached = model.Snapshot();
+        model.Active.actions[1].children[0].name = "change";
+        model.profiles[2].name = "new";
+        model.rules[0].profileID = null;
+        model.plugins[0].bindings.Clear();
+        model.plugins[0].enabled = false;
+        model.look.durationMS = 232;
+        Check(Encoding.UTF8.GetString(Json.Write(detached)) == expected, "snapshot isolates mutable settings");
+        var saved = new List<int>();
+        var writer = new SettingsWriter(s => saved.Add(s.size), _ => { });
+        for (int i = 0; i < 160; i++) {
+            model.size = 260 + i % 19 * 10;
+            writer.Mark(i);
+        }
+        Check(saved.Count == 0, "editing does not block on disk writes");
+        Check(writer.Finish(model) == null && saved.SequenceEqual(new[] { model.size }), "flush latest burst on exit");
+        writer.Finish(model);
+        Check(saved.Count == 1, "no duplicate flush");
+        Check(writer.Mark(300) == 250 && writer.Mark(1220) == 80 && writer.Mark(1300) == 0, "one second maximum debounce");
+        writer.Submit(model);
+        writer.Finish(model);
+        Check(saved.Count == 2 && writer.Mark(1700) == 250, "new burst after autosave");
+
+        using (var started = new System.Threading.ManualResetEventSlim(false))
+        using (var release = new System.Threading.ManualResetEventSlim(false)) {
+            saved.Clear();
+            writer = new SettingsWriter(s => {
+                started.Set();
+                if (!release.Wait(5000)) throw new TimeoutException();
+                saved.Add(s.size);
+            }, _ => {});
+            model.size = 260; writer.Mark(0); writer.Submit(model);
+            Check(started.Wait(5000), "background write started");
+            for (int i = 270; i <= 420; i += 10) {
+                model.size = i;
+                writer.Mark(i);
+                writer.Submit(model);
+            }
+            release.Set();
+            Check(writer.Finish(model) == null && saved.SequenceEqual(new[] { 260, 420 }), "slow disk keeps only the latest pending snapshot");
+        }
+        int failures = 0;
+        writer = new SettingsWriter(s => { if (s.size == 420) throw new IOException(); }, ex => failures++);
+        writer.Mark(0);
+        Check(writer.Finish(model) is IOException && failures == 1, "errors reported");
+        model.size = 330;
+        writer.Mark(300);
+        Check(writer.Finish(model) == null, "successful retry clears failure");
+        string directory = Path.Combine(Path.GetTempPath(), "orbit-test-" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(directory, "settings.json");
+        try {
+            SettingsWriter.SaveFile(path, model);
+            model.size = 410;
+            SettingsWriter.SaveFile(path, model);
+            var loaded = Settings.Load(File.ReadAllBytes(path));
+            Check(loaded.size == 410 && loaded.profiles.Count == 25, "replace and reload");
+            Check(Directory.GetFiles(directory).Length == 1, "no temporary files left");
+        } finally {
+            if (File.Exists(path)) File.Delete(path);
+            if (Directory.Exists(directory)) Directory.Delete(directory);
+        }
+        Console.WriteLine("Settings replay: 160 changes, 1 write, latest snapshot survived.");
+    }
+
 
     private static void PrecisionTests()
     {

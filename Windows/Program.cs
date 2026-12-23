@@ -9,11 +9,12 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("OrbitRing")]
-[assembly: AssemblyVersion("2.5.1.0")]
-[assembly: AssemblyFileVersion("2.5.1.0")]
+[assembly: AssemblyVersion("2.5.2.0")]
+[assembly: AssemblyFileVersion("2.5.2.0")]
 
 namespace OrbitRing
 {
@@ -25,6 +26,9 @@ namespace OrbitRing
         private Monitor monitor;
         private CuePlayer audio;
         private bool checking;
+        private SettingsWriter writer;
+        private DispatcherTimer saveTimer;
+        private readonly Stopwatch saveClock = Stopwatch.StartNew();
         private readonly string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OrbitRing");
 
         [STAThread]
@@ -38,7 +42,13 @@ namespace OrbitRing
                 if (test) return app.Smoke();
                 try { app.Start(); return app.Run(); }
                 catch (Exception error) { MessageBox.Show(error.Message, "OrbitRing"); return 1; }
-                finally { app.monitor?.Dispose(); app.audio?.Dispose(); app.tray?.Dispose(); }
+                finally {
+                    app.monitor?.Dispose();
+                    app.saveTimer?.Stop();
+                    var error = app.writer?.Finish(app.settings);
+                    if (error != null) MessageBox.Show("设置未能保存 · " + error.Message, "OrbitRing");
+                    app.audio?.Dispose(); app.tray?.Dispose();
+                }
             }
         }
 
@@ -46,8 +56,15 @@ namespace OrbitRing
         {
             string path = Path.Combine(directory, "settings.json");
             settings = File.Exists(path) ? Settings.Load(File.ReadAllBytes(path)) : new Settings();
+            writer = new SettingsWriter(value => SettingsWriter.SaveFile(path, value), error => {
+                if (!Dispatcher.HasShutdownStarted)
+                    Dispatcher.BeginInvoke(new Action(() => studio.Note("无法保存设置 · " + error.Message)));
+            });
+            saveTimer = new DispatcherTimer(DispatcherPriority.Background);
+            saveTimer.Tick += (s, e) => SubmitSettings();
             audio = new CuePlayer(settings, Path.Combine(directory, "Sounds"));
             studio = new Studio(settings, audio, Save, CheckUpdate);
+            studio.Closing += (s, e) => SubmitSettings();
             MainWindow = studio;
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("打开 OrbitRing", null, (s, e) => ShowEditor());
@@ -79,7 +96,7 @@ namespace OrbitRing
                 Visible = true
             };
             tray.DoubleClick += (s, e) => ShowEditor();
-            monitor = new Monitor(settings, audio, () => studio.Busy || Windows.OfType<Snip>().Any(), (item, original) => {
+            monitor = new Monitor(settings, audio, () => studio.Busy || Snip.Active, (item, original) => {
                 Dispatcher.BeginInvoke(new Action(() => {
                     try {
                         if (item.kind == "plugin") studio.RunPlugin(item.target);
@@ -101,16 +118,19 @@ namespace OrbitRing
         private void Save()
         {
             monitor?.Refresh();
-            try {
-                Directory.CreateDirectory(directory);
-                var path = Path.Combine(directory, "settings.json");
-                byte[] data = Json.Write(settings);
-                if (data.Length > 8 * 1024 * 1024) throw new InvalidOperationException("本机方案超过 8 MB。");
-                File.WriteAllBytes(path + ".tmp", data);
-                if (File.Exists(path)) File.Replace(path + ".tmp", path, null);
-                else File.Move(path + ".tmp", path);
-                studio.Note("设置已保存");
-            } catch (Exception ex) { studio.Note("无法保存设置 · " + ex.Message); }
+            int delay = writer.Mark(saveClock.ElapsedMilliseconds);
+            saveTimer.Stop();
+            if (delay == 0) SubmitSettings();
+            else {
+                saveTimer.Interval = TimeSpan.FromMilliseconds(delay);
+                saveTimer.Start();
+            }
+        }
+
+        private void SubmitSettings()
+        {
+            saveTimer.Stop();
+            writer.Submit(settings);
         }
 
         private async void CheckUpdate()
@@ -149,6 +169,13 @@ namespace OrbitRing
                     try {
                         test.UpdateLayout();
                         Snapshot(test, "windows-preview.png");
+                        test.Close();
+                        if (test.HasWorkspace || test.IsVisible) throw new InvalidDataException("Hidden editor kept its workspace");
+                        test.SetDefault(config.Active);
+                        if (test.HasWorkspace) throw new InvalidDataException("Tray change rebuilt hidden editor");
+                        test.Show();
+                        if (!test.HasWorkspace) throw new InvalidDataException("Editor failed to restore workspace");
+                        Snapshot(test, "windows-restored.png");
                         test.ShowPreferences();
                         Snapshot(test, "windows-preferences.png");
                         var work = Profile.Default(); work.name = "开发工具";

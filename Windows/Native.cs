@@ -252,7 +252,7 @@ namespace OrbitRing
         private readonly Callback keyboard, mouse;
         private static readonly int[] Keys = { 0xA4, 0xA2, 0xA0 };
         private IntPtr keyHook, mouseHook, foreground;
-        private bool held, interrupted;
+        private bool held, interrupted, sessionLocked, sleeping, disposed;
         private readonly Stopwatch watch = new Stopwatch();
         private Overlay overlay;
         private Profile heldProfile;
@@ -274,12 +274,34 @@ namespace OrbitRing
                 return CallNextHookEx(IntPtr.Zero, code, msg, data);
             };
             timer.Tick += Tick;
+            SystemEvents.SessionSwitch += SessionChanged;
+            SystemEvents.PowerModeChanged += PowerChanged;
             Refresh();
+        }
+
+        private void SessionChanged(object sender, SessionSwitchEventArgs e)
+        {
+            if (e.Reason != SessionSwitchReason.SessionLock && e.Reason != SessionSwitchReason.SessionUnlock) return;
+            timer.Dispatcher.BeginInvoke(new Action(() => {
+                sessionLocked = e.Reason == SessionSwitchReason.SessionLock;
+                Refresh();
+            }));
+        }
+
+        private void PowerChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode == PowerModes.StatusChange) return;
+            timer.Dispatcher.BeginInvoke(new Action(() => {
+                sleeping = e.Mode == PowerModes.Suspend;
+                Refresh();
+            }));
         }
 
         public void Refresh()
         {
-            if (settings.paused) {
+            if (disposed) return;
+            int ms = WheelMotion.PollMilliseconds(settings.paused || sessionLocked || sleeping, held, settings.quickFlick);
+            if (ms == 0) {
                 timer.Stop();
                 ReleaseHooks();
                 held = false; heldProfile = null;
@@ -293,7 +315,7 @@ namespace OrbitRing
                 interrupted = held = Native.Pressed(Keys[settings.trigger]);
                 heldTrigger = Keys[settings.trigger];
             }
-            var interval = TimeSpan.FromMilliseconds(WheelMotion.PollMilliseconds(false, held, settings.quickFlick));
+            var interval = TimeSpan.FromMilliseconds(ms);
             if (interval != timer.Interval) timer.Interval = interval;
             if (!timer.IsEnabled) timer.Start();
         }
@@ -327,6 +349,7 @@ namespace OrbitRing
             int trigger = Keys[settings.trigger];
             bool down = Native.Pressed(trigger);
             if (!held && !down) return;
+            if (held && interrupted && down && overlay == null && keyHook == IntPtr.Zero && mouseHook == IntPtr.Zero) return;
             if (held && trigger != heldTrigger) interrupted = true;
             if (down && !held) {
                 held = true; heldTrigger = trigger;
@@ -351,7 +374,7 @@ namespace OrbitRing
             if (interrupted || settings.paused || blocked() || foreground != Native.GetForegroundWindow() ||
                 Native.Pressed(1) || Native.Pressed(2) || Native.Pressed(4) || Native.Pressed(27) ||
                 Native.Pressed(0x5B) || Native.Pressed(0x5C) || Native.Pressed(0xA1) ||
-                Native.Pressed(0xA3) || Native.Pressed(0xA5) || Keys.Any(k => k != trigger && Native.Pressed(k)))
+                Native.Pressed(0xA3) || Native.Pressed(0xA5) || OtherModifierHeld(trigger))
                 interrupted = true;
 
             if (interrupted || !down) {
@@ -375,6 +398,13 @@ namespace OrbitRing
             overlay.Show();
         }
 
+        private static bool OtherModifierHeld(int trigger)
+        {
+            foreach (int key in Keys)
+                if (key != trigger && Native.Pressed(key)) return true;
+            return false;
+        }
+
         private void ReleaseHooks()
         {
             if (keyHook != IntPtr.Zero) UnhookWindowsHookEx(keyHook);
@@ -383,6 +413,9 @@ namespace OrbitRing
         }
         public void Dispose()
         {
+            disposed = true;
+            SystemEvents.SessionSwitch -= SessionChanged;
+            SystemEvents.PowerModeChanged -= PowerChanged;
             timer.Stop(); ReleaseHooks(); overlay?.Complete(false); overlay = null;
         }
     }

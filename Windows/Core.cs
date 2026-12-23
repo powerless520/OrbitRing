@@ -10,7 +10,7 @@ namespace OrbitRing
 {
     internal static class Product
     {
-        public const string Version = "2.5.1";
+        public const string Version = "2.5.2";
         public const string Releases = "https://github.com/powerless520/OrbitRing/releases/";
         public static Version ReleaseVersion(Uri location)
         {
@@ -84,6 +84,13 @@ namespace OrbitRing
         public bool NeedsPath => kind == "folder" || kind == "terminal" || kind == "application" || kind == "website";
         public bool UsesBrowser => kind == "website" || kind == "browser";
 
+        internal Sector Snapshot()
+        {
+            var copy = (Sector)MemberwiseClone();
+            copy.children = children?.Select(child => child.Snapshot()).ToList();
+            return copy;
+        }
+
         public Sector ChangeType(string type)
         {
             var next = new Sector(type) { id = id };
@@ -156,6 +163,13 @@ namespace OrbitRing
         [DataMember] public string name;
         [DataMember] public List<Sector> actions;
         public Profile(string label, List<Sector> entries) { name = label; actions = entries; }
+        internal Profile Snapshot()
+        {
+            var copy = (Profile)MemberwiseClone();
+            copy.actions = actions.Select(item => item.Snapshot()).ToList();
+            return copy;
+        }
+
         public static Profile Default() => new Profile("通用轮盘", new List<Sector> {
             new Sector("screenshot"), new Sector("folder","下载","~/Downloads") { symbol="tray.and.arrow.down" }, new Sector("terminal","终端"),
             new Sector("browser","浏览器"), new Sector("folder","主目录","~") { symbol="house" }, new Sector("captureClipboard")
@@ -310,6 +324,19 @@ namespace OrbitRing
         public Profile DefaultProfile => profiles.FirstOrDefault(p => p.id == defaultID) ?? profiles[0];
 
         public Settings() { defaultID = profiles[0].id; }
+
+        internal Settings Snapshot()
+        {
+            var copy = (Settings)MemberwiseClone();
+            copy.profiles = profiles.Select(p => p.Snapshot()).ToList();
+            copy.rules = rules.Select(r => new AppRule { executable = r.executable, profileID = r.profileID }).ToList();
+            copy.look = look.Copy();
+            // Installed manifests are replaced as a unit. Editing always uses a detached WorkflowDraft.
+            copy.plugins = plugins.Select(p => new InstalledPlugin {
+                manifest = p.manifest, enabled = p.enabled, bindings = new Dictionary<string, string>(p.bindings)
+            }).ToList();
+            return copy;
+        }
 
         public void Install(Plugin manifest)
         {

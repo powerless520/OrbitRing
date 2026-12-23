@@ -15,6 +15,8 @@ namespace OrbitRing
     internal sealed class Snip : Window
     {
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insert, int x, int y, int w, int h, uint flags);
+        private static int activeWindows;
+        public static bool Active => activeWindows > 0;
         private readonly bool clipboard;
         private readonly Drawing.Rectangle bounds;
         private readonly Canvas layer = new Canvas();
@@ -42,6 +44,10 @@ namespace OrbitRing
             layer.Children.Add(help);
             Canvas.SetTop(help, 22); Canvas.SetLeft(help, Math.Max(0, Width/2 - 138));
             layer.Children.Add(outline);
+            SourceInitialized += (s, e) => {
+                activeWindows++;
+                Closed += (sender, args) => activeWindows--;
+            };
             Loaded += (s, e) => {
                 SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), bounds.Left, bounds.Top, bounds.Width, bounds.Height, 0);
                 Activate(); Focus();

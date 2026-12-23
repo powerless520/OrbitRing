@@ -32,6 +32,8 @@ namespace OrbitRing
         public bool Exiting;
         public bool Busy => previewing || modal || (IsActive && (page != Page.Editor || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBoxItem));
         private bool modal;
+        private bool shelved;
+        internal bool HasWorkspace => workspace.Children.Count != 0;
         private List<Sector> Items => group == null ? model.Active.actions : group.children;
 
         internal static TextBlock Label(string text, double size = 13, Brush color = null, bool strong = false) =>
@@ -134,7 +136,19 @@ namespace OrbitRing
             workspace.ColumnDefinitions.Add(new ColumnDefinition());
             status.Margin = new Thickness(24, 0, 24, 0);
             Grid.SetRow(status, 2); root.Children.Add(status);
-            Closing += (s, e) => { if (!Exiting) { e.Cancel = true; Hide(); } };
+            Closing += (s, e) => {
+                if (Exiting) return;
+                e.Cancel = true;
+                Hide();
+                shelved = true;
+                workspace.Children.Clear();
+                dial = null;
+            };
+            IsVisibleChanged += (s, e) => {
+                if (!shelved || !IsVisible) return;
+                shelved = false;
+                Render();
+            };
             Render();
         }
 
@@ -146,7 +160,8 @@ namespace OrbitRing
 
         public void Render()
         {
-            workspace.Children.Clear(); refreshStatus();
+            if (shelved) return;
+            workspace.Children.Clear(); dial = null; refreshStatus();
             if (page == Page.Rules) { RenderRules(); return; }
             if (page == Page.Plugins) { RenderPlugins(); return; }
             bool styling = page == Page.Appearance || page == Page.Audio;
@@ -224,7 +239,7 @@ namespace OrbitRing
                 right.Children.Add(Gap(Label(prompt, 13, Paint.Muted), 12));
                 bool browse = item.kind != "website";
                 var path = Input(item.target, text => {
-                    item.target = text.Trim(); Changed(); Note(item.InvalidReason ?? "已保存");
+                    item.target = text.Trim(); Changed(); Note(item.InvalidReason ?? "设置自动保存");
                 }, browse ? 240 : 314);
                 var line = Line(path);
                 if (browse) line.Children.Add(Gap(Button("选择…", () => Browse(item)), 0, 5));

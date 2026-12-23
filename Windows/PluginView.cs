@@ -191,7 +191,7 @@ namespace OrbitRing
                 Gap(Button(replacing ? "确认替换" : "安装插件", () => dialog.DialogResult = true, true), 0, 8)), 16));
             if (dialog.ShowDialog() != true) return false;
             StopPlugin(); model.Install(plugin); pluginID = plugin.id;
-            Changed(); Render(); Note("插件已保存。启用后即可绑定分区。");
+            Changed(); Render(); Note("插件已安装。启用后即可绑定分区。");
             return true;
         }
 

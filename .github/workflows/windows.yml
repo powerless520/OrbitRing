@@ -51,6 +51,7 @@ jobs:
           path: |
             windows-example.json
             windows-preview.png
+            windows-restored.png
             windows-preferences.png
             windows-precision.png
             windows-rules.png
