@@ -22,6 +22,8 @@ final class AppModel: ObservableObject {
     @Published var access = AccessState.needsPermission
     @Published var showsAccess = false
     @Published var showsSounds = false
+    @Published var showsPlugins = false
+    let plugins: PluginLibrary
     @Published private(set) var replayID = 0
     @Published var toast: String?
     private var dismissToast: DispatchWorkItem?
@@ -45,6 +47,7 @@ final class AppModel: ObservableObject {
 
     init(config: Configuration = .load(), persists: Bool = true) {
         self.persists = persists
+        self.plugins = PluginLibrary(defaults: persists ? .standard : nil)
         self.tools = Toolbox(defaults: persists ? .standard : nil)
         self.audio = RingAudio(loadFiles: persists)
         self.editingID = config.defaultID
@@ -65,6 +68,7 @@ final class AppModel: ObservableObject {
     }
 
     func stop() {
+        plugins.cancel()
         tools.stop()
         sender.cancel()
         overlay.dismiss()
@@ -203,6 +207,15 @@ final class AppModel: ObservableObject {
     }
 
     func run(_ action: RingAction) {
+        if action.kind == .plugin {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                plugins.start(action.target, runner: runner) { [weak self] message in
+                    self?.overlay.notice(message)
+                }
+            }
+            return
+        }
         if action.kind == .textTools {
             DispatchQueue.main.async { [weak self] in self?.showTextPanel?(.manual) }
             return
@@ -365,6 +378,33 @@ final class AppModel: ObservableObject {
         parentID = nil
         items = RingAction.defaults.map { $0.duplicate() }
         showToast("当前轮盘已恢复默认分区")
+    }
+
+    func installPlugin(_ manifest: PluginManifest) throws {
+        try plugins.install(manifest)
+        detachMissing(id: manifest.id, keeping: Set(manifest.commands.map(\.id)))
+    }
+
+    func uninstallPlugin(_ id: String) {
+        plugins.remove(id)
+        detachMissing(id: id, keeping: [])
+    }
+
+    private func detachMissing(id: String, keeping commands: Set<String>) {
+        func updated(_ action: RingAction) -> RingAction {
+            if action.kind == .plugin, let reference = PluginManifest.reference(action.target),
+               reference.plugin == id, !commands.contains(reference.command) {
+                return RingAction(id: action.id, kind: .unassigned, name: action.name, symbol: action.symbol)
+            }
+            var copy = action
+            copy.children = action.children?.map(updated)
+            return copy
+        }
+        var next = config
+        for i in next.profiles.indices {
+            next.profiles[i].actions = next.profiles[i].actions.map(updated)
+        }
+        if next != config { config = next }
     }
 }
 

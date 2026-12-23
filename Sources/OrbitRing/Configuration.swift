@@ -139,10 +139,10 @@ struct Configuration: Codable, Equatable {
         let enabled: Bool
     }
 
-    private static let storageKey = "orbit.configuration.v9"
+    private static let storageKey = "orbit.configuration.v10"
     static func load(from defaults: UserDefaults = .standard) -> Self {
         var config = Self()
-        let keys = [storageKey, "orbit.configuration.v8", "orbit.configuration.v7", "orbit.configuration.v6",
+        let keys = [storageKey, "orbit.configuration.v9", "orbit.configuration.v8", "orbit.configuration.v7", "orbit.configuration.v6",
                     "orbit.configuration.v5", "orbit.configuration.v4", "orbit.configuration.v3"]
         let current = keys.lazy.compactMap { defaults.data(forKey: $0) }.first
         if let data = current ?? defaults.data(forKey: "orbit.configuration.v2") {

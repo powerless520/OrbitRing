@@ -2,8 +2,8 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A radial launcher for macOS and Windows. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.2.0/OrbitRing-2.2.0-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.2.0/OrbitRing-2.2.0-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.2.0 与校验文件</a></p>
-<p align="center"><a href="#安装">安装</a> · <a href="#分享主题">分享主题</a> · <a href="#跨平台方案">方案迁移</a> · <a href="#快捷操作">快捷操作</a> · <a href="Docs/Platforms.md">平台支持</a> · <a href="Docs/English.md">English</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/OrbitRing-2.3.0-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/OrbitRing-2.3.0-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.3.0 与校验文件</a></p>
+<p align="center"><a href="#安装">安装</a> · <a href="#插件与工作流">插件与工作流</a> · <a href="#分享主题">分享主题</a> · <a href="#跨平台方案">方案迁移</a> · <a href="#快捷操作">快捷操作</a> · <a href="Docs/Platforms.md">平台支持</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
 
@@ -28,6 +28,7 @@
 | 按应用切换或停用 | 按应用标识匹配 | 按本机程序完整路径匹配 |
 | 浏览器和网址 | 跟随系统或单独指定 | 跟随系统或选择已注册的浏览器 |
 | 外观、动效与主题分享 | 支持 | 支持 |
+| 插件与多步工作流 | 支持 | 支持 |
 | 自定义音效 | WAV、AIFF、MP3、M4A 等 | 16 位 PCM WAV |
 | 划词、剪贴板历史、快捷键发送 | 支持 | 暂未提供 |
 
@@ -88,14 +89,34 @@ open OrbitRing.app
 
 Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
+## 插件与工作流
+
+想在查看下载文件时顺手打开终端？从 v2.3 起，你可以把这两步放进同一个分区。macOS 和 Windows 使用同一份 `.plugin.json` 文件。
+
+1. 下载[日常工作台](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/Desk.plugin.json)，在轮盘编辑器里选中准备替换的分区，点击「插件 → 导入文件」。
+2. 核对预览中的步骤和网址，点击「安装插件」，再手动启用。安装和启用都不会运行工作流。
+3. 在「下载工作区」旁点击「绑定当前分区」，确认替换。下次划向该分区并松手，就会打开下载文件夹，等待 350 毫秒，再在同一目录打开终端。
+
+另一个示例[开发助手](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/Developer.plugin.json)提供「开始开发」和「项目入口」。前者需要先给 `editor` 选择本机编辑器，后者会打开项目主页和问题列表。可从菜单栏或系统托盘选择「停止工作流」取消剩余步骤。
+
+![macOS 插件管理](Docs/Plugins.png)
+
+<details><summary>查看 Windows 插件管理</summary>
+
+![Windows 插件管理](Docs/WindowsPlugins.png)
+
+</details>
+
+点击「新建」或「新建插件」可从 JSON 模板开始。插件只允许组合六种内置操作，不接受脚本和命令行。导出插件会保留网址，分享前请检查。导出轮盘方案时，插件分区统一标为「待配置」，需另行导入插件并绑定。[查看插件开发指南](Docs/Plugins.md) · [JSON Schema](Docs/OrbitRingPlugin.schema.json)
+
 ## 分享主题
 
 从 v2.2 起，macOS 与 Windows 使用同一种主题文件。进入「外观动效」，点击「导出主题」即可保存 `.theme.json`。另一台电脑点击「导入主题」，先用自己的轮盘预览、重播，再选择「应用主题」或取消。
 
 | 示例主题 | 外观 | 动效 | 内置音色 |
 | --- | --- | --- | --- |
-| [下载极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.2.0/PolarNight.theme.json) | 霓虹、自选蓝色 | 旋入 190 ms | 电子脉冲 |
-| [下载玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.2.0/RoseGlass.theme.json) | 磨砂玻璃、玫红色、54% 不透明度 | 淡入 220 ms | 轻机械 |
+| [下载极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/PolarNight.theme.json) | 霓虹、自选蓝色 | 旋入 190 ms | 电子脉冲 |
+| [下载玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/RoseGlass.theme.json) | 磨砂玻璃、玫红色、54% 不透明度 | 淡入 220 ms | 轻机械 |
 
 主题对当前设备上的所有轮盘生效。导入只更新外观、高亮色、动效、不透明度和内置音色。不会更改分区、应用规则、触发键、静音、音量和本机音频。主题文件上限为 16 KB，与「导出方案」生成的动作配置分开使用。
 
@@ -312,6 +333,7 @@ swift test
 | `BrowserCatalog.swift`、`BrowserPicker.swift` | 已安装浏览器、默认浏览器和分区选择 |
 | `KeyChord.swift`、`ChordRecorder.swift`、`KeySender.swift` | 组合键录制、校验与原窗口定向发送 |
 | `Appearance.swift`、`AppearanceEditor.swift`、`ThemeArchive.swift` | 主题导入导出、桌面毛玻璃、高亮色与动效 |
+| `PluginManifest.swift`、`PluginLibrary.swift`、`PluginCenter.swift` | 插件格式校验、工作流执行和插件管理 |
 | `RingAudio.swift`、`SoundLibrary.swift`、`SoundEditor.swift` | 本地合成、导入和试听声音 |
 | `ClipboardHistory.swift`、`Toolbox.swift`、`ToolboxView.swift`、`ToolPanel.swift` | 效率工具、临时面板与登录项 |
 | `SelectionReader.swift`、`TextOperations.swift`、`TextWorkbench.swift`、`TextPanel.swift` | 选区读取、划词轮盘、文本转换与结果面板 |

@@ -44,6 +44,10 @@ struct StudioView: View {
         .sheet(isPresented: $model.showsSounds) {
             SoundEditor(model: model)
         }
+        .sheet(isPresented: $model.showsPlugins, onDismiss: { model.pauseForLocalInput(false) }) {
+            PluginCenter(model: model, library: model.plugins)
+                .onAppear { model.pauseForLocalInput(true) }
+        }
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
             if model.access != .paused { model.refreshAccess() }
         }
@@ -236,6 +240,9 @@ private struct WheelCanvas: View {
                         }
                         .buttonStyle(StudioButton())
                         .disabled(model.items.count == Configuration.capacity.upperBound)
+                        Button { model.showsPlugins = true } label: {
+                            Label("插件", systemImage: "puzzlepiece.extension")
+                        }.buttonStyle(StudioButton())
                     } else {
                         Text("实际大小  \(Int(model.config.size)) pt")
                             .font(.system(size: 12, weight: .medium))

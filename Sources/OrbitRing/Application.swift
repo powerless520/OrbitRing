@@ -8,6 +8,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var studio: NSWindow?
     private var item: NSStatusItem?
     private var pauseItem: NSMenuItem?
+    private var pluginStop: NSMenuItem?
     private var profilesItem: NSMenuItem?
     private var frontRules: NSMenuItem?
     private struct RuleCommand {
@@ -88,6 +89,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         toolMenu.addItem(.separator())
         toolMenu.addItem(entry("管理效率工具…", #selector(manageTools)))
         menu.addItem(withTitle: "效率工具", action: nil, keyEquivalent: "").submenu = toolMenu
+        menu.addItem(entry("插件管理…", #selector(showPlugins)))
+        let stopFlow = entry("停止工作流", #selector(stopPlugin))
+        pluginStop = stopFlow
+        menu.addItem(stopFlow)
         let profiles = NSMenuItem(title: "默认轮盘", action: nil, keyEquivalent: "")
         profiles.submenu = NSMenu()
         profilesItem = profiles
@@ -149,6 +154,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         profilesItem?.title = "默认轮盘 · \(model.config.profiles[model.config.defaultIndex].name)"
         profilesItem?.submenu = profiles
         updateFrontRules()
+        pluginStop?.isHidden = model.plugins.running == nil
         switch model.access {
         case .running: pauseItem?.title = "暂停监听 \(model.config.trigger.title)"
         case .paused: pauseItem?.title = "恢复监听 \(model.config.trigger.title)"
@@ -195,6 +201,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func checkUpdates() { model.updates.check() }
+
+    @objc private func showPlugins() {
+        showStudio()
+        if studio?.attachedSheet == nil { model.showsPlugins = true }
+    }
+
+    @objc private func stopPlugin() { model.plugins.cancel() }
 
     @objc private func showReleases() {
         if let url = URL(string: ReleaseVersion.releases) {
@@ -335,6 +348,22 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             func settle() async { try? await Task.sleep(nanoseconds: 250_000_000) }
             await settle()
             render("Editor")
+            if let data = try? Data(contentsOf: URL(fileURLWithPath: "Shared/Plugins/Desk.plugin.json")),
+               let sample = try? PluginManifest.decode(data) {
+                try? model.installPlugin(sample)
+                model.plugins.setEnabled(true, id: sample.id)
+                if let otherData = try? Data(contentsOf: URL(fileURLWithPath: "Shared/Plugins/Developer.plugin.json")),
+                   let other = try? PluginManifest.decode(otherData) {
+                    try? model.installPlugin(other)
+                }
+                let center = NSHostingView(rootView: PluginCenter(model: model, library: model.plugins)
+                    .foregroundStyle(Color.ink).font(.system(size: 13)).tint(Color.accent).environment(\.colorScheme, .light))
+                center.frame = NSRect(origin: .zero, size: center.fittingSize)
+                studio.contentView?.addSubview(center)
+                await settle()
+                render("Plugins", center)
+                center.removeFromSuperview()
+            }
             model.selected = 3
             await settle()
             render("Browser")

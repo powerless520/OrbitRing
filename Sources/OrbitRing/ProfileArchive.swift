@@ -109,6 +109,9 @@ struct ProfileArchive: Codable {
     }
 
     private static func normalized(_ item: RingAction, home: String) -> RingAction {
+        if item.kind == .plugin {
+            return RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol)
+        }
         var result = item
         if !item.kind.needsTarget {
             result.target = ""

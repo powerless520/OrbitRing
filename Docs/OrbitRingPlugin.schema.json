@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OrbitRingPlugin v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "id", "name", "revision", "commands"],
+  "properties": {
+    "format": { "const": "OrbitRingPlugin" },
+    "version": { "const": 1 },
+    "id": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9_-]{0,31}(\\.[a-z][a-z0-9_-]{0,31})+$" },
+    "name": { "$ref": "#/$defs/label" },
+    "revision": { "type": "integer", "minimum": 1, "maximum": 999999 },
+    "commands": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": { "$ref": "#/$defs/command" }
+    }
+  },
+  "$defs": {
+    "token": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$" },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48,
+      "pattern": "\\S",
+      "not": { "pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]" }
+    },
+    "command": {
+      "type": "object",
+      "required": ["id", "name", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/token" },
+        "name": { "$ref": "#/$defs/label" },
+        "steps": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/step" } }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "value"],
+      "properties": {
+        "kind": { "enum": ["website", "folder", "terminal", "browser", "application", "wait"] },
+        "value": { "type": "string", "maxLength": 2048 }
+      },
+      "oneOf": [
+        { "properties": { "kind": { "const": "website" }, "value": { "pattern": "^[Hh][Tt][Tt][Pp][Ss]://[^\\s\\\\]+$" } } },
+        { "properties": { "kind": { "enum": ["folder", "terminal"] }, "value": { "enum": ["~", "~/Downloads", "~/Documents", "~/Desktop"] } } },
+        { "properties": { "kind": { "const": "browser" }, "value": { "const": "" } } },
+        { "properties": { "kind": { "const": "application" }, "value": { "$ref": "#/$defs/token" } } },
+        { "properties": { "kind": { "const": "wait" }, "value": { "pattern": "^([1-9][0-9]{0,2}|[12][0-9]{3}|3000)$" } } }
+      ]
+    }
+  }
+}

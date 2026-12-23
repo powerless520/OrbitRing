@@ -2,7 +2,7 @@ import AppKit
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
     case screenshot, captureClipboard, window, clipboardHistory, recentFiles, favorites, textTools
-    case folder, terminal, application, browser, website, keyPress, shortcut, trash, group, unassigned
+    case folder, terminal, application, browser, website, keyPress, shortcut, plugin, trash, group, unassigned
 
     var id: String { rawValue }
     var usesBrowser: Bool { self == .browser || self == .website }
@@ -31,6 +31,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .website: return "打开网址"
         case .keyPress: return "按下快捷键"
         case .shortcut: return "运行快捷指令"
+        case .plugin: return "插件动作"
         case .trash: return "打开废纸篓"
         case .group: return "二级轮盘"
         case .unassigned: return "待配置"
@@ -53,6 +54,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .website: return "globe"
         case .keyPress: return "keyboard"
         case .shortcut: return "square.stack.3d.up"
+        case .plugin: return "puzzlepiece.extension"
         case .trash: return "trash"
         case .group: return "circle.grid.2x2"
         case .unassigned: return "exclamationmark.circle"
@@ -63,7 +65,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
              .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned: return false
-        case .folder, .terminal, .application, .website, .shortcut: return true
+        case .folder, .terminal, .application, .website, .shortcut, .plugin: return true
         }
     }
 
@@ -76,6 +78,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .application: return "/Applications/Example.app"
         case .website: return "https://example.com"
         case .shortcut: return "快捷指令的完整名称"
+        case .plugin: return "选择插件动作"
         }
     }
 }
@@ -240,6 +243,8 @@ struct RingAction: Codable, Identifiable, Equatable {
             if websiteURL == nil { return "请输入完整的 http:// 或 https:// 网址。" }
         case .shortcut:
             if value.isEmpty || value.hasPrefix("-") { return "请输入有效的快捷指令名称。" }
+        case .plugin:
+            if PluginManifest.reference(target) == nil { return "请选择插件动作。" }
         default: break
         }
         return nil
@@ -255,7 +260,7 @@ final class ActionRunner {
             onError(message)
             return
         }
-        guard action.kind != .keyPress && action.kind != .window else { return }
+        guard action.kind != .keyPress && action.kind != .window && action.kind != .plugin else { return }
         switch action.kind {
         case .unassigned:
             onError("此分区尚未配置。请打开轮盘编辑器选择本机动作。")
@@ -275,7 +280,7 @@ final class ActionRunner {
         }
     }
 
-    private func open(_ action: RingAction) async throws {
+    func open(_ action: RingAction) async throws {
         let workspace = NSWorkspace.shared
         let config = NSWorkspace.OpenConfiguration()
         switch action.kind {
@@ -314,7 +319,7 @@ final class ActionRunner {
             }
         case .trash:
             try await workspace.open(URL.trashDirectory, configuration: config)
-        case .screenshot, .captureClipboard, .shortcut, .group, .keyPress,
+        case .screenshot, .captureClipboard, .shortcut, .group, .keyPress, .plugin,
              .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned:
             break
         }

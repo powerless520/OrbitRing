@@ -41,7 +41,8 @@ struct ActionEditor: View {
                 .padding(2)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.line))
             }
-            ActionFields(action: binding, allowGroup: model.parent == nil, recordingChanged: model.pauseForLocalInput)
+            ActionFields(action: binding, allowGroup: model.parent == nil, recordingChanged: model.pauseForLocalInput,
+                         plugins: model.plugins, showPlugins: { model.showsPlugins = true })
                 .id(selected.id)
                 .padding(.top, 24)
             Spacer(minLength: 12)
@@ -101,6 +102,8 @@ private struct ActionFields: View {
     @Binding var action: RingAction
     let allowGroup: Bool
     let recordingChanged: (Bool) -> Void
+    let plugins: PluginLibrary
+    let showPlugins: () -> Void
     @FocusState private var focused: Field?
     @State private var choosingKind = false
     @State private var choosingIcon = false
@@ -176,7 +179,9 @@ private struct ActionFields: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if action.kind == .window {
+            if action.kind == .plugin {
+                PluginPicker(action: $action, library: plugins, manage: showPlugins)
+            } else if action.kind == .window {
                 WindowPicker(action: $action)
             } else if action.kind == .keyPress {
                 ChordField(action: $action, recordingChanged: recordingChanged)
