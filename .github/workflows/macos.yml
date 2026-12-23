@@ -29,6 +29,15 @@ jobs:
         run: swift test
       - name: Build universal disk image
         run: ./Scripts/package-macos.sh
+      - name: Verify license in the app and installer
+        run: |
+          set -euo pipefail
+          mountpoint=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -quiet -mountpoint "$mountpoint" dist/*.dmg
+          trap 'hdiutil detach -quiet "$mountpoint"' EXIT
+          cmp LICENSE "$mountpoint/LICENSE.txt"
+          cmp LICENSE "$mountpoint/OrbitRing.app/Contents/Resources/LICENSE.txt"
+          codesign --verify --strict --all-architectures "$mountpoint/OrbitRing.app"
       - name: Include release notes
         if: github.event_name == 'push'
         run: cp "Docs/Releases/$GITHUB_REF_NAME.md" dist/notes.md
@@ -59,6 +68,10 @@ jobs:
           test -s "$image"
           test -s notes.md
           sha256sum -c "$image.sha256"
+          if gh release view "$GITHUB_REF_NAME" --json tagName >/dev/null 2>&1; then
+            echo "Release already exists. Existing assets will be preserved."
+            exit 0
+          fi
           printf '\n### SHA-256\n\n```text\n' >> notes.md
           cat "$image.sha256" >> notes.md
           printf '```\n' >> notes.md

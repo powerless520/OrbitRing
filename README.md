@@ -1,7 +1,8 @@
 <p align="center"><img src="Docs/Icon.png" width="108" alt="OrbitRing"></p>
 <h1 align="center">OrbitRing</h1>
+<p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A customizable radial launcher for macOS. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.3.0/OrbitRing-1.3.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.3.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.3.1/OrbitRing-1.3.1-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.3.1</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#快捷操作">快捷操作</a> · <a href="#应用专属轮盘">应用专属轮盘</a> · <a href="Docs/Platforms.md">跨平台规划</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
@@ -101,3 +102,9 @@ swift test
 | `RingAudio.swift` | 本地合成界面提示音 |
 
 从 1.0 升级后，原布局会成为「通用轮盘」，旧配置保留在原键下。由于临时签名会随代码变化，重新构建后 macOS 可能要求重新授权。
+
+## 参与贡献与许可
+
+欢迎通过 [Issues](https://github.com/powerless520/OrbitRing/issues) 报告问题或讨论新功能，提交代码前可参考[贡献指南](CONTRIBUTING.md)。
+
+OrbitRing 采用 [MIT License](LICENSE)，Copyright (c) 2026 powerless520。允许使用、修改、分发和商用。分发软件副本或实质性部分时，请保留版权声明和许可声明。完整协议随应用和 DMG 一起提供，可从菜单栏「开源许可 · MIT」查看。

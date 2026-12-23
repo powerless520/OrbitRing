@@ -65,6 +65,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(.separator())
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         menu.addItem(entry("OrbitRing \(version) · 查看发布版本…", #selector(showReleases)))
+        menu.addItem(entry("开源许可 · MIT", #selector(showLicense)))
         menu.addItem(entry("退出 OrbitRing", #selector(quit), "q"))
         status.menu = menu
 
@@ -123,6 +124,14 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func showReleases() {
         if let url = URL(string: "https://github.com/powerless520/OrbitRing/releases/latest") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func showLicense() {
+        if let local = Bundle.main.url(forResource: "LICENSE", withExtension: "txt"),
+           NSWorkspace.shared.open(local) { return }
+        if let url = URL(string: "https://github.com/powerless520/OrbitRing/blob/master/LICENSE") {
             NSWorkspace.shared.open(url)
         }
     }

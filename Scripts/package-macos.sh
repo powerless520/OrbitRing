@@ -9,6 +9,8 @@ ORBIT_OUTPUT="$stage" ./build.sh --universal
 archs=$(xcrun lipo -archs "$stage/OrbitRing.app/Contents/MacOS/OrbitRing")
 [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || exit 1
 ln -s /Applications "$stage/Applications"
+cp LICENSE "$stage/LICENSE.txt"
+cmp "$stage/LICENSE.txt" "$stage/OrbitRing.app/Contents/Resources/LICENSE.txt"
 hdiutil create -quiet -ov -volname OrbitRing -fs HFS+ -format UDZO -srcfolder "$stage" "dist/$base.dmg"
 hdiutil verify "dist/$base.dmg" >/dev/null
 cd dist

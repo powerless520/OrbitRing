@@ -6,7 +6,7 @@ OrbitRing is a native radial launcher for macOS 14 or later. The UI is currently
 
 ## Build and run
 
-[Download the universal DMG](https://github.com/powerless520/OrbitRing/releases/download/v1.3.0/OrbitRing-1.3.0-macOS-universal.dmg) · [Latest release and checksum](https://github.com/powerless520/OrbitRing/releases/latest)
+[Download the universal DMG](https://github.com/powerless520/OrbitRing/releases/download/v1.3.1/OrbitRing-1.3.1-macOS-universal.dmg) · [Latest release and checksum](https://github.com/powerless520/OrbitRing/releases/latest)
 
 With Xcode or Swift 5.9+ command line tools installed, run these commands.
 
@@ -31,3 +31,9 @@ If you have a universal DMG, open it and drag OrbitRing to Applications. Quit an
 OrbitRing does not record typed characters or upload your settings. Websites, applications, and Shortcuts you choose to run have their own behavior.
 
 Run `swift test` for automated checks or `./Scripts/package-macos.sh` to build a universal disk image and checksum in `dist/`.
+
+## Open source
+
+OrbitRing is licensed under the [MIT License](../LICENSE). Copyright (c) 2026 powerless520. Keep the copyright and permission notices with copies or substantial portions of the software. The license is included in the app and disk image.
+
+[Contributing](../CONTRIBUTING.md) · [Report an issue](https://github.com/powerless520/OrbitRing/issues/new/choose)
