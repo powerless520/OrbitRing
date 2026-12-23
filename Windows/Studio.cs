@@ -175,7 +175,7 @@ namespace OrbitRing
                 locate.HorizontalAlignment = HorizontalAlignment.Right;
                 left.Children.Add(locate);
             }
-            var editor = new StackPanel { Margin = new Thickness(25, 21, 20, 16) };
+            var editor = new StackPanel { Margin = new Thickness(22, 19, 14, 15) };
             var scroller = new ScrollViewer { Content = editor, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             Grid.SetColumn(scroller, 1); workspace.Children.Add(scroller);
             if (preferences) Preferences(editor); else Fields(editor);
@@ -188,7 +188,7 @@ namespace OrbitRing
             var item = Items[selected];
             right.Children.Add(Line(Label("编辑分区", 19, Paint.Dark, true), Gap(Label((selected+1).ToString("00"), 16, Paint.Accent, true), 0, 10),
                 Gap(Button("↶", () => Move(-1), false, 45), 0, 84), Gap(Button("↷", () => Move(1), false, 45), 0, 5)));
-            right.Children.Add(Gap(Label("动作类型", 13, Paint.Muted), 22));
+            right.Children.Add(Gap(Label("动作类型", 13, Paint.Muted), 15));
             var choices = Sector.Titles.Keys.Where(k => k != "group" || group == null).ToList();
             right.Children.Add(Gap(Choice(choices.Select(k => Sector.Titles[k]), choices.IndexOf(item.kind), i => {
                 string kind = choices[i];
@@ -202,7 +202,7 @@ namespace OrbitRing
             if (item.NeedsPath) {
                 string prompt = item.kind == "website" ? "完整网址（HTTPS 或 HTTP）" :
                     item.kind == "terminal" ? "工作目录（可选）" : item.kind == "folder" ? "文件夹路径" : "程序路径（.exe）";
-                right.Children.Add(Gap(Label(prompt, 13, Paint.Muted), 17));
+                right.Children.Add(Gap(Label(prompt, 13, Paint.Muted), 12));
                 bool browse = item.kind != "website";
                 var path = Input(item.target, text => {
                     item.target = text.Trim(); Changed(); Note(item.InvalidReason ?? "已保存");
@@ -221,7 +221,7 @@ namespace OrbitRing
                     item.kind == "unassigned" ? "此动作已停用，请从上方列表重新绑定。" : "松开触发键时运行当前动作。";
                 right.Children.Add(Gap(Label(help, 12, Paint.Muted), 11));
             }
-            right.Children.Add(Gap(Label("显示名称", 13, Paint.Muted), 19));
+            right.Children.Add(Gap(Label("显示名称", 13, Paint.Muted), 12));
             var field = Input(item.name, text => { item.name = text; dial.InvalidateVisual(); Changed(); }, 314);
             field.MaxLength = 48;
             right.Children.Add(Gap(field, 8));

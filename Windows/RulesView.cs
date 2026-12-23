@@ -38,7 +38,7 @@ namespace OrbitRing
         {
             Sector parent;
             int index;
-            if (!model.Active.LocatePending(out parent, out index)) return;
+            if (!model.Active.LocatePending(out parent, out index, Items[selected])) return;
             group = parent; selected = index;
             preferences = rulesPage = false;
             Render();

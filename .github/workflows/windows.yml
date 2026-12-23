@@ -50,4 +50,5 @@ jobs:
             windows-preview.png
             windows-rules.png
             windows-browser.png
+            windows-browser-count.txt
             smoke-error.txt

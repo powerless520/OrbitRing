@@ -148,7 +148,7 @@ namespace OrbitRing
                         test.ShowBrowser();
                         Snapshot(test, "windows-browser.png");
                         var browsers = Native.Browsers();
-                        Console.WriteLine("Registered browsers resolved: " + browsers.Count);
+                        File.WriteAllText("windows-browser-count.txt", browsers.Count.ToString());
                         foreach (var browser in browsers) {
                             if (!File.Exists(browser.Path) || Browser.Resolve(browsers, browser.Path) == null)
                                 throw new InvalidDataException("Invalid browser registration");

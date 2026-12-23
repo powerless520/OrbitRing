@@ -88,7 +88,7 @@ namespace OrbitRing
         {
             var next = new Sector(type) { id = id };
             if (kind == "unassigned") {
-                next.name = name;
+                next.name = name == Titles["unassigned"] ? "" : name;
                 next.symbol = symbol;
             }
             if (UsesBrowser && next.UsesBrowser) next.browserID = browserID;
@@ -162,13 +162,17 @@ namespace OrbitRing
 
         public IEnumerable<Sector> All => actions.Concat(actions.Where(a => a.children != null).SelectMany(a => a.children));
         public int PendingCount => All.Count(item => item.kind == "unassigned");
-        public bool LocatePending(out Sector group, out int index)
+        public bool LocatePending(out Sector group, out int index, Sector after = null)
         {
             group = null;
-            index = actions.FindIndex(s => s.kind == "unassigned");
+            index = -1;
+            var remaining = All.Where(item => item.kind == "unassigned").ToList();
+            if (remaining.Count == 0) return false;
+            var next = remaining[(remaining.IndexOf(after) + 1) % remaining.Count];
+            index = actions.IndexOf(next);
             if (index >= 0) return true;
             foreach (var parent in actions.Where(s => s.kind == "group")) {
-                index = parent.children.FindIndex(s => s.kind == "unassigned");
+                index = parent.children.IndexOf(next);
                 if (index >= 0) { group = parent; return true; }
             }
             return false;

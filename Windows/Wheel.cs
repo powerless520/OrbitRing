@@ -126,6 +126,10 @@ namespace OrbitRing
                     Paint.Color(hot ? "#5636E8" : "#232338"), a * 180 / Math.PI + 180);
                 dc.DrawGeometry(fill, new Pen(Paint.Ink(hot ? "#A3FFFFFF" : "#36FFFFFF"), 1), shape);
                 Point center = At(a, s * (outer ? .64 : hot ? .339 : .327));
+                if (s < 210) {
+                    Text(dc, Paint.Glyph(entries[i]), center, s * .098, hot ? Paint.White : Paint.Light, s * .15, true);
+                    continue;
+                }
                 Text(dc, Paint.Glyph(entries[i]), new Point(center.X, center.Y - s * .027),
                      s * (outer ? .059 : .070), hot ? Paint.White : Paint.Light, s * .14, true);
                 Text(dc, entries[i].Label, new Point(center.X, center.Y + s * .055),

@@ -151,5 +151,10 @@ internal static class Tests
         Check(parent == imported.actions[2] && index == 1, "locate unresolved submenu item");
         var fixedItem = parent.children[index].ChangeType("website");
         Check(fixedItem.name == "测试站点" && fixedItem.browserID == null && fixedItem.target == "", "safe rebinding");
+        var unresolved = parent.children[index];
+        imported.actions[0] = new Sector("unassigned", "待配置");
+        Check(imported.LocatePending(out parent, out index, unresolved) && parent == null && index == 0, "wrap to root");
+        Check(imported.actions[0].ChangeType("folder").Label == Sector.Titles["folder"], "remove placeholder label");
+        Check(imported.LocatePending(out parent, out index, imported.actions[0]) && index == 1 && parent != null, "cycle to child");
     }
 }
