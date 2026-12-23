@@ -1,0 +1,373 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
+
+namespace OrbitRing
+{
+    internal sealed class Studio : Window
+    {
+        private readonly Settings model;
+        private readonly Action save;
+        private readonly Action check;
+        private readonly Grid workspace = new Grid();
+        private readonly TextBlock status = Label("", 12, Paint.Muted);
+        private readonly string[] triggers = { "左 Alt", "左 Ctrl", "左 Shift" };
+        private bool preferences;
+        private Sector group;
+        private int selected;
+        private Dial dial;
+        private bool previewing;
+        public bool Exiting;
+        public bool Busy => previewing || modal || (IsActive && (preferences || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBoxItem));
+        private bool modal;
+        private List<Sector> Items => group == null ? model.Active.actions : group.children;
+
+        internal static TextBlock Label(string text, double size = 13, Brush color = null, bool strong = false) =>
+            new TextBlock { Text = text, FontSize = size, Foreground = color ?? Paint.Dark,
+                FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal,
+                VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+
+        private static Button Button(string text, Action click, bool primary = false, double width = 0)
+        {
+            var button = new Button {
+                Content = text, Height = 34, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center, Foreground = primary ? Paint.White : Paint.Dark,
+                BorderBrush = primary ? Paint.Accent : Paint.Ink("#DEDEEB"),
+                Background = primary ? Paint.Accent : Paint.White, Cursor = Cursors.Hand
+            };
+            if (width > 0) button.Width = width;
+            var frame = new FrameworkElementFactory(typeof(Border));
+            frame.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+            frame.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+            frame.SetValue(Border.PaddingProperty, new Thickness(13, 0, 13, 0));
+            frame.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
+            frame.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+            var content = new FrameworkElementFactory(typeof(ContentPresenter));
+            content.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            content.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+            frame.AppendChild(content);
+            button.Template = new ControlTemplate(typeof(Button)) { VisualTree = frame };
+            button.MouseEnter += (s, e) => button.Opacity = .75;
+            button.MouseLeave += (s, e) => button.Opacity = 1;
+            button.Click += (s, e) => click();
+            return button;
+        }
+
+        private static T Gap<T>(T child, double top, double left = 0) where T : FrameworkElement
+        {
+            child.Margin = new Thickness(left, top, 0, 0); return child;
+        }
+        private static StackPanel Line(params UIElement[] children)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (var child in children) row.Children.Add(child);
+            return row;
+        }
+        private static ComboBox Choice(IEnumerable<string> labels, int index, Action<int> changed, int width)
+        {
+            var picker = new ComboBox {
+                Width = width, Height = 33, ItemsSource = labels.ToArray(), SelectedIndex = index,
+                VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
+                Background = Brushes.White, FontSize = 13, Padding = new Thickness(7, 3, 7, 3)
+            };
+            picker.SelectionChanged += (s, e) => { if (picker.SelectedIndex >= 0) changed(picker.SelectedIndex); };
+            return picker;
+        }
+        private static TextBox Input(string text, Action<string> changed, double width)
+        {
+            var field = new TextBox { Text = text, Height = 36, Width = width, MaxLength = 1024,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(9, 0, 9, 0), BorderBrush = Paint.Ink("#DADAE7"), FontSize = 13 };
+            field.TextChanged += (s, e) => changed(field.Text);
+            return field;
+        }
+
+        public Studio(Settings model, Action save, Action check)
+        {
+            this.model = model; this.save = save; this.check = check;
+            Title = "OrbitRing  " + Product.Version;
+            Width = Math.Min(1000, SystemParameters.WorkArea.Width - 24);
+            Height = Math.Min(712, SystemParameters.WorkArea.Height - 24);
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            FontFamily = Paint.Font; Background = Paint.White;
+            var root = new Grid { Width = 980, Height = 650 };
+            Content = new Viewbox { Child = root, Stretch = Stretch.Uniform };
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(68) });
+            root.RowDefinitions.Add(new RowDefinition());
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(33) });
+            var header = new Grid { Margin = new Thickness(26, 0, 26, 0) };
+            root.Children.Add(header);
+            var brand = Line(Label("◉", 26, Paint.Accent, true), Gap(Label("OrbitRing", 21, Paint.Dark, true), 0, 9));
+            brand.HorizontalAlignment = HorizontalAlignment.Left;
+            header.Children.Add(brand);
+            var navigation = Line(Button("轮盘编辑", () => { preferences = false; Render(); }),
+                Gap(Button("偏好设置", () => { preferences = true; Render(); }), 0, 8),
+                Gap(Button("检查更新", check), 0, 8));
+            navigation.HorizontalAlignment = HorizontalAlignment.Center;
+            header.Children.Add(navigation);
+            var pause = Button("", () => { model.paused = !model.paused; Changed(); Render(); });
+            pause.HorizontalAlignment = HorizontalAlignment.Right;
+            header.Children.Add(pause);
+            refreshStatus = () => {
+                pause.Content = model.paused ? "已暂停 · 恢复" : "●  监听中 · 暂停";
+                pause.Foreground = model.paused ? Paint.Muted : Paint.Accent;
+            };
+            Grid.SetRow(workspace, 1); root.Children.Add(workspace);
+            workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(610) });
+            workspace.ColumnDefinitions.Add(new ColumnDefinition());
+            status.Margin = new Thickness(24, 0, 24, 0);
+            Grid.SetRow(status, 2); root.Children.Add(status);
+            Closing += (s, e) => { if (!Exiting) { e.Cancel = true; Hide(); } };
+            Render();
+        }
+
+        private readonly Action refreshStatus;
+        public void Note(string text) { status.Text = text; }
+        private void Changed() { save(); refreshStatus(); }
+        private void Reset() { group = null; selected = 0; Changed(); Render(); }
+        public void RefreshStatus() { refreshStatus(); }
+
+        public void Render()
+        {
+            workspace.Children.Clear(); refreshStatus();
+            var left = new Grid { Margin = new Thickness(22) };
+            var panel = new Border {
+                Background = new RadialGradientBrush(Paint.Color("#E2DEFE"), Paint.Color("#F7F7FE")),
+                BorderBrush = Paint.Ink("#E6E6F0"), BorderThickness = new Thickness(0, 1, 1, 1), Child = left
+            };
+            workspace.Children.Add(panel);
+            dial = new Dial(Items, preferences ? Math.Min(410, model.size) : 380, true, triggers[model.trigger]) {
+                Selected = selected, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 4, Opacity = .25, Color = Paint.Color("#292756") }
+            };
+            dial.Pick = i => { selected = i; preferences = false; Render(); };
+            left.Children.Add(dial);
+            var profile = Choice(model.profiles.Select(p => p.name), model.current, i => { model.current = i; Reset(); }, 165);
+            var tools = Line(group == null ? (FrameworkElement)profile : Button("‹ 返回主轮盘", () => {
+                selected = model.Active.actions.IndexOf(group); group = null; Render();
+            }), Gap(Button("＋ 新建", NewProfile), 0, 8), Gap(Button("导入", Import), 0, 8), Gap(Button("导出", Export), 0, 8));
+            tools.VerticalAlignment = VerticalAlignment.Top; tools.HorizontalAlignment = HorizontalAlignment.Left;
+            left.Children.Add(tools);
+            var test = Button("试用轮盘", Preview, true);
+            test.HorizontalAlignment = HorizontalAlignment.Right; test.VerticalAlignment = VerticalAlignment.Top;
+            left.Children.Add(test);
+            var hint = Label("按住  " + triggers[model.trigger] + "    →    移动选择    →    松开执行", 14, Paint.Muted, true);
+            hint.HorizontalAlignment = HorizontalAlignment.Center; hint.VerticalAlignment = VerticalAlignment.Bottom;
+            left.Children.Add(hint);
+            var editor = new StackPanel { Margin = new Thickness(28, 24, 28, 16) };
+            Grid.SetColumn(editor, 1); workspace.Children.Add(editor);
+            if (preferences) Preferences(editor); else Fields(editor);
+            Note(group == null ? "设置自动保存   ·   关闭窗口后常驻系统托盘，右键托盘图标可退出" : "正在编辑二级轮盘   ·   停留 250 毫秒展开子分区");
+        }
+
+        private void Fields(StackPanel right)
+        {
+            var item = Items[selected];
+            right.Children.Add(Line(Label("编辑分区", 19, Paint.Dark, true), Gap(Label((selected+1).ToString("00"), 16, Paint.Accent, true), 0, 10),
+                Gap(Button("↶", () => Move(-1), false, 45), 0, 84), Gap(Button("↷", () => Move(1), false, 45), 0, 5)));
+            right.Children.Add(Gap(Label("动作类型", 13, Paint.Muted), 22));
+            var choices = Sector.Titles.Keys.Where(k => k != "group" || group == null).ToList();
+            right.Children.Add(Gap(Choice(choices.Select(k => Sector.Titles[k]), choices.IndexOf(item.kind), i => {
+                string kind = choices[i];
+                if (kind == item.kind) return;
+                if (item.children != null && !Confirm("更换动作将移除所有子分区。继续吗？")) { Render(); return; }
+                Items[selected] = new Sector(kind);
+                Changed(); Render();
+            }, 314), 8));
+
+            if (item.NeedsPath) {
+                string prompt = item.kind == "website" ? "完整网址（HTTPS 或 HTTP）" :
+                    item.kind == "terminal" ? "工作目录（可选）" : item.kind == "folder" ? "文件夹路径" : "程序路径（.exe）";
+                right.Children.Add(Gap(Label(prompt, 13, Paint.Muted), 17));
+                bool browse = item.kind != "website";
+                var path = Input(item.target, text => {
+                    item.target = text.Trim(); Changed(); Note(item.InvalidReason ?? "已保存");
+                }, browse ? 240 : 314);
+                var line = Line(path);
+                if (browse) line.Children.Add(Gap(Button("选择…", () => Browse(item)), 0, 5));
+                right.Children.Add(Gap(line, 7));
+            } else if (item.kind == "window") {
+                var options = Sector.Placements.Keys.ToList();
+                right.Children.Add(Gap(Choice(options.Select(k => Sector.Placements[k]), options.IndexOf(item.placement),
+                    i => { item.placement = options[i]; Changed(); Render(); }, 314), 13));
+            } else {
+                string help = item.kind == "screenshot" ? "拖动选择屏幕区域，截图将保存到桌面。" :
+                    item.kind == "captureClipboard" ? "拖动选择屏幕区域，截图将复制到剪贴板。" :
+                    item.kind == "group" ? "先指向分区，待外圈出现后向外移动。" :
+                    item.kind == "unassigned" ? "此动作已停用，请从上方列表重新绑定。" : "松开触发键时运行当前动作。";
+                right.Children.Add(Gap(Label(help, 12, Paint.Muted), 11));
+            }
+            right.Children.Add(Gap(Label("显示名称", 13, Paint.Muted), 19));
+            var field = Input(item.name, text => { item.name = text; dial.InvalidateVisual(); Changed(); }, 314);
+            field.MaxLength = 48;
+            right.Children.Add(Gap(field, 8));
+            if (item.children != null)
+                right.Children.Add(Gap(Button("编辑二级轮盘", () => { group = item; selected = 0; Render(); }, true), 16));
+
+            right.Children.Add(Gap(Label("调整布局  ·  " + Items.Count + " / 8", 13, Paint.Muted), 26));
+            right.Children.Add(Gap(Line(Button("＋ 添加分区", () => {
+                if (Items.Count >= 8) { Note("每层最多 8 个分区"); return; }
+                Items.Add(new Sector("unassigned")); selected = Items.Count - 1; Changed(); Render();
+            }), Gap(Button("移除此分区", () => {
+                if (Items.Count <= 3) { Note("每层至少保留 3 个分区"); return; }
+                if (!Confirm("从轮盘中移除「" + item.Label + "」？")) return;
+                Items.RemoveAt(selected); selected = Math.Min(selected, Items.Count-1); Changed(); Render();
+            }), 0, 9)), 8));
+            right.Children.Add(Gap(Label("轮盘方案", 13, Paint.Muted), 23));
+            right.Children.Add(Gap(Line(Button("重命名", Rename), Gap(Button("删除方案", () => {
+                if (model.profiles.Count == 1) { Note("至少保留一套方案"); return; }
+                if (!Confirm("永久删除此轮盘方案？")) return;
+                model.profiles.RemoveAt(model.current); model.current = 0; Reset();
+            }), 0, 9)), 8));
+        }
+
+        private void Preferences(StackPanel right)
+        {
+            right.Children.Add(Label("触发与反馈", 19, Paint.Dark, true));
+            right.Children.Add(Gap(Label("触发键", 13, Paint.Muted), 28));
+            right.Children.Add(Gap(Choice(triggers, model.trigger, i => { model.trigger = i; Changed(); Render(); }, 314), 8));
+            AddSlider(right, "按住时长", model.delay, 100, 600, 10, "ms", x => model.delay = x);
+            AddSlider(right, "轮盘直径", model.size, 260, 440, 10, "DIP", x => {
+                model.size = x; dial.Diameter = Math.Min(410, x); dial.InvalidateVisual();
+            });
+            var sound = new CheckBox { Content = "确认时播放系统提示音", IsChecked = model.sound };
+            sound.Click += (s, e) => { model.sound = sound.IsChecked == true; Changed(); };
+            right.Children.Add(Gap(sound, 24));
+            var help = Label("点击「试用轮盘」后移动鼠标并点击分区，不会实际运行。真实使用时按住触发键，松开执行。回到圆心或按 Esc 取消。", 13, Paint.Muted);
+            help.TextWrapping = TextWrapping.Wrap; help.LineHeight = 22;
+            right.Children.Add(Gap(help, 28));
+        }
+
+        private void AddSlider(StackPanel right, string title, int value, int min, int max, int step, string unit, Action<int> set)
+        {
+            var label = Label(title + "    " + value + " " + unit, 13, Paint.Muted);
+            var slider = new Slider { Minimum = min, Maximum = max, TickFrequency = step, IsSnapToTickEnabled = true, Value = value };
+            slider.ValueChanged += (s, e) => {
+                int number = (int)slider.Value;
+                label.Text = title + "    " + number + " " + unit;
+                set(number); Changed();
+            };
+            right.Children.Add(Gap(label, 26)); right.Children.Add(Gap(slider, 10));
+        }
+
+        private void Move(int delta)
+        {
+            int other = (selected + delta + Items.Count) % Items.Count;
+            var value = Items[selected]; Items[selected] = Items[other]; Items[other] = value;
+            selected = other; Changed(); Render();
+        }
+
+        private bool Confirm(string text)
+        {
+            modal = true;
+            try { return MessageBox.Show(this, text, "OrbitRing", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK; }
+            finally { modal = false; }
+        }
+
+        private void Browse(Sector item)
+        {
+            modal = true;
+            try {
+                if (item.kind == "application") {
+                    var file = new OpenFileDialog { Filter = "可执行程序|*.exe" };
+                    if (file.ShowDialog(this) == true) item.target = file.FileName;
+                } else using (var folder = new Forms.FolderBrowserDialog()) {
+                    if (folder.ShowDialog() == Forms.DialogResult.OK) item.target = folder.SelectedPath;
+                }
+            } finally { modal = false; }
+            Changed(); Render();
+        }
+
+        public void Preview()
+        {
+            if (previewing) return;
+            previewing = true;
+            var pop = new Overlay(model.Active.actions, model.size, true, model.sound, picked => {
+                previewing = false; Note(picked == null ? "已取消试用" : "试用「" + picked.Label + "」，未执行动作");
+            });
+            pop.Show();
+        }
+
+        private void NewProfile()
+        {
+            int number = model.profiles.Count + 1;
+            while (model.profiles.Any(p => p.name == "新轮盘 " + number)) number++;
+            var fresh = Profile.Default(); fresh.name = "新轮盘 " + number;
+            model.profiles.Add(fresh); model.current = model.profiles.Count - 1; Reset();
+        }
+
+        private void Rename()
+        {
+            var box = Input(model.Active.name, _ => {}, 310);
+            box.MaxLength = 24;
+            var dialog = new Window { Title = "重命名方案", Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                ResizeMode = ResizeMode.NoResize, Width = 385, Height = 185, Content = new StackPanel {
+                    Margin = new Thickness(23), Children = { box }
+                } };
+            box.SelectAll();
+            ((StackPanel)dialog.Content).Children.Add(Gap(Button("保存", () => {
+                var value = box.Text.Trim();
+                if (value.Length == 0 || model.profiles.Any(p => p != model.Active && p.name == value)) return;
+                model.Active.name = value; dialog.DialogResult = true;
+            }, true), 16));
+            modal = true;
+            try { if (dialog.ShowDialog() == true) Reset(); } finally { modal = false; }
+        }
+
+        public void Import()
+        {
+            modal = true;
+            try {
+                var file = new OpenFileDialog { Filter = "OrbitRing 方案|*.json" };
+                if (file.ShowDialog(this) != true) return;
+                if (new FileInfo(file.FileName).Length > 512 * 1024) throw new InvalidDataException("文件过大。");
+                var profile = Archive.Import(File.ReadAllBytes(file.FileName));
+                int pending = profile.All.Count(a => a.kind == "unassigned");
+                var text = new StringBuilder("导入「" + profile.name + "」为独立副本？\n不会自动切换或执行。\n\n");
+                foreach (var item in profile.All)
+                    text.AppendLine("• " + item.Label + "  ·  " + Sector.Titles[item.kind] + "  " + item.target);
+                text.Append("\n待配置 " + pending + " 项。");
+                var details = new TextBox { Text = text.ToString(), IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+                    Height = 290, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(12) };
+                var confirm = new Window { Owner = this, Title = "导入预览", Width = 480, Height = 425, ResizeMode = ResizeMode.NoResize,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner };
+                var column = new StackPanel { Margin = new Thickness(20) };
+                column.Children.Add(details);
+                column.Children.Add(Gap(Line(Button("取消", () => confirm.DialogResult = false),
+                    Gap(Button("导入副本", () => confirm.DialogResult = true, true), 0, 8)), 15));
+                confirm.Content = column;
+                if (confirm.ShowDialog() != true) return;
+                string basis = profile.name.Length > 18 ? profile.name.Substring(0, 18) : profile.name;
+                for (int n = 2; model.profiles.Any(p => p.name == profile.name); ++n) profile.name = basis + " (" + n + ")";
+                model.profiles.Add(profile); Changed(); Render(); Note("已导入「" + profile.name + "」，请从左上方切换。");
+            } catch (Exception ex) { MessageBox.Show(this, ex.Message, "导入失败"); }
+            finally { modal = false; }
+        }
+
+        public void Export()
+        {
+            modal = true;
+            try {
+                byte[] data = Archive.Export(model.Active);
+                var file = new SaveFileDialog { Filter = "OrbitRing 方案|*.json", FileName = "OrbitRing-profile.json",
+                    Title = "导出跨平台方案 · 网址会保留，请勿分享敏感信息" };
+                if (file.ShowDialog(this) == true) {
+                    File.WriteAllBytes(file.FileName, data);
+                    Note("已导出跨平台方案。非通用路径和程序将显示为待配置。");
+                }
+            } catch (Exception ex) { MessageBox.Show(this, ex.Message, "导出失败"); }
+            finally { modal = false; }
+        }
+    }
+}

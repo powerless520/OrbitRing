@@ -1,0 +1,223 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Forms = System.Windows.Forms;
+
+namespace OrbitRing
+{
+    internal static class Paint
+    {
+        public static Color Color(string value) => (Color)ColorConverter.ConvertFromString(value);
+        public static SolidColorBrush Ink(string value)
+        {
+            var brush = new SolidColorBrush(Color(value)); brush.Freeze(); return brush;
+        }
+        public static readonly Brush Accent = Ink("#6849EB"), Dark = Ink("#202039"), Muted = Ink("#696A85");
+        public static readonly Brush Light = Ink("#E4E2FF"), White = Brushes.White;
+        public static readonly FontFamily Font = new FontFamily("Segoe UI, Microsoft YaHei UI");
+        public static string Glyph(Sector item)
+        {
+            switch (item.kind) {
+                case "screenshot": return "\uE722";
+                case "captureClipboard": return "\uE77F";
+                case "folder": return "\uE8B7";
+                case "terminal": return "\uE756";
+                case "browser": case "website": return "\uE774";
+                case "application": return "\uE71D";
+                case "window": return "\uE8A7";
+                case "trash": return "\uE74D";
+                case "group": return "\uE712";
+                default: return "\uE7BA";
+            }
+        }
+    }
+
+    internal sealed class Dial : FrameworkElement
+    {
+        public List<Sector> Items;
+        public int Selected = -1, Branch = -1, Leaf = -1;
+        public bool Editor;
+        public string Trigger;
+        public double Diameter;
+        public Action<int> Pick;
+
+        public Dial(List<Sector> items, double size, bool editor, string trigger)
+        {
+            Items = items; Diameter = size; Editor = editor; Trigger = trigger;
+            Width = Height = size * (editor ? 1.12 : items.Any(a => a.kind == "group") ? 1.64 : 1.08);
+            SnapsToDevicePixels = true;
+            if (editor) {
+                Cursor = Cursors.Hand;
+                MouseLeftButtonUp += (s, e) => {
+                    Point p = e.GetPosition(this);
+                    double x = p.X - ActualWidth / 2, y = p.Y - ActualHeight / 2;
+                    double r = Math.Sqrt(x * x + y * y) / Diameter;
+                    if (r > .17 && r <= .5) Pick?.Invoke(Aim.Direction(x, y, Items.Count));
+                };
+            }
+        }
+
+        public void Update(Aim aim)
+        {
+            if (Selected == aim.Index && Branch == aim.Branch && Leaf == aim.Child) return;
+            Selected = aim.Index; Branch = aim.Branch; Leaf = aim.Child;
+            InvalidateVisual();
+        }
+
+        private static Point At(double a, double r) => new Point(Math.Cos(a) * r, Math.Sin(a) * r);
+        private static Geometry Slice(double angle, int count, double inner, double outer, double gap)
+        {
+            double half = Math.PI / count;
+            double left = angle - half, right = angle + half;
+            double a = left + gap / outer, b = right - gap / outer;
+            double c = right - gap / inner, d = left + gap / inner;
+            double corner = Math.Min(8, inner * .11);
+            var path = new StreamGeometry();
+            using (var p = path.Open()) {
+                p.BeginFigure(At(a, outer - corner), true, true);
+                p.QuadraticBezierTo(At(a, outer), At(a + corner / outer, outer), true, true);
+                p.ArcTo(At(b - corner / outer, outer), new Size(outer, outer), 0, false, SweepDirection.Clockwise, true, true);
+                p.QuadraticBezierTo(At(b, outer), At(b, outer - corner), true, true);
+                p.LineTo(At(c, inner + corner), true, false);
+                p.QuadraticBezierTo(At(c, inner), At(c - corner / inner, inner), true, true);
+                p.ArcTo(At(d + corner / inner, inner), new Size(inner, inner), 0, false, SweepDirection.Counterclockwise, true, true);
+                p.QuadraticBezierTo(At(d, inner), At(d, inner + corner), true, true);
+            }
+            path.Freeze(); return path;
+        }
+
+        private void Text(DrawingContext dc, string label, Point point, double size, Brush color,
+                          double width, bool icon = false)
+        {
+            var family = icon ? new FontFamily("Segoe MDL2 Assets") : Paint.Font;
+            var face = new Typeface(family, FontStyles.Normal, icon ? FontWeights.Normal : FontWeights.SemiBold, FontStretches.Normal);
+            var text = new FormattedText(label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                face, size, color, VisualTreeHelper.GetDpi(this).PixelsPerDip) {
+                    TextAlignment = TextAlignment.Center, MaxTextWidth = width, MaxLineCount = 1,
+                    Trimming = TextTrimming.CharacterEllipsis
+                };
+            dc.DrawText(text, new Point(point.X - width/2, point.Y - text.Height/2));
+        }
+
+        private void Sectors(DrawingContext dc, List<Sector> entries, int selected, bool outer, double phase)
+        {
+            double s = Diameter;
+            for (int i = 0; i < entries.Count; ++i) {
+                bool hot = i == selected;
+                double a = Math.PI * 2 * i / entries.Count - Math.PI / 2 + phase;
+                double inner = s * (outer ? .51 : .17);
+                double radius = s * ((outer ? .79 : .50) - (hot ? 0 : .015));
+                var shape = Slice(a, entries.Count, inner, radius, s * .005);
+                var fill = new LinearGradientBrush(Paint.Color(hot ? "#9C85FF" : "#3D3D55"),
+                    Paint.Color(hot ? "#5636E8" : "#232338"), a * 180 / Math.PI + 180);
+                dc.DrawGeometry(fill, new Pen(Paint.Ink(hot ? "#A3FFFFFF" : "#36FFFFFF"), 1), shape);
+                Point center = At(a, s * (outer ? .64 : hot ? .339 : .327));
+                Text(dc, Paint.Glyph(entries[i]), new Point(center.X, center.Y - s * .027),
+                     s * (outer ? .059 : .070), hot ? Paint.White : Paint.Light, s * .14, true);
+                Text(dc, entries[i].Label, new Point(center.X, center.Y + s * .055),
+                     Math.Max(10, s * .037), Paint.White, s * (entries.Count > 6 && !outer ? .18 : .22));
+                if (entries[i].kind == "group") dc.DrawEllipse(Paint.Light, null, At(a, s * .45), 2.4, 2.4);
+            }
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            base.OnRender(dc);
+            if (Items == null || Items.Count < 3) return;
+            double s = Diameter;
+            dc.PushTransform(new TranslateTransform(ActualWidth / 2, ActualHeight / 2));
+            if (Editor) {
+                var tick = new Pen(Paint.Ink("#889F9AC7"), 1);
+                for (int i = 0; i < 120; ++i) {
+                    double a = Math.PI * i / 60;
+                    dc.DrawLine(tick, At(a, s * .538), At(a, s * (i % 5 == 0 ? .515 : .528)));
+                }
+            }
+            Sectors(dc, Items, Selected, false, 0);
+            if (Branch >= 0 && Branch < Items.Count && Items[Branch].children != null)
+                Sectors(dc, Items[Branch].children, Leaf, true, Math.PI * 2 * Branch / Items.Count);
+            dc.DrawEllipse(Paint.Ink("#29293E"), null, new Point(), s * .151, s * .151);
+            dc.DrawEllipse(null, new Pen(Paint.Ink("#555673"), 1), new Point(), s * .138, s * .138);
+            bool group = Selected >= 0 && Selected < Items.Count && Items[Selected].kind == "group" && Leaf < 0;
+            string center = Editor ? Trigger : Selected < 0 ? "取消" : group ? (Branch < 0 ? "停留展开" : "滑向外圈") : Trigger;
+            Text(dc, center, new Point(), s * (Editor ? .053 : .036), Paint.White, s * .265);
+            dc.Pop();
+        }
+    }
+
+    internal sealed class Overlay : Window
+    {
+        private readonly Aim aim = new Aim();
+        private readonly Dial dial;
+        private readonly bool preview, bounded, sound;
+        private readonly int startX, startY;
+        private readonly DispatcherTimer timer;
+        private readonly Action<Sector> finish;
+        private bool closed;
+        private long Now => System.Diagnostics.Stopwatch.GetTimestamp() * 1000 / System.Diagnostics.Stopwatch.Frequency;
+
+        public Overlay(List<Sector> items, int size, bool preview, bool sound, Action<Sector> finish)
+        {
+            this.preview = preview; this.finish = finish; this.sound = sound;
+            var point = Forms.Cursor.Position;
+            startX = point.X; startY = point.Y;
+            var work = Forms.Screen.FromPoint(point).WorkingArea;
+            double scale = Native.Scale(point.X, point.Y);
+            double factor = items.Any(a => a.kind == "group") ? 1.64 : 1.08;
+            double diameter = Math.Min(size, (Math.Min(work.Width, work.Height) - 10) / (scale * factor));
+            dial = new Dial(items, diameter, false, preview ? "点击体验" : "松开执行");
+            WindowStyle = WindowStyle.None; AllowsTransparency = true;
+            ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = preview;
+            Background = preview ? Paint.Ink("#01000000") : Brushes.Transparent;
+            Topmost = true; Content = dial; Width = dial.Width; Height = dial.Height;
+            int px = (int)Math.Ceiling(Width * scale);
+            int x = Math.Min(work.Right - px, Math.Max(work.Left, point.X - px/2));
+            int y = Math.Min(work.Bottom - px, Math.Max(work.Top, point.Y - px/2));
+            bounded = preview || Math.Abs(x + px/2 - startX) > 1 || Math.Abs(y + px/2 - startY) > 1;
+            SourceInitialized += (s, e) => {
+                var handle = new WindowInteropHelper(this).Handle;
+                if (!preview) Native.MakePassive(handle);
+                Native.PlaceOverlay(handle, x, y, px);
+            };
+            Loaded += (s, e) => { if (!closed) Native.PlaceOverlay(new WindowInteropHelper(this).Handle, x, y, px); };
+            if (preview) {
+                MouseLeftButtonUp += (s, e) => { Track(); if (aim.Branch < 0 && aim.Index >= 0 && dial.Items[aim.Index].kind == "group") return; Complete(true); };
+                PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) Complete(false); };
+                Deactivated += (s, e) => Complete(false);
+            }
+            timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+            timer.Tick += (s, e) => Track();
+            timer.Start();
+        }
+
+        private void Track()
+        {
+            if (closed || !IsLoaded) return;
+            var p = Forms.Cursor.Position;
+            var local = dial.PointFromScreen(new Point(p.X, p.Y));
+            double dx = (local.X - dial.ActualWidth/2) / dial.Diameter;
+            double dy = (local.Y - dial.ActualHeight/2) / dial.Diameter;
+            double travel = Math.Sqrt(Math.Pow(p.X-startX, 2) + Math.Pow(p.Y-startY, 2));
+            aim.Track(dial.Items, dx, dy, travel, bounded, Now);
+            dial.Update(aim);
+        }
+
+        public void Complete(bool commit)
+        {
+            if (closed) return;
+            if (commit) Track();
+            closed = true;
+            timer.Stop();
+            var choice = commit ? aim.Selected(dial.Items) : null;
+            Close();
+            if (sound && choice != null) System.Media.SystemSounds.Asterisk.Play();
+            finish(choice);
+        }
+    }
+}

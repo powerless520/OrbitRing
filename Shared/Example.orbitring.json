@@ -1,0 +1,84 @@
+{
+  "format": "OrbitRing",
+  "version": 7,
+  "platform": "macOS",
+  "profile": {
+    "id": "7796BFD7-180B-4F00-B938-AB20D1E5112B",
+    "name": "跨平台示例",
+    "actions": [
+      {
+        "id": "92351B32-0507-4BC1-8260-0E246E241706",
+        "kind": "screenshot",
+        "name": "",
+        "symbol": "",
+        "target": ""
+      },
+      {
+        "id": "DC4DE914-D56A-4E7E-B804-5D98043B8E53",
+        "kind": "folder",
+        "name": "下载",
+        "symbol": "",
+        "target": "~/Downloads"
+      },
+      {
+        "id": "B5A72060-0DD8-465E-9705-1B85BFA57118",
+        "kind": "terminal",
+        "name": "终端",
+        "symbol": "",
+        "target": ""
+      },
+      {
+        "id": "9572D3AE-D27C-480D-9D0D-1586A99D76B2",
+        "kind": "browser",
+        "name": "浏览器",
+        "symbol": "",
+        "target": ""
+      },
+      {
+        "id": "7D27354F-958A-41A6-899C-EA3D3AFEA5CE",
+        "kind": "group",
+        "name": "工作",
+        "symbol": "",
+        "target": "",
+        "children": [
+          {
+            "id": "9604E481-B6DC-483D-80E7-B3F1C116CBD2",
+            "kind": "website",
+            "name": "项目主页",
+            "symbol": "",
+            "target": "https://github.com/powerless520/OrbitRing"
+          },
+          {
+            "id": "1CDF752A-7F4B-4567-AED3-B95DECE63493",
+            "kind": "folder",
+            "name": "文档",
+            "symbol": "",
+            "target": "~/Documents"
+          },
+          {
+            "id": "EF1BAD4C-F905-4403-9259-52F17380A23E",
+            "kind": "unassigned",
+            "name": "编辑器",
+            "symbol": "",
+            "target": ""
+          },
+          {
+            "id": "F9B50DE1-AD77-4B6B-BF10-9D49B9566573",
+            "kind": "window",
+            "name": "左半屏",
+            "symbol": "",
+            "target": "",
+            "placement": "left"
+          }
+        ]
+      },
+      {
+        "id": "3122BE6E-2C93-4F2D-9D6B-9C5B9CAD69D8",
+        "kind": "captureClipboard",
+        "name": "",
+        "symbol": "",
+        "target": ""
+      }
+    ]
+  }
+}

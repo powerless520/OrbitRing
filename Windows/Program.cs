@@ -1,0 +1,147 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Forms = System.Windows.Forms;
+
+[assembly: AssemblyTitle("OrbitRing")]
+[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyFileVersion("2.0.0.0")]
+
+namespace OrbitRing
+{
+    internal sealed class Program : Application
+    {
+        private Settings settings;
+        private Studio studio;
+        private Forms.NotifyIcon tray;
+        private Monitor monitor;
+        private bool checking;
+        private readonly string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OrbitRing");
+
+        [STAThread]
+        public static int Main(string[] args)
+        {
+            bool test = args.Contains("--self-test");
+            bool owner;
+            using (var mutex = new Mutex(true, test ? null : @"Local\OrbitRing.Desktop", out owner)) {
+                if (!owner) { MessageBox.Show("OrbitRing 已在运行，请从系统托盘打开。"); return 0; }
+                var app = new Program { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                if (test) return app.Smoke();
+                try { app.Start(); return app.Run(); }
+                catch (Exception error) { MessageBox.Show(error.Message, "OrbitRing"); return 1; }
+                finally { app.monitor?.Dispose(); app.tray?.Dispose(); }
+            }
+        }
+
+        private void Start()
+        {
+            string path = Path.Combine(directory, "settings.json");
+            settings = File.Exists(path) ? Settings.Load(File.ReadAllBytes(path)) : new Settings();
+            studio = new Studio(settings, Save, CheckUpdate);
+            MainWindow = studio;
+            var menu = new Forms.ContextMenuStrip();
+            menu.Items.Add("打开 OrbitRing", null, (s, e) => ShowEditor());
+            var pause = menu.Items.Add("暂停", null, (s, e) => {
+                settings.paused = !settings.paused; Save(); studio.RefreshStatus();
+            });
+            menu.Opening += (s, e) => pause.Text = settings.paused ? "恢复监听" : "暂停监听";
+            menu.Items.Add("检查更新", null, (s, e) => CheckUpdate());
+            menu.Items.Add("退出", null, (s, e) => {
+                studio.Exiting = true; tray.Visible = false; Shutdown();
+            });
+            tray = new Forms.NotifyIcon {
+                Text = "OrbitRing " + Product.Version, ContextMenuStrip = menu,
+                Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location),
+                Visible = true
+            };
+            tray.DoubleClick += (s, e) => ShowEditor();
+            monitor = new Monitor(settings, () => studio.Busy || Windows.OfType<Snip>().Any(), (item, original) => {
+                Dispatcher.BeginInvoke(new Action(() => {
+                    try { Native.Run(item, original); }
+                    catch (Exception error) {
+                        tray.ShowBalloonTip(2800, "OrbitRing · " + item.Label, error.Message, Forms.ToolTipIcon.Warning);
+                    }
+                }));
+            });
+            ShowEditor();
+        }
+
+        private void ShowEditor()
+        {
+            studio.Show(); studio.WindowState = WindowState.Normal; studio.Activate();
+        }
+
+        private void Save()
+        {
+            try {
+                Directory.CreateDirectory(directory);
+                var path = Path.Combine(directory, "settings.json");
+                byte[] data = Json.Write(settings);
+                if (data.Length > 8 * 1024 * 1024) throw new InvalidOperationException("本机方案超过 8 MB。");
+                File.WriteAllBytes(path + ".tmp", data);
+                if (File.Exists(path)) File.Replace(path + ".tmp", path, null);
+                else File.Move(path + ".tmp", path);
+                studio.Note("设置已保存");
+            } catch (Exception ex) { studio.Note("无法保存设置 · " + ex.Message); }
+        }
+
+        private async void CheckUpdate()
+        {
+            if (checking) return;
+            checking = true;
+            studio.Note("正在检查 GitHub Releases…");
+            try {
+                using (var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+                using (var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(12) })
+                using (var request = new HttpRequestMessage(HttpMethod.Head, Product.Releases + "latest")) {
+                    request.Headers.UserAgent.ParseAdd("OrbitRing/" + Product.Version);
+                    using (var result = await client.SendAsync(request)) {
+                        var location = result.Headers.Location;
+                        Version latest = Product.ReleaseVersion(location);
+                        if (latest == null || (int)result.StatusCode < 300 || (int)result.StatusCode >= 400)
+                            throw new InvalidDataException();
+                        if (latest > Version.Parse(Product.Version)) {
+                            if (MessageBox.Show("发现 OrbitRing " + latest + "，打开 GitHub 发布页？", "OrbitRing",
+                                MessageBoxButton.YesNo) == MessageBoxResult.Yes) Process.Start(new ProcessStartInfo(location.AbsoluteUri) { UseShellExecute = true });
+                        } else MessageBox.Show("当前为最新版本 " + Product.Version, "OrbitRing");
+                    }
+                }
+            } catch { MessageBox.Show("暂时无法检查版本，请稍后再试。", "OrbitRing"); }
+            finally { checking = false; studio.Note("OrbitRing " + Product.Version); }
+        }
+
+        private int Smoke()
+        {
+            int code = 1;
+            try {
+                var config = new Settings();
+                var test = new Studio(config, () => {}, () => {});
+                test.Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(() => {
+                    try {
+                        test.UpdateLayout();
+                        var image = new RenderTargetBitmap((int)test.ActualWidth, (int)test.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                        image.Render(test);
+                        var png = new PngBitmapEncoder();
+                        png.Frames.Add(BitmapFrame.Create(image));
+                        using (var file = File.Create("windows-preview.png")) png.Save(file);
+                        if (image.PixelWidth < 300 || new FileInfo("windows-preview.png").Length < 10000)
+                            throw new InvalidDataException("Editor did not render");
+                        var popup = new Overlay(config.Active.actions, 330, false, false, choice => {});
+                        popup.Show(); popup.UpdateLayout(); popup.Complete(false);
+                        code = 0;
+                    } catch (Exception ex) { File.WriteAllText("smoke-error.txt", ex.ToString()); }
+                    finally { test.Exiting = true; Shutdown(); }
+                }));
+                test.Show(); Run(); return code;
+            } catch (Exception ex) { File.WriteAllText("smoke-error.txt", ex.ToString()); return 1; }
+        }
+    }
+}

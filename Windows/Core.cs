@@ -1,0 +1,285 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
+
+namespace OrbitRing
+{
+    internal static class Product
+    {
+        public const string Version = "2.0.0";
+        public const string Releases = "https://github.com/powerless520/OrbitRing/releases/";
+        public static Version ReleaseVersion(Uri location)
+        {
+            const string prefix = Releases + "tag/v";
+            if (location == null || !location.IsAbsoluteUri || !location.AbsoluteUri.StartsWith(prefix, StringComparison.Ordinal))
+                return null;
+            string text = location.AbsoluteUri.Substring(prefix.Length);
+            Version version;
+            return text.Split('.').Length == 3 && System.Version.TryParse(text, out version) &&
+                version.ToString() == text ? version : null;
+        }
+    }
+
+    [DataContract]
+    internal sealed class Sector
+    {
+        [DataMember] public string id = Guid.NewGuid().ToString();
+        [DataMember] public string kind;
+        [DataMember] public string name = "";
+        [DataMember] public string target = "";
+        [DataMember] public string symbol = "";
+        [DataMember(EmitDefaultValue = false)] public string browserID = null;
+        [DataMember(EmitDefaultValue = false)] public string placement;
+        [DataMember(EmitDefaultValue = false)] public List<Sector> children;
+
+        public static readonly Dictionary<string, string> Titles = new Dictionary<string, string> {
+            {"screenshot","选区截图"}, {"captureClipboard","截到剪贴板"}, {"folder","打开文件夹"},
+            {"terminal","打开终端"}, {"application","打开应用"}, {"browser","默认浏览器"},
+            {"website","打开网址"}, {"window","窗口管理"}, {"trash","回收站"},
+            {"group","二级轮盘"}, {"unassigned","待配置"}
+        };
+        public static readonly Dictionary<string, string> Placements = new Dictionary<string, string> {
+            {"left","左半屏"}, {"right","右半屏"}, {"top","上半屏"}, {"bottom","下半屏"},
+            {"topLeft","左上角"}, {"topRight","右上角"}, {"bottomLeft","左下角"}, {"bottomRight","右下角"},
+            {"maximize","最大化"}, {"center","居中"}, {"previousDisplay","上一屏"},
+            {"nextDisplay","下一屏"}, {"restore","还原窗口"}
+        };
+
+        public Sector(string type, string label = "", string path = "")
+        {
+            kind = type;
+            name = label;
+            target = path;
+            if (kind == "window") placement = "left";
+            if (kind == "group") children = new List<Sector> {
+                new Sector("folder", "下载", "~/Downloads"), new Sector("folder", "桌面", "~/Desktop"),
+                new Sector("folder", "文档", "~/Documents"), new Sector("folder", "主目录", "~")
+            };
+        }
+
+        public string Label {
+            get {
+                if (!string.IsNullOrWhiteSpace(name)) return name.Trim();
+                if (kind == "window" && placement != null && Placements.ContainsKey(placement)) return Placements[placement];
+                return kind != null && Titles.ContainsKey(kind) ? Titles[kind] : "待配置";
+            }
+        }
+
+        public static bool ValidWeb(string text)
+        {
+            Uri uri;
+            return !string.IsNullOrWhiteSpace(text) && !text.Any(char.IsControl) &&
+                !text.Contains("\\") && Uri.TryCreate(text, UriKind.Absolute, out uri) &&
+                (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) &&
+                uri.Host.Length > 0 && uri.UserInfo.Length == 0 && uri.Port > 0;
+        }
+
+        public static bool CommonPath(string path) =>
+            path == "~" || path == "~/Desktop" || path == "~/Documents" || path == "~/Downloads";
+
+        public bool NeedsPath => kind == "folder" || kind == "terminal" || kind == "application" || kind == "website";
+
+        public string InvalidReason {
+            get {
+                if (kind == "unassigned") return "请重新选择此分区的动作。";
+                if (kind == "website") return ValidWeb(target) ? null : "请输入有效的 HTTP 或 HTTPS 网址。";
+                if (kind == "terminal" && string.IsNullOrWhiteSpace(target)) return null;
+                if (kind == "application" || kind == "folder" || kind == "terminal") {
+                    if (kind != "application" && CommonPath(target)) return null;
+                    if (target.Length < 3 || !char.IsLetter(target[0]) || target[1] != ':' ||
+                        (target[2] != '\\' && target[2] != '/') || target.Any(char.IsControl) || target.Contains("\""))
+                        return "请选择本机绝对路径。";
+                    if (kind == "application" && !target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                        return "请选择本机 .exe 程序。";
+                }
+                return null;
+            }
+        }
+
+        // A shared profile never launches an imported executable or interprets a foreign path.
+        public Sector Portable()
+        {
+            bool supported = Titles.ContainsKey(kind) && string.IsNullOrEmpty(browserID);
+            switch (kind) {
+                case "application": supported = false; break;
+                case "folder": supported &= CommonPath(target); break;
+                case "terminal": supported &= target.Length == 0 || CommonPath(target); break;
+                case "window": supported &= placement != null && Placements.ContainsKey(placement); break;
+                case "website":
+                    if (!ValidWeb(target)) throw new InvalidDataException("方案包含无效网址。");
+                    break;
+            }
+            if (!supported) {
+                var placeholder = new Sector("unassigned", string.IsNullOrWhiteSpace(name) ? "待配置" : name);
+                placeholder.symbol = symbol;
+                return placeholder;
+            }
+            return new Sector(kind, name, NeedsPath ? target : "") {
+                symbol = symbol, placement = kind == "window" ? placement : null,
+                children = children?.Select(child => child.Portable()).ToList()
+            };
+        }
+    }
+
+    [DataContract]
+    internal sealed class Profile
+    {
+        [DataMember] public string id = Guid.NewGuid().ToString();
+        [DataMember] public string name;
+        [DataMember] public List<Sector> actions;
+        public Profile(string label, List<Sector> entries) { name = label; actions = entries; }
+        public static Profile Default() => new Profile("通用轮盘", new List<Sector> {
+            new Sector("screenshot"), new Sector("folder","下载","~/Downloads"), new Sector("terminal","终端"),
+            new Sector("browser","浏览器"), new Sector("folder","主目录","~"), new Sector("captureClipboard")
+        });
+
+        public IEnumerable<Sector> All => actions.Concat(actions.Where(a => a.children != null).SelectMany(a => a.children));
+
+        public void Validate(bool imported)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Length > 48 || name.Any(char.IsControl))
+                throw new InvalidDataException("方案名称无效。");
+            ValidateItems(actions, false, imported);
+        }
+
+        private static void ValidateItems(List<Sector> items, bool nested, bool imported)
+        {
+            if (items == null || items.Count < 3 || items.Count > 8) throw new InvalidDataException("每层需要 3 到 8 个分区。");
+            var seen = new HashSet<Guid>();
+            foreach (var item in items) {
+                Guid guid;
+                if (item == null || !Guid.TryParse(item.id, out guid) || !seen.Add(guid) ||
+                    string.IsNullOrEmpty(item.kind) || item.kind.Length > 40 ||
+                    item.name == null || item.name.Length > 128 || item.name.Any(char.IsControl) ||
+                    item.symbol == null || item.symbol.Length > 128 || item.symbol.Any(char.IsControl) ||
+                    item.target == null || Encoding.UTF8.GetByteCount(item.target) > 8192 || item.target.Any(char.IsControl))
+                    throw new InvalidDataException("分区内容无效。");
+                if (item.kind == "group" && !nested) ValidateItems(item.children, true, imported);
+                else if (item.kind == "group" || item.children != null) throw new InvalidDataException("只支持两层轮盘。");
+                if (!imported && (!Sector.Titles.ContainsKey(item.kind) ||
+                    (item.kind == "window" && (item.placement == null || !Sector.Placements.ContainsKey(item.placement)))))
+                    throw new InvalidDataException("未知本机动作。");
+            }
+        }
+    }
+
+    [DataContract]
+    internal sealed class Archive
+    {
+        [DataMember] public string format = "OrbitRing";
+        [DataMember] public int version = 7;
+        [DataMember] public string platform = "windows";
+        [DataMember] public Profile profile;
+
+        public static Profile Import(byte[] data)
+        {
+            var archive = Json.Read<Archive>(data, 512 * 1024);
+            if (archive.format != "OrbitRing" || archive.version < 1 || archive.version > 7 || archive.profile == null ||
+                (archive.version == 7 && archive.platform != "windows" && archive.platform != "macOS"))
+                throw new InvalidDataException("不支持这个方案版本。");
+            archive.profile.Validate(true);
+            Guid old;
+            if (!Guid.TryParse(archive.profile.id, out old)) throw new InvalidDataException("方案标识无效。");
+            return new Profile(archive.profile.name, archive.profile.actions.Select(item => item.Portable()).ToList());
+        }
+
+        public static byte[] Export(Profile profile)
+        {
+            profile.Validate(false);
+            if (profile.All.Any(item => item.kind != "unassigned" && item.InvalidReason != null))
+                throw new InvalidDataException("请先完善方案中的目标地址。");
+            if (profile.name.Length > 24) throw new InvalidDataException("跨平台方案名最多 24 个字符。");
+            var share = new Profile(profile.name, profile.actions.Select(item => item.Portable()).ToList());
+            var data = Json.Write(new Archive { profile = share });
+            if (data.Length > 512 * 1024) throw new InvalidDataException("导出文件超过 512 KB。");
+            return data;
+        }
+    }
+
+    [DataContract]
+    internal sealed class Settings
+    {
+        [DataMember] public List<Profile> profiles = new List<Profile> { Profile.Default() };
+        [DataMember] public int current = 0;
+        [DataMember] public int delay = 220;
+        [DataMember] public int size = 330;
+        [DataMember] public int trigger = 0;
+        [DataMember] public bool sound = true;
+        [DataMember] public bool paused = false;
+        public Profile Active => profiles[current];
+
+        public static Settings Load(byte[] bytes)
+        {
+            var data = Json.Read<Settings>(bytes, 8 * 1024 * 1024);
+            if (data.profiles == null || data.profiles.Count == 0 || data.current < 0 || data.current >= data.profiles.Count)
+                throw new InvalidDataException("本机方案无效。");
+            foreach (var profile in data.profiles) profile.Validate(false);
+            data.trigger = Math.Max(0, Math.Min(2, data.trigger));
+            data.delay = Math.Max(100, Math.Min(600, data.delay));
+            data.size = Math.Max(260, Math.Min(440, data.size));
+            return data;
+        }
+    }
+
+    internal static class Json
+    {
+        public static byte[] Write<T>(T value)
+        {
+            using (var stream = new MemoryStream()) {
+                new DataContractJsonSerializer(typeof(T)).WriteObject(stream, value);
+                return stream.ToArray();
+            }
+        }
+
+        public static T Read<T>(byte[] bytes, int maximum) where T : class
+        {
+            if (bytes == null || bytes.Length == 0 || bytes.Length > maximum) throw new InvalidDataException("文件大小无效。");
+            using (var stream = new MemoryStream(bytes)) {
+                var serializer = new DataContractJsonSerializer(typeof(T),
+                    new DataContractJsonSerializerSettings { MaxItemsInObjectGraph = 40000 });
+                return serializer.ReadObject(stream) as T ?? throw new InvalidDataException("无效 JSON。");
+            }
+        }
+    }
+
+    internal sealed class Aim
+    {
+        public int Index = -1, Branch = -1, Child = -1;
+        private long entered;
+        public static int Direction(double dx, double dy, int count)
+        {
+            var turn = (Math.Atan2(dy, dx) + Math.PI / 2) / (2 * Math.PI);
+            return ((int)Math.Floor(turn * count + 0.5) + count) % count;
+        }
+
+        public void Track(List<Sector> items, double dx, double dy, double distanceFromStart, bool bounded, long ms)
+        {
+            double radius = Math.Sqrt(dx * dx + dy * dy);
+            if (distanceFromStart < 10 || radius <= 0.17 || (bounded && radius > (Branch < 0 ? .50 : .79))) {
+                Index = Branch = Child = -1;
+                return;
+            }
+            if (Branch >= 0 && radius >= .49) {
+                double a = 2 * Math.PI * Branch / items.Count;
+                Child = radius < .51 ? -1 : Direction(dx * Math.Cos(a) + dy * Math.Sin(a),
+                    dy * Math.Cos(a) - dx * Math.Sin(a), items[Branch].children.Count);
+                return;
+            }
+            int next = Direction(dx, dy, items.Count);
+            Child = -1;
+            if (next != Index) { Index = next; Branch = -1; entered = ms; }
+            else if (items[Index].kind == "group" && ms - entered >= 250 && radius <= .5) Branch = Index;
+        }
+
+        public Sector Selected(List<Sector> items)
+        {
+            if (Index < 0) return null;
+            if (items[Index].kind != "group") return items[Index];
+            return Child < 0 ? null : items[Index].children[Child];
+        }
+    }
+}

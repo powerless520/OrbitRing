@@ -8,3 +8,8 @@
 Backups/
 dist/
 *.dmg
+
+Windows/**/bin/
+Windows/**/obj/
+Windows/.vs/
+*.user

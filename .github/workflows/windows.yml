@@ -1,0 +1,41 @@
+name: Windows desktop checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'Windows/**'
+      - 'Shared/**'
+      - '.github/workflows/windows.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Check interchange and gesture behavior
+        run: dotnet run --project Windows/Tests/Tests.csproj -- windows-example.json
+      - name: Build WPF application
+        run: dotnet build Windows/OrbitRing.csproj -c Release -o win-out
+      - name: Launch and render using demo data
+        shell: pwsh
+        run: |
+          $test = Start-Process -FilePath (Resolve-Path 'win-out/OrbitRing.exe') -ArgumentList '--self-test' -PassThru -WorkingDirectory (Get-Location)
+          if (-not $test.WaitForExit(45000)) { throw "Window self-test timed out" }
+          if (Test-Path 'smoke-error.txt') { Get-Content 'smoke-error.txt' }
+          if ($test.ExitCode -ne 0 -or -not (Test-Path 'windows-preview.png')) { throw "Editor failed to render" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-checks
+          path: |
+            windows-example.json
+            windows-preview.png
+            smoke-error.txt
