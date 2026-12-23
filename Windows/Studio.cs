@@ -15,20 +15,20 @@ using Forms = System.Windows.Forms;
 
 namespace OrbitRing
 {
-    internal sealed class Studio : Window
+    internal sealed partial class Studio : Window
     {
         private readonly Settings model;
         private readonly Action save;
         private readonly Grid workspace = new Grid();
         private readonly TextBlock status = Label("", 12, Paint.Muted);
         private readonly string[] triggers = { "左 Alt", "左 Ctrl", "左 Shift" };
-        private bool preferences;
+        private bool preferences, rulesPage;
         private Sector group;
         private int selected;
         private Dial dial;
         private bool previewing;
         public bool Exiting;
-        public bool Busy => previewing || modal || (IsActive && (preferences || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBoxItem));
+        public bool Busy => previewing || modal || (IsActive && (rulesPage || preferences || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBoxItem));
         private bool modal;
         private List<Sector> Items => group == null ? model.Active.actions : group.children;
 
@@ -112,8 +112,9 @@ namespace OrbitRing
             var brand = Line(Label("◉", 26, Paint.Accent, true), Gap(Label("OrbitRing", 21, Paint.Dark, true), 0, 9));
             brand.HorizontalAlignment = HorizontalAlignment.Left;
             header.Children.Add(brand);
-            var navigation = Line(Button("轮盘编辑", () => { preferences = false; Render(); }),
-                Gap(Button("偏好设置", () => { preferences = true; Render(); }), 0, 8),
+            var navigation = Line(Button("轮盘编辑", () => { preferences = rulesPage = false; Render(); }),
+                Gap(Button("轮盘方案", ShowRules), 0, 8),
+                Gap(Button("偏好设置", () => { preferences = true; rulesPage = false; Render(); }), 0, 8),
                 Gap(Button("检查更新", check), 0, 8));
             navigation.HorizontalAlignment = HorizontalAlignment.Center;
             header.Children.Add(navigation);
@@ -142,6 +143,7 @@ namespace OrbitRing
         public void Render()
         {
             workspace.Children.Clear(); refreshStatus();
+            if (rulesPage) { RenderRules(); return; }
             var left = new Grid { Margin = new Thickness(22) };
             var panel = new Border {
                 Background = new RadialGradientBrush(Paint.Color("#E2DEFE"), Paint.Color("#F7F7FE")),
@@ -166,10 +168,19 @@ namespace OrbitRing
             var hint = Label("按住  " + triggers[model.trigger] + "    →    移动选择    →    松开执行", 14, Paint.Muted, true);
             hint.HorizontalAlignment = HorizontalAlignment.Center; hint.VerticalAlignment = VerticalAlignment.Bottom;
             left.Children.Add(hint);
-            var editor = new StackPanel { Margin = new Thickness(28, 24, 28, 16) };
-            Grid.SetColumn(editor, 1); workspace.Children.Add(editor);
+            int pending = model.Active.PendingCount;
+            if (pending > 0 && !preferences) {
+                var locate = Button("定位待配置  " + pending, LocatePending);
+                locate.VerticalAlignment = VerticalAlignment.Bottom;
+                locate.HorizontalAlignment = HorizontalAlignment.Right;
+                left.Children.Add(locate);
+            }
+            var editor = new StackPanel { Margin = new Thickness(25, 21, 20, 16) };
+            var scroller = new ScrollViewer { Content = editor, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            Grid.SetColumn(scroller, 1); workspace.Children.Add(scroller);
             if (preferences) Preferences(editor); else Fields(editor);
-            Note(group == null ? "设置自动保存   ·   关闭窗口后常驻系统托盘，右键托盘图标可退出" : "正在编辑二级轮盘   ·   停留 250 毫秒展开子分区");
+            Note(group == null ? "默认轮盘 · " + model.DefaultProfile.name + "     |     应用规则 " + model.rules.Count +
+                " 条    ·    设置自动保存，关闭窗口后常驻系统托盘" : "正在编辑二级轮盘   ·   停留 250 毫秒展开子分区");
         }
 
         private void Fields(StackPanel right)
@@ -183,10 +194,11 @@ namespace OrbitRing
                 string kind = choices[i];
                 if (kind == item.kind) return;
                 if (item.children != null && !Confirm("更换动作将移除所有子分区。继续吗？")) { Render(); return; }
-                Items[selected] = new Sector(kind);
+                Items[selected] = item.ChangeType(kind);
                 Changed(); Render();
             }, 314), 8));
 
+            if (item.UsesBrowser) BrowserChoice(right, item);
             if (item.NeedsPath) {
                 string prompt = item.kind == "website" ? "完整网址（HTTPS 或 HTTP）" :
                     item.kind == "terminal" ? "工作目录（可选）" : item.kind == "folder" ? "文件夹路径" : "程序路径（.exe）";
@@ -202,7 +214,7 @@ namespace OrbitRing
                 var options = Sector.Placements.Keys.ToList();
                 right.Children.Add(Gap(Choice(options.Select(k => Sector.Placements[k]), options.IndexOf(item.placement),
                     i => { item.placement = options[i]; Changed(); Render(); }, 314), 13));
-            } else {
+            } else if (!item.UsesBrowser) {
                 string help = item.kind == "screenshot" ? "拖动选择屏幕区域，截图将保存到桌面。" :
                     item.kind == "captureClipboard" ? "拖动选择屏幕区域，截图将复制到剪贴板。" :
                     item.kind == "group" ? "先指向分区，待外圈出现后向外移动。" :
@@ -239,12 +251,10 @@ namespace OrbitRing
                 if (!Confirm("从轮盘中移除「" + item.Label + "」？")) return;
                 Items.RemoveAt(selected); selected = Math.Min(selected, Items.Count-1); Changed(); Render();
             }), 0, 9)), 8));
-            right.Children.Add(Gap(Label("轮盘方案", 13, Paint.Muted), 15));
-            right.Children.Add(Gap(Line(Button("重命名", Rename), Gap(Button("删除方案", () => {
-                if (model.profiles.Count == 1) { Note("至少保留一套方案"); return; }
-                if (!Confirm("永久删除此轮盘方案？")) return;
-                model.profiles.RemoveAt(model.current); model.current = 0; Reset();
-            }), 0, 9)), 8));
+            var last = Line(Button("重命名", Rename), Gap(Button("应用规则", ShowRules), 0, 7));
+            if (model.Active != model.DefaultProfile)
+                last.Children.Add(Gap(Button("设为默认", () => SetDefault(model.Active), true), 0, 7));
+            right.Children.Add(Gap(last, 16));
         }
 
         private void Preferences(StackPanel right)
@@ -366,7 +376,8 @@ namespace OrbitRing
                 string basis = profile.name.Length > 18 ? profile.name.Substring(0, 18).TrimEnd() : profile.name;
                 if (basis.Length > 0 && char.IsHighSurrogate(basis[basis.Length-1])) basis = basis.Substring(0, basis.Length-1);
                 for (int n = 2; model.profiles.Any(p => p.name == profile.name); ++n) profile.name = basis + " (" + n + ")";
-                model.profiles.Add(profile); Changed(); Render(); Note("已导入「" + profile.name + "」，请从左上方切换。");
+                model.profiles.Add(profile); model.current = model.profiles.Count - 1;
+                Reset(); Note("已导入「" + profile.name + "」，默认轮盘未改变。待配置 " + pending + " 项。");
             } catch (Exception ex) { MessageBox.Show(this, ex.Message, "导入失败"); }
             finally { modal = false; }
         }

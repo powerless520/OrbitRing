@@ -10,7 +10,7 @@ namespace OrbitRing
 {
     internal static class Product
     {
-        public const string Version = "2.0.0";
+        public const string Version = "2.1.0";
         public const string Releases = "https://github.com/powerless520/OrbitRing/releases/";
         public static Version ReleaseVersion(Uri location)
         {
@@ -38,7 +38,7 @@ namespace OrbitRing
 
         public static readonly Dictionary<string, string> Titles = new Dictionary<string, string> {
             {"screenshot","选区截图"}, {"captureClipboard","截到剪贴板"}, {"folder","打开文件夹"},
-            {"terminal","打开终端"}, {"application","打开应用"}, {"browser","默认浏览器"},
+            {"terminal","打开终端"}, {"application","打开应用"}, {"browser","打开浏览器"},
             {"website","打开网址"}, {"window","窗口管理"}, {"trash","回收站"},
             {"group","二级轮盘"}, {"unassigned","待配置"}
         };
@@ -82,10 +82,33 @@ namespace OrbitRing
             path == "~" || path == "~/Desktop" || path == "~/Documents" || path == "~/Downloads";
 
         public bool NeedsPath => kind == "folder" || kind == "terminal" || kind == "application" || kind == "website";
+        public bool UsesBrowser => kind == "website" || kind == "browser";
+
+        public Sector ChangeType(string type)
+        {
+            var next = new Sector(type) { id = id };
+            if (kind == "unassigned") {
+                next.name = name;
+                next.symbol = symbol;
+            }
+            if (UsesBrowser && next.UsesBrowser) next.browserID = browserID;
+            return next;
+        }
+
+        public void ChooseBrowser(string path, string title, string previousTitle)
+        {
+            if (!UsesBrowser) return;
+            if (kind == "browser" && (string.IsNullOrWhiteSpace(name) || name == "浏览器" ||
+                (!string.IsNullOrEmpty(browserID) && name == previousTitle)))
+                name = string.IsNullOrEmpty(path) ? "浏览器" : title;
+            browserID = string.IsNullOrEmpty(path) ? null : LocalApp.Canonical(path);
+        }
 
         public string InvalidReason {
             get {
                 if (kind == "unassigned") return "请重新选择此分区的动作。";
+                if (!string.IsNullOrEmpty(browserID) && (!UsesBrowser || LocalApp.Canonical(browserID) == null))
+                    return "指定浏览器路径无效，请重新选择。";
                 if (kind == "website") return ValidWeb(target) ? null : "请输入有效的 HTTP 或 HTTPS 网址。";
                 if (kind == "terminal" && string.IsNullOrWhiteSpace(target)) return null;
                 if (kind == "application" || kind == "folder" || kind == "terminal") {
@@ -138,6 +161,18 @@ namespace OrbitRing
         });
 
         public IEnumerable<Sector> All => actions.Concat(actions.Where(a => a.children != null).SelectMany(a => a.children));
+        public int PendingCount => All.Count(item => item.kind == "unassigned");
+        public bool LocatePending(out Sector group, out int index)
+        {
+            group = null;
+            index = actions.FindIndex(s => s.kind == "unassigned");
+            if (index >= 0) return true;
+            foreach (var parent in actions.Where(s => s.kind == "group")) {
+                index = parent.children.FindIndex(s => s.kind == "unassigned");
+                if (index >= 0) { group = parent; return true; }
+            }
+            return false;
+        }
 
         public void Validate(bool imported)
         {
@@ -200,24 +235,128 @@ namespace OrbitRing
         }
     }
 
+    internal static class LocalApp
+    {
+        public static readonly StringComparer Comparer = StringComparer.OrdinalIgnoreCase;
+
+        // Use the full executable path, never just a filename. This also makes rule
+        // matching deterministic when the same app has several installed editions.
+        public static string Canonical(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input) || input.Length > 32767 || input.Any(char.IsControl)) return null;
+            string path = input.Trim().Replace('/', '\\');
+            if (path.Length < 8 || path[1] != ':' || path[2] != '\\' ||
+                !((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) ||
+                !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return null;
+            var segments = path.Substring(3).Split('\\');
+            if (segments.Any(part => string.IsNullOrWhiteSpace(part) || part.EndsWith(".") || part.EndsWith(" ") ||
+                part.IndexOfAny(new[] { ':', '"', '*', '?', '<', '>', '|' }) >= 0)) return null;
+            return path;
+        }
+    }
+
+    internal sealed class Browser
+    {
+        public readonly string Path;
+        public readonly string Name;
+        public Browser(string path, string name) { Path = path; Name = name; }
+
+        public static Browser Resolve(IEnumerable<Browser> installed, string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            var choice = installed.FirstOrDefault(b => LocalApp.Comparer.Equals(b.Path, LocalApp.Canonical(id)));
+            if (choice == null) throw new InvalidOperationException("指定的浏览器已不可用。请重新选择，不会改用其他浏览器。");
+            return choice;
+        }
+
+        public static string WebArgument(string address)
+        {
+            if (!Sector.ValidWeb(address)) throw new InvalidDataException("无效网址。");
+            // One absolute HTTP(S) URI, no registry command line or shell expansion.
+            return "\"" + new Uri(address).AbsoluteUri.Replace("\"", "%22") + "\"";
+        }
+    }
+
+    [DataContract]
+    internal sealed class AppRule
+    {
+        [DataMember] public string executable;
+        // Null means explicitly disabled. No matching rule means use the default.
+        [DataMember] public string profileID;
+    }
+
     [DataContract]
     internal sealed class Settings
     {
         [DataMember] public List<Profile> profiles = new List<Profile> { Profile.Default() };
         [DataMember] public int current = 0;
+        [DataMember] public string defaultID;
+        [DataMember] public List<AppRule> rules = new List<AppRule>();
         [DataMember] public int delay = 220;
         [DataMember] public int size = 330;
         [DataMember] public int trigger = 0;
         [DataMember] public bool sound = true;
         [DataMember] public bool paused = false;
         public Profile Active => profiles[current];
+        public Profile DefaultProfile => profiles.FirstOrDefault(p => p.id == defaultID) ?? profiles[0];
+
+        public Settings() { defaultID = profiles[0].id; }
+
+        public Profile Resolve(string application)
+        {
+            if (paused) return null;
+            if (rules.Count == 0) return DefaultProfile;
+            string key = LocalApp.Canonical(application);
+            if (key == null) return null;
+            var rule = rules.FirstOrDefault(r => LocalApp.Comparer.Equals(r.executable, key));
+            if (rule == null) return DefaultProfile;
+            if (rule.profileID == null) return null;
+            return profiles.FirstOrDefault(p => p.id == rule.profileID) ?? DefaultProfile;
+        }
+
+        public void Bind(string application, string profileID)
+        {
+            var key = LocalApp.Canonical(application);
+            if (key == null || (profileID != null && !profiles.Any(p => p.id == profileID)))
+                throw new InvalidDataException("请选择有效的本机程序和方案。");
+            var rule = rules.FirstOrDefault(r => LocalApp.Comparer.Equals(r.executable, key));
+            if (rule == null) {
+                rule = new AppRule { executable = key };
+                rules.Add(rule);
+            }
+            rule.profileID = profileID;
+        }
+
+        public bool DeleteActive()
+        {
+            if (profiles.Count <= 1 || Active == DefaultProfile) return false;
+            var deleting = Active;
+            rules.RemoveAll(r => r.profileID == deleting.id);
+            profiles.Remove(deleting);
+            current = profiles.IndexOf(DefaultProfile);
+            return true;
+        }
 
         public static Settings Load(byte[] bytes)
         {
             var data = Json.Read<Settings>(bytes, 8 * 1024 * 1024);
             if (data.profiles == null || data.profiles.Count == 0 || data.current < 0 || data.current >= data.profiles.Count)
                 throw new InvalidDataException("本机方案无效。");
-            foreach (var profile in data.profiles) profile.Validate(false);
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var profile in data.profiles) {
+                if (profile == null || !Guid.TryParse(profile.id, out _) || !ids.Add(profile.id))
+                    throw new InvalidDataException("本机方案标识无效。");
+                profile.Validate(false);
+            }
+            // v2.0 used the selected editor index as the effective global profile.
+            if (!data.profiles.Any(p => p.id == data.defaultID)) data.defaultID = data.Active.id;
+            var saved = data.rules ?? new List<AppRule>();
+            data.rules = new List<AppRule>();
+            foreach (var rule in saved) {
+                if (rule != null && LocalApp.Canonical(rule.executable) != null &&
+                    (rule.profileID == null || data.profiles.Any(p => p.id == rule.profileID)))
+                    data.Bind(rule.executable, rule.profileID);
+            }
             data.trigger = Math.Max(0, Math.Min(2, data.trigger));
             data.delay = Math.Max(100, Math.Min(600, data.delay));
             data.size = Math.Max(260, Math.Min(440, data.size));

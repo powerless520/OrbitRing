@@ -48,4 +48,6 @@ jobs:
           path: |
             windows-example.json
             windows-preview.png
+            windows-rules.png
+            windows-browser.png
             smoke-error.txt

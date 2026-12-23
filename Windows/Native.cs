@@ -7,6 +7,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace OrbitRing
@@ -24,6 +25,10 @@ namespace OrbitRing
         [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int cmd);
         [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(
+            IntPtr handle, uint flags, StringBuilder name, ref int length);
+        [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
         [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
         [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
         private static extern int AssocQueryString(uint flags, int str, string association, string extra, StringBuilder result, ref uint size);
@@ -62,12 +67,73 @@ namespace OrbitRing
             }
         }
 
-        private static string DefaultBrowser()
+        // Look up only the app owning the window at the start of this hold.
+        public static string ExecutableFor(IntPtr window)
+        {
+            uint pid;
+            if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out pid) == 0 || pid == 0) return null;
+            const uint QueryLimitedInformation = 0x1000;
+            IntPtr process = OpenProcess(QueryLimitedInformation, false, pid);
+            if (process == IntPtr.Zero) return null;
+            try {
+                int length = 32768;
+                var name = new StringBuilder(length);
+                return QueryFullProcessImageName(process, 0, name, ref length) ? LocalApp.Canonical(name.ToString()) : null;
+            } finally { CloseHandle(process); }
+        }
+
+        private static string AssociatedExecutable(string association, uint flags)
         {
             uint size = 4096;
             var result = new StringBuilder((int)size);
-            if (AssocQueryString(0x1000, 2, "https", "open", result, ref size) == 0 && File.Exists(result.ToString()))
-                return result.ToString();
+            if (AssocQueryString(flags, 2, association, "open", result, ref size) != 0) return null;
+            var path = LocalApp.Canonical(result.ToString());
+            return path != null && File.Exists(path) ? path : null;
+        }
+
+        public static string SystemBrowser() => AssociatedExecutable("https", 0x1000);
+
+        public static List<Browser> Browsers()
+        {
+            var paths = new HashSet<string>(LocalApp.Comparer);
+            var system = SystemBrowser();
+            if (system != null) paths.Add(system);
+            foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
+            foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 }) {
+                try {
+                    using (var root = RegistryKey.OpenBaseKey(hive, view))
+                    using (var clients = root.OpenSubKey(@"SOFTWARE\Clients\StartMenuInternet")) {
+                        if (clients == null) continue;
+                        foreach (var key in clients.GetSubKeyNames()) {
+                            using (var schemes = clients.OpenSubKey(key + @"\Capabilities\URLAssociations")) {
+                                string id = schemes?.GetValue("https") as string;
+                                if (string.IsNullOrWhiteSpace(id) || schemes.GetValue("http") == null) continue;
+                                // Resolve only registered executables. Never evaluate shell commands or icon paths.
+                                var path = AssociatedExecutable(id, 0);
+                                if (path != null) paths.Add(path);
+                            }
+                        }
+                    }
+                } catch (UnauthorizedAccessException) { }
+                  catch (System.Security.SecurityException) { }
+                  catch (IOException) { }
+            }
+            return paths.Select(p => new Browser(p, DisplayName(p))).OrderBy(b => b.Name).ToList();
+        }
+
+        public static string DisplayName(string path)
+        {
+            try {
+                var name = FileVersionInfo.GetVersionInfo(path).ProductName;
+                if (!string.IsNullOrWhiteSpace(name) && !name.Any(char.IsControl) && name.Length <= 80) return name;
+            } catch (Exception) { }
+            return Path.GetFileNameWithoutExtension(path);
+        }
+
+        private static string DefaultBrowser()
+        {
+            string path = SystemBrowser();
+            if (path != null) return path;
             throw new InvalidOperationException("没有找到默认浏览器。请在 Windows 中设置默认浏览器，或改用「打开应用」。");
         }
 
@@ -76,6 +142,8 @@ namespace OrbitRing
             string problem = sector.InvalidReason;
             if (problem != null) throw new InvalidOperationException(problem);
             string value = Expand(sector.target);
+            var browser = sector.UsesBrowser && !string.IsNullOrEmpty(sector.browserID)
+                ? Browser.Resolve(Browsers(), sector.browserID) : null;
             switch (sector.kind) {
                 case "screenshot": case "captureClipboard":
                     new Snip(sector.kind == "captureClipboard").Show(); return;
@@ -88,11 +156,13 @@ namespace OrbitRing
                     Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/D") {
                         WorkingDirectory = value, UseShellExecute = false }); return;
                 case "application": case "browser":
-                    string app = sector.kind == "browser" ? DefaultBrowser() : value;
+                    string app = sector.kind == "browser" ? (browser?.Path ?? DefaultBrowser()) : value;
                     if (!File.Exists(app)) throw new FileNotFoundException("找不到指定程序。");
                     Process.Start(new ProcessStartInfo(app) { UseShellExecute = false }); return;
                 case "website":
-                    Process.Start(new ProcessStartInfo(new Uri(value).AbsoluteUri) { UseShellExecute = true }); return;
+                    if (browser == null) Process.Start(new ProcessStartInfo(new Uri(value).AbsoluteUri) { UseShellExecute = true });
+                    else Process.Start(new ProcessStartInfo(browser.Path, Browser.WebArgument(value)) { UseShellExecute = false });
+                    return;
                 case "trash":
                     Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
                         "shell:RecycleBinFolder") { UseShellExecute = false }); return;
@@ -184,6 +254,7 @@ namespace OrbitRing
         private bool held, interrupted;
         private readonly Stopwatch watch = new Stopwatch();
         private Overlay overlay;
+        private Profile heldProfile;
 
         public Monitor(Settings settings, Func<bool> blocked, Action<Sector, IntPtr> finished)
         {
@@ -210,6 +281,11 @@ namespace OrbitRing
                 foreground = Native.GetForegroundWindow();
                 interrupted = settings.paused || blocked() || foreground == IntPtr.Zero;
                 if (!interrupted) {
+                    string path = settings.rules.Count == 0 ? null : Native.ExecutableFor(foreground);
+                    heldProfile = settings.Resolve(path);
+                    interrupted = heldProfile == null;
+                }
+                if (!interrupted) {
                     watch.Restart();
                     IntPtr module = GetModuleHandle(null);
                     keyHook = SetWindowsHookExW(13, keyboard, module, 0);
@@ -227,12 +303,12 @@ namespace OrbitRing
                 ReleaseHooks();
                 var active = overlay;
                 overlay = null;
-                if (!down) held = false;
+                if (!down) { held = false; heldProfile = null; }
                 active?.Complete(!interrupted && !down);
                 return;
             }
             if (overlay == null && watch.ElapsedMilliseconds >= settings.delay) {
-                overlay = new Overlay(settings.Active.actions, settings.size, false, settings.sound, item => {
+                overlay = new Overlay(heldProfile.actions, settings.size, false, settings.sound, item => {
                     if (item != null) finished(item, foreground);
                 });
                 overlay.Show();

@@ -22,7 +22,7 @@ internal static class Tests
     {
         var url = Product.Releases + "tag/v";
         Check(Product.ReleaseVersion(new Uri(url + "2.0.0")).Equals(new Version(2,0,0)), "valid release");
-        Check(Product.ReleaseVersion(new Uri(url + "2.0.1")) > Version.Parse(Product.Version), "new release");
+        Check(Product.ReleaseVersion(new Uri(url + "99.0.0")) > Version.Parse(Product.Version), "new release");
         foreach (string input in new[] { url+"1.2",url+"3.0.1-beta",url+"2.1.2?param=x", "https://example.org/tag/v9.0.0" })
             Check(Product.ReleaseVersion(new Uri(input)) == null, "reject unexpected release " + input);
         var defaults = new Settings();
@@ -77,7 +77,79 @@ internal static class Tests
         foreach (var link in new[] {"file:///demo.exe", "javascript:test", "https://x:y@example.org", "http://", "abc"})
             Check(!Sector.ValidWeb(link), "unsafe link");
         Check(Sector.ValidWeb("https://example.org/?a=2&b=3"), "web");
+        ContextTests();
         Console.WriteLine("OrbitRing Windows core checks passed: " + count);
         return 0;
+    }
+
+    private static void ContextTests()
+    {
+        var model = new Settings();
+        var global = model.Active;
+        var work = Profile.Default();
+        work.name = "工作";
+        model.profiles.Add(work);
+        model.current = 1;
+        Check(model.DefaultProfile == global && model.Active == work, "editing does not switch global layout");
+        model.defaultID = null;
+        model.rules = null;
+        model = Settings.Load(Json.Write(model));
+        Check(model.DefaultProfile.id == work.id && model.rules.Count == 0, "upgrade from version 2.0");
+        model.defaultID = global.id;
+        const string code = @"C:\Tools\Editor.exe", other = @"C:\Elsewhere\Editor.exe";
+        Check(model.Resolve(null).id == global.id, "no rules uses default");
+        model.Bind(code, work.id);
+        Check(model.Resolve(@"c:/TOOLS/editor.exe").id == work.id, "case insensitive full path");
+        Check(model.Resolve(other).id == global.id, "same base name is not a match");
+        Check(model.Resolve(null) == null, "unresolved target does not bypass exclusions");
+        model.Bind(code.ToUpperInvariant(), null);
+        Check(model.Resolve(code) == null && model.rules.Count == 1, "disabled rule replaces binding");
+        model.Bind(other, work.id);
+        model = Settings.Load(Json.Write(model));
+        Check(model.Resolve(other).id == work.id && model.Resolve(code) == null, "rules survive restart");
+        model.paused = true;
+        Check(model.Resolve(other) == null, "pause overrides app binding");
+        model.paused = false;
+        model.Active.name = "改名测试";
+        Check(model.Resolve(other).name == "改名测试", "rename preserves bindings");
+        Check(!Encoding.UTF8.GetString(Archive.Export(model.Active)).Contains("Editor.exe"), "rules stay local");
+        Check(model.DeleteActive() && model.Resolve(other).id == global.id, "delete removes only linked rules");
+        Check(model.Resolve(code) == null && !model.DeleteActive(), "preserve exclusions and default");
+        foreach (string bad in new[] {null, "App.exe", @"\\host\share\App.exe", "C:/../test.exe",
+                                       "C:/tools/test.exe -s", "C:/Tools/file.txt", "C:/file.exe:foo.exe"})
+            Invalid(() => model.Bind(bad, null));
+        Invalid(() => model.Bind(code, "no-such-profile"));
+
+        const string exe = @"C:\Demo Browser\browser.exe";
+        var installed = new[] { new Browser(exe, "Demo Browser") };
+        Check(Browser.Resolve(installed, null) == null, "default browser follows OS");
+        Check(Browser.Resolve(installed, exe.ToUpperInvariant()).Name == "Demo Browser", "explicit browser");
+        bool blocked = false;
+        try { Browser.Resolve(installed, other); } catch (InvalidOperationException) { blocked = true; }
+        Check(blocked, "missing browser cannot fall back silently");
+        var browser = new Sector("browser", "浏览器");
+        browser.ChooseBrowser(exe, installed[0].Name, null);
+        Check(browser.Label == "Demo Browser" && browser.InvalidReason == null, "automatic caption");
+        var web = browser.ChangeType("website");
+        web.target = "https://example.org/path?q=C++&x=1#fragment";
+        web.name = "测试站点";
+        web.ChooseBrowser(exe, "Demo Browser", null);
+        Check(web.browserID == exe && web.name == "测试站点", "target and label remain independent");
+        Check(web.ChangeType("folder").browserID == null, "clear browser override on change of action");
+        Check(Browser.WebArgument(web.target) == "\"" + web.target + "\"", "URL is a single argument");
+        Invalid(() => Browser.WebArgument("file:///C:/bad.exe"));
+        var nested = Profile.Default();
+        nested.actions[2] = new Sector("group");
+        nested.actions[2].children[1] = web;
+        byte[] bytes = Archive.Export(nested);
+        Check(!Encoding.UTF8.GetString(bytes).Contains("browser.exe"), "executable never enters shared data");
+        var imported = Archive.Import(bytes);
+        Sector parent; int index;
+        Check(imported.PendingCount == 1 && imported.LocatePending(out parent, out index) == true,
+              "pending items counted");
+        imported.LocatePending(out parent, out index);
+        Check(parent == imported.actions[2] && index == 1, "locate unresolved submenu item");
+        var fixedItem = parent.children[index].ChangeType("website");
+        Check(fixedItem.name == "测试站点" && fixedItem.browserID == null && fixedItem.target == "", "safe rebinding");
     }
 }

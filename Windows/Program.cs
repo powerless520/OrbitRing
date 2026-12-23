@@ -12,8 +12,8 @@ using System.Windows.Media.Imaging;
 using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("OrbitRing")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
 
 namespace OrbitRing
 {
@@ -52,7 +52,17 @@ namespace OrbitRing
             var pause = menu.Items.Add("暂停", null, (s, e) => {
                 settings.paused = !settings.paused; Save(); studio.RefreshStatus();
             });
-            menu.Opening += (s, e) => pause.Text = settings.paused ? "恢复监听" : "暂停监听";
+            var profiles = new Forms.ToolStripMenuItem("默认轮盘");
+            menu.Items.Add(profiles);
+            menu.Opening += (s, e) => {
+                pause.Text = settings.paused ? "恢复监听" : "暂停监听";
+                profiles.DropDownItems.Clear();
+                foreach (var profile in settings.profiles) {
+                    var entry = new Forms.ToolStripMenuItem(profile.name) { Checked = profile == settings.DefaultProfile };
+                    entry.Click += (sender, args) => studio.SetDefault(profile);
+                    profiles.DropDownItems.Add(entry);
+                }
+            };
             menu.Items.Add("检查更新", null, (s, e) => CheckUpdate());
             menu.Items.Add("退出", null, (s, e) => {
                 studio.Exiting = true; tray.Visible = false; Shutdown();
@@ -127,14 +137,28 @@ namespace OrbitRing
                 test.Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(() => {
                     try {
                         test.UpdateLayout();
-                        var content = (FrameworkElement)test.Content;
-                        var image = new RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-                        image.Render(content);
-                        var png = new PngBitmapEncoder();
-                        png.Frames.Add(BitmapFrame.Create(image));
-                        using (var file = File.Create("windows-preview.png")) png.Save(file);
-                        if (image.PixelWidth < 300 || new FileInfo("windows-preview.png").Length < 10000)
-                            throw new InvalidDataException("Editor did not render");
+                        Snapshot(test, "windows-preview.png");
+                        var work = Profile.Default(); work.name = "开发工具";
+                        config.profiles.Add(work);
+                        config.Bind(@"C:\SampleApps\Code.exe", work.id);
+                        config.Bind(@"C:\SampleApps\Game.exe", null);
+                        config.current = 1;
+                        test.ShowRules();
+                        Snapshot(test, "windows-rules.png");
+                        test.ShowBrowser();
+                        Snapshot(test, "windows-browser.png");
+                        var browsers = Native.Browsers();
+                        Console.WriteLine("Registered browsers resolved: " + browsers.Count);
+                        foreach (var browser in browsers) {
+                            if (!File.Exists(browser.Path) || Browser.Resolve(browsers, browser.Path) == null)
+                                throw new InvalidDataException("Invalid browser registration");
+                        }
+                        var own = Native.ExecutableFor(new System.Windows.Interop.WindowInteropHelper(test).Handle);
+                        if (own == null || !File.Exists(own)) throw new InvalidDataException("Cannot resolve test window");
+                        config.Bind(own, work.id);
+                        if (config.Resolve(own) != work) throw new InvalidDataException("Incorrect test app route");
+                        config.Bind(own, null);
+                        if (config.Resolve(own) != null) throw new InvalidDataException("Exclusion ignored");
                         var popup = new Overlay(config.Active.actions, 330, false, false, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
                         code = 0;
@@ -143,6 +167,19 @@ namespace OrbitRing
                 }));
                 test.Show(); Run(); return code;
             } catch (Exception ex) { File.WriteAllText("smoke-error.txt", ex.ToString()); return 1; }
+        }
+
+        private static void Snapshot(Studio test, string path)
+        {
+            test.UpdateLayout();
+            var content = (FrameworkElement)test.Content;
+            var image = new RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            image.Render(content);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(image));
+            using (var file = File.Create(path)) png.Save(file);
+            if (image.PixelWidth < 300 || new FileInfo(path).Length < 10000)
+                throw new InvalidDataException("Editor did not render: " + path);
         }
     }
 }
