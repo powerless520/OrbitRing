@@ -1,84 +1,85 @@
 {
-  "format": "OrbitRing",
-  "version": 7,
-  "platform": "macOS",
-  "profile": {
-    "id": "7796BFD7-180B-4F00-B938-AB20D1E5112B",
-    "name": "跨平台示例",
-    "actions": [
+  "format" : "OrbitRing",
+  "platform" : "macOS",
+  "portable" : true,
+  "profile" : {
+    "actions" : [
       {
-        "id": "92351B32-0507-4BC1-8260-0E246E241706",
-        "kind": "screenshot",
-        "name": "",
-        "symbol": "",
-        "target": ""
+        "id" : "B5D86D54-D47F-46E4-81B5-B45C8A53BA46",
+        "kind" : "screenshot",
+        "name" : "",
+        "symbol" : "",
+        "target" : ""
       },
       {
-        "id": "DC4DE914-D56A-4E7E-B804-5D98043B8E53",
-        "kind": "folder",
-        "name": "下载",
-        "symbol": "",
-        "target": "~/Downloads"
+        "id" : "415A8143-8520-4F84-B880-B683027CC6A0",
+        "kind" : "folder",
+        "name" : "下载",
+        "symbol" : "",
+        "target" : "~/Downloads"
       },
       {
-        "id": "B5A72060-0DD8-465E-9705-1B85BFA57118",
-        "kind": "terminal",
-        "name": "终端",
-        "symbol": "",
-        "target": ""
+        "id" : "D415B4CD-AE83-4331-823E-BE785A89D18A",
+        "kind" : "terminal",
+        "name" : "终端",
+        "symbol" : "",
+        "target" : ""
       },
       {
-        "id": "9572D3AE-D27C-480D-9D0D-1586A99D76B2",
-        "kind": "browser",
-        "name": "浏览器",
-        "symbol": "",
-        "target": ""
+        "id" : "1CB431AC-904F-48CC-9CBF-3A980F027E31",
+        "kind" : "browser",
+        "name" : "浏览器",
+        "symbol" : "",
+        "target" : ""
       },
       {
-        "id": "7D27354F-958A-41A6-899C-EA3D3AFEA5CE",
-        "kind": "group",
-        "name": "工作",
-        "symbol": "",
-        "target": "",
-        "children": [
+        "children" : [
           {
-            "id": "9604E481-B6DC-483D-80E7-B3F1C116CBD2",
-            "kind": "website",
-            "name": "项目主页",
-            "symbol": "",
-            "target": "https://github.com/powerless520/OrbitRing"
+            "id" : "D567D116-AD39-4BC6-8E1B-85C0EECA5E7F",
+            "kind" : "website",
+            "name" : "项目主页",
+            "symbol" : "",
+            "target" : "https://github.com/powerless520/OrbitRing"
           },
           {
-            "id": "1CDF752A-7F4B-4567-AED3-B95DECE63493",
-            "kind": "folder",
-            "name": "文档",
-            "symbol": "",
-            "target": "~/Documents"
+            "id" : "66BE3D7A-D9C7-4C58-BAE5-2C803610E332",
+            "kind" : "folder",
+            "name" : "文档",
+            "symbol" : "",
+            "target" : "~/Documents"
           },
           {
-            "id": "EF1BAD4C-F905-4403-9259-52F17380A23E",
-            "kind": "unassigned",
-            "name": "编辑器",
-            "symbol": "",
-            "target": ""
+            "id" : "41EE20E9-F63C-4365-95A9-788C0DC9DCDD",
+            "kind" : "unassigned",
+            "name" : "编辑器",
+            "symbol" : "",
+            "target" : ""
           },
           {
-            "id": "F9B50DE1-AD77-4B6B-BF10-9D49B9566573",
-            "kind": "window",
-            "name": "左半屏",
-            "symbol": "",
-            "target": "",
-            "placement": "left"
+            "id" : "06AA96DB-C019-4B9C-A953-ADA9F699A1A8",
+            "kind" : "window",
+            "name" : "左半屏",
+            "placement" : "left",
+            "symbol" : "",
+            "target" : ""
           }
-        ]
+        ],
+        "id" : "EB7E22A0-04FC-4D59-B556-1E633497DA55",
+        "kind" : "group",
+        "name" : "工作",
+        "symbol" : "",
+        "target" : ""
       },
       {
-        "id": "3122BE6E-2C93-4F2D-9D6B-9C5B9CAD69D8",
-        "kind": "captureClipboard",
-        "name": "",
-        "symbol": "",
-        "target": ""
+        "id" : "B823DCE8-AD70-4698-BF9A-8DF1232854B9",
+        "kind" : "captureClipboard",
+        "name" : "",
+        "symbol" : "",
+        "target" : ""
       }
-    ]
-  }
+    ],
+    "id" : "7850383E-FC46-44A3-ABF1-5A8B703498B7",
+    "name" : "跨平台示例"
+  },
+  "version" : 7
 }

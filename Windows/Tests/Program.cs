@@ -51,7 +51,7 @@ internal static class Tests
         Check(aim.Selected(items).target == "~/Desktop", "child direction");
         aim.Track(items, 0, 0, 0, false, 270);
         Check(aim.Selected(items) == null, "cancel");
-        var profile = Archive.Import(File.ReadAllBytes("Shared/Example.orbitring.json"));
+        var profile = Archive.Import(File.ReadAllBytes(args.Length > 1 ? args[1] : "Shared/Example.orbitring.json"));
         Check(profile.actions[4].children[3].placement=="left" && profile.actions[4].children[2].kind=="unassigned", "fixture");
         Check(profile.actions[1].target == "~/Downloads" && profile.actions[0].kind == "screenshot", "paths");
         var converted = Archive.Export(profile);

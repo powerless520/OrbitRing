@@ -19,7 +19,6 @@ namespace OrbitRing
     {
         private readonly Settings model;
         private readonly Action save;
-        private readonly Action check;
         private readonly Grid workspace = new Grid();
         private readonly TextBlock status = Label("", 12, Paint.Muted);
         private readonly string[] triggers = { "左 Alt", "左 Ctrl", "左 Shift" };
@@ -95,14 +94,16 @@ namespace OrbitRing
 
         public Studio(Settings model, Action save, Action check)
         {
-            this.model = model; this.save = save; this.check = check;
+            this.model = model; this.save = save;
             Title = "OrbitRing  " + Product.Version;
             Width = Math.Min(1000, SystemParameters.WorkArea.Width - 24);
             Height = Math.Min(712, SystemParameters.WorkArea.Height - 24);
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             FontFamily = Paint.Font; Background = Paint.White;
-            var root = new Grid { Width = 980, Height = 650 };
-            Content = new Viewbox { Child = root, Stretch = Stretch.Uniform };
+            var root = new Grid { Width = 980, Height = 650, Background = Paint.White };
+            Content = new Border {
+                Background = Paint.White, Child = new Viewbox { Child = root, Stretch = Stretch.Uniform }
+            };
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(68) });
             root.RowDefinitions.Add(new RowDefinition());
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(33) });

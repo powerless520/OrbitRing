@@ -179,6 +179,7 @@ namespace OrbitRing
         private readonly Func<bool> blocked;
         private readonly Action<Sector, IntPtr> finished;
         private readonly Callback keyboard, mouse;
+        private static readonly int[] Keys = { 0xA4, 0xA2, 0xA0 };
         private IntPtr keyHook, mouseHook, foreground;
         private bool held, interrupted;
         private readonly Stopwatch watch = new Stopwatch();
@@ -201,8 +202,7 @@ namespace OrbitRing
 
         private void Tick(object sender, EventArgs args)
         {
-            int[] keys = { 0xA4, 0xA2, 0xA0 };
-            int trigger = keys[settings.trigger];
+            int trigger = Keys[settings.trigger];
             bool down = Native.Pressed(trigger);
             if (!held && !down) return;
             if (down && !held) {
@@ -220,7 +220,7 @@ namespace OrbitRing
             if (settings.paused || blocked() || foreground != Native.GetForegroundWindow() ||
                 Native.Pressed(1) || Native.Pressed(2) || Native.Pressed(4) || Native.Pressed(27) ||
                 Native.Pressed(0x5B) || Native.Pressed(0x5C) || Native.Pressed(0xA1) ||
-                Native.Pressed(0xA3) || Native.Pressed(0xA5) || keys.Any(k => k != trigger && Native.Pressed(k)))
+                Native.Pressed(0xA3) || Native.Pressed(0xA5) || Keys.Any(k => k != trigger && Native.Pressed(k)))
                 interrupted = true;
 
             if (interrupted || !down) {
