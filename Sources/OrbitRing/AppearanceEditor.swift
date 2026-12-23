@@ -1,9 +1,12 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct AppearanceEditor: View {
     @ObservedObject var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @State private var proposed: ThemeArchive?
+    @State private var fileError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
@@ -57,14 +60,51 @@ struct AppearanceEditor: View {
             }
             Spacer(minLength: 0)
             Color.line.frame(height: 1)
-            HStack {
+            HStack(spacing: 7) {
                 Button { model.showsSounds = true } label: {
-                    Label("自定义音效", systemImage: "waveform")
+                    Label("音效", systemImage: "waveform")
                 }.buttonStyle(StudioButton())
                 Spacer()
-                Text("更改自动保存").font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
+                Button("导入主题") { importTheme() }.buttonStyle(StudioButton())
+                Button("导出主题") { exportTheme() }.buttonStyle(StudioButton())
             }
         }
+        .sheet(item: $proposed) { archive in
+            ThemeReview(archive: archive, config: model.config, items: model.items) {
+                model.config = archive.applying(to: model.config)
+                proposed = nil
+                model.replay()
+                model.showToast("已应用「\(archive.theme.title)」主题")
+            }
+        }
+        .alert("无法处理主题", isPresented: Binding(get: { fileError != nil }, set: { _ in fileError = nil })) {
+            Button("好") { fileError = nil }
+        } message: { Text(fileError ?? "") }
+    }
+
+    private func importTheme() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "预览主题"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { proposed = try ThemeArchive.read(url) }
+        catch { fileError = error.localizedDescription }
+    }
+
+    private func exportTheme() {
+        let archive = ThemeArchive(model.config)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "OrbitRing-\(archive.theme.rawValue).theme.json"
+        panel.message = "导出跨平台外观与内置音色。不会包含轮盘方案、自定义音频或文件路径。"
+        panel.prompt = "导出"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try archive.encoded().write(to: url, options: .atomic)
+            model.showToast("主题已导出")
+        } catch { fileError = error.localizedDescription }
     }
 
     private var customPicker: some View {
@@ -231,5 +271,50 @@ struct MiniWheel: View {
                 }
         }.frame(width: size, height: size)
             .shadow(color: theme == .neon ? paint.light.opacity(0.5) : Color.ink.opacity(0.17), radius: 3, y: 1)
+    }
+}
+
+struct ThemeReview: View {
+    let archive: ThemeArchive
+    let config: Configuration
+    let items: [RingAction]
+    let apply: () -> Void
+    @State private var replay = 0
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        let candidate = archive.applying(to: config)
+        let accent = archive.customRGB.map { String(format: "#%06X", $0) } ?? archive.tint.title
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("预览主题").font(.system(size: 19, weight: .bold))
+                Spacer()
+                Text(archive.theme.title).foregroundStyle(Color.secondaryInk)
+            }
+            ZStack {
+                WheelBackdrop(theme: archive.theme)
+                RingView(config: candidate, items: items, size: 230, active: 0, mode: .editor)
+                    .modifier(RingEntrance(look: candidate.look)).id(replay)
+            }.frame(height: 272).clipShape(RoundedRectangle(cornerRadius: 14))
+            HStack(spacing: 8) {
+                Circle().fill(candidate.palette.1).frame(width: 14, height: 14)
+                Text(accent)
+                Spacer()
+                Text(archive.motion == .off ? "动效关闭" : "\(archive.motion.title) · \(archive.durationMS) ms")
+                Spacer()
+                Label(archive.soundTheme.title, systemImage: "waveform")
+            }.font(.system(size: 13, weight: .medium))
+            Text("仅更换外观和内置音色。保留轮盘、应用规则、音量、静音状态及自定义音频。")
+                .font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
+                .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("重播") { replay += 1 }.buttonStyle(StudioButton())
+                    .disabled(reduced || archive.motion == .off)
+                Spacer()
+                Button("取消") { dismiss() }.buttonStyle(StudioButton()).keyboardShortcut(.cancelAction)
+                Button("应用主题", action: apply).buttonStyle(StudioButton(primary: true))
+            }
+        }.padding(24).frame(width: 435).foregroundStyle(Color.ink).background(Color.white)
     }
 }

@@ -6,13 +6,13 @@ OrbitRing is a radial launcher for macOS 14+ and Windows 10/11. Both interfaces 
 
 ## Build and run
 
-[macOS DMG](https://github.com/powerless520/OrbitRing/releases/download/v2.1.0/OrbitRing-2.1.0-macOS-universal.dmg) · [Windows portable ZIP](https://github.com/powerless520/OrbitRing/releases/download/v2.1.0/OrbitRing-2.1.0-Windows-portable.zip) · [Latest release and checksums](https://github.com/powerless520/OrbitRing/releases/latest)
+[macOS DMG](https://github.com/powerless520/OrbitRing/releases/download/v2.2.0/OrbitRing-2.2.0-macOS-universal.dmg) · [Windows portable ZIP](https://github.com/powerless520/OrbitRing/releases/download/v2.2.0/OrbitRing-2.2.0-Windows-portable.zip) · [Latest release and checksums](https://github.com/powerless520/OrbitRing/releases/latest)
 
 ### Windows preview
 
 Extract the entire ZIP and run `OrbitRing.exe` alongside its config file. Requires .NET Framework 4.8 or later. This portable build is unsigned. Hold **left Alt** for 220 ms, point, then release. Return to the center or use Esc to cancel. Double-click the tray icon to reopen the editor. Right-click it to pause or quit.
 
-Windows supports editable profiles, nested wheels, regional screenshots on the pointer's display, folders, terminal, programs, browser, URLs, Recycle Bin and window layouts. Selection tools, clipboard history, key sending, custom sounds and visual themes are currently Mac-only.
+Windows supports editable profiles, nested wheels, regional screenshots on the pointer's display, folders, terminal, programs, browsers, URLs, Recycle Bin, window layouts, visual themes and custom sounds. Selection tools, clipboard history and key sending are currently Mac-only.
 
 Choose **轮盘方案** to manage profiles and per-app rules. Select a profile and use **添加应用** to bind a local executable. Full paths distinguish apps with the same filename. Pick **在此应用中停用** to exclude an app, or remove its rule to follow the default. If the foreground executable cannot be identified while rules are configured, the gesture is cancelled. The previously selected profile becomes the default when upgrading from 2.0. Editing or importing a profile no longer changes the default. Use **设为默认** or the tray menu to change it.
 
@@ -21,6 +21,14 @@ The Windows browser and website actions support the OS default or a registered b
 ![Windows preview](Windows.png)
 
 ![Windows app rules](WindowsRules.png)
+
+### Share a theme
+
+Open **外观动效** on Mac or Windows. Choose **导出主题** to save a theme, or **导入主题** to preview and replay one before you apply it. Both platforms accept the same `.theme.json` files up to 16 KB. Appearance, highlight color, opacity, entrance animation and the built-in tone travel together. Local audio clips, volume, mute state, trigger keys and profiles stay unchanged.
+
+Try [Polar Night](https://github.com/powerless520/OrbitRing/releases/download/v2.2.0/PolarNight.theme.json) or [Rose Glass](https://github.com/powerless520/OrbitRing/releases/download/v2.2.0/RoseGlass.theme.json). Windows uses translucent layers for glass, while macOS uses system compositing. On Windows choose **自定义音效** to import 16-bit PCM WAV clips of up to 2 MB. Hover clips are limited to 0.5 seconds, other clips to 2 seconds.
+
+![Windows neon wheel](WindowsNeon.png)
 
 ### Portable profiles and updates
 

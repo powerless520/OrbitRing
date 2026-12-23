@@ -425,6 +425,18 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 render("Theme-\(theme.rawValue)")
             }
             model.config.resetAppearance()
+            var imported = Configuration()
+            imported.look = RingLook(theme: .glass, motion: .fade, duration: 0.22, frost: 0.54)
+            imported.tint = .pink
+            imported.theme = .tactile
+            let review = NSHostingView(rootView: ThemeReview(archive: ThemeArchive(imported), config: model.config,
+                items: model.items, apply: {}).font(.system(size: 13)).tint(Color.accent).environment(\.colorScheme, .light))
+            review.frame = NSRect(origin: .zero, size: review.fittingSize)
+            studio.contentView?.addSubview(review)
+            await settle()
+            await settle()
+            render("ThemePreview", review)
+            review.removeFromSuperview()
             let sound = NSHostingView(rootView: SoundEditor(model: model)
                 .font(.system(size: 13)).tint(Color.accent).environment(\.colorScheme, .light))
             sound.frame = NSRect(origin: .zero, size: sound.fittingSize)

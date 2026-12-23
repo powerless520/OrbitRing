@@ -2,8 +2,8 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A radial launcher for macOS and Windows. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.1.0/OrbitRing-2.1.0-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.1.0/OrbitRing-2.1.0-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.1.0 与校验文件</a></p>
-<p align="center"><a href="#安装">安装</a> · <a href="#跨平台方案">方案迁移</a> · <a href="#快捷操作">快捷操作</a> · <a href="Docs/Platforms.md">平台支持</a> · <a href="Docs/English.md">English</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.2.0/OrbitRing-2.2.0-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.2.0/OrbitRing-2.2.0-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.2.0 与校验文件</a></p>
+<p align="center"><a href="#安装">安装</a> · <a href="#分享主题">分享主题</a> · <a href="#跨平台方案">方案迁移</a> · <a href="#快捷操作">快捷操作</a> · <a href="Docs/Platforms.md">平台支持</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
 
@@ -27,7 +27,25 @@
 | 自定义名称、图标、按住时长、直径 | 支持 | 支持 |
 | 按应用切换或停用 | 按应用标识匹配 | 按本机程序完整路径匹配 |
 | 浏览器和网址 | 跟随系统或单独指定 | 跟随系统或选择已注册的浏览器 |
-| 划词、剪贴板历史、快捷键发送、主题和自定义音效 | 支持 | 暂未提供 |
+| 外观、动效与主题分享 | 支持 | 支持 |
+| 自定义音效 | WAV、AIFF、MP3、M4A 等 | 16 位 PCM WAV |
+| 划词、剪贴板历史、快捷键发送 | 支持 | 暂未提供 |
+
+#### Windows 外观与声音
+
+在「外观动效」切换经典、磨砂玻璃、霓虹或极简暗色。点「自选」更改高亮颜色。「轻弹」「淡入」「旋入」可调节为 80–320 毫秒，也可以关闭。Windows 使用半透明渐变和高光表现玻璃质感，无需截取桌面。系统禁用窗口动画或开启高对比度时，唤出动画会关闭。
+
+| 霓虹 | 磨砂玻璃 |
+| --- | --- |
+| ![Windows 霓虹](Docs/WindowsNeon.png) | ![Windows 磨砂玻璃](Docs/WindowsGlass.png) |
+
+打开「自定义音效」，可以选择清透玻璃、轻机械或电子脉冲，调节音量并按操作试听。唤出、切换、确认和取消都可单独替换成 16 位 PCM WAV，支持 8–192 kHz 单声道或双声道。单个文件最多 2 MB，切换音效最长 0.5 秒，其他最长 2 秒。自定义音效优先于内置音色，点「恢复」即可切回。
+
+<details><summary>查看 Windows 音效设置</summary>
+
+![Windows 自定义音效](Docs/WindowsAudio.png)
+
+</details>
 
 #### Windows 应用规则
 
@@ -69,6 +87,19 @@ open OrbitRing.app
 默认针对本机架构编译，生成的 `OrbitRing.app` 可直接运行。长期使用建议先把应用拖入「应用程序」再授权。升级时先从菜单栏退出旧版，替换原应用，再重新启动。
 
 Windows 构建命令见 [Windows 说明](Windows/README.md)。
+
+## 分享主题
+
+从 v2.2 起，macOS 与 Windows 使用同一种主题文件。进入「外观动效」，点击「导出主题」即可保存 `.theme.json`。另一台电脑点击「导入主题」，先用自己的轮盘预览、重播，再选择「应用主题」或取消。
+
+| 示例主题 | 外观 | 动效 | 内置音色 |
+| --- | --- | --- | --- |
+| [下载极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.2.0/PolarNight.theme.json) | 霓虹、自选蓝色 | 旋入 190 ms | 电子脉冲 |
+| [下载玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.2.0/RoseGlass.theme.json) | 磨砂玻璃、玫红色、54% 不透明度 | 淡入 220 ms | 轻机械 |
+
+主题对当前设备上的所有轮盘生效。导入只更新外观、高亮色、动效、不透明度和内置音色。不会更改分区、应用规则、触发键、静音、音量和本机音频。主题文件上限为 16 KB，与「导出方案」生成的动作配置分开使用。
+
+<p align="center"><img src="Docs/ThemePreview.png" width="410" alt="在 macOS 上预览来自 Windows 的玫瑰玻璃主题"></p>
 
 ## 跨平台方案
 
@@ -189,7 +220,7 @@ macOS 从菜单栏或「偏好设置」进入，Windows 从编辑器或托盘进
 
 - **高亮颜色**。在预设色右侧点彩色加号选择任意高亮色。磨砂玻璃可调节不透明度，极简暗色用浅色选区和高亮色描边。桌面模糊由 macOS 合成，无需录制屏幕。
 - **唤出动效**。可选择轻弹、淡入、旋入或关闭，时长为 80 至 320 毫秒。点「重播」重新观察效果。系统的减少动态效果、降低透明度设置优先生效。动效时长不会改变触发延时。
-- **声音**。在「偏好设置」中选择清透玻璃、轻机械或电子脉冲。打开「自定义音效」，可以为唤出、切换、确认和取消分别导入声音，按播放按钮试听，点回转箭头恢复内置音效。
+- **声音**。在「偏好设置」中选择清透玻璃、轻机械或电子脉冲。点击「外观动效」页底部的「音效」或「偏好设置」里的「自定义音效」，可以为唤出、切换、确认和取消分别导入声音，按播放按钮试听，点回转箭头恢复内置音效。
 - **文件限制**。支持系统可解码的 WAV、AIFF、MP3、M4A 等音频，每个文件不超过 2 MB。切换分区音效最长 0.5 秒，其他音效最长 2 秒。导入失败会保留原有音效。
 
 自定义声音以本地副本保存在 `~/Library/Application Support/OrbitRing/Sounds/`，移动原文件不会影响使用。轮盘 JSON 不含外观、个人音频或其来源路径。恢复默认外观只重置主题、高亮色和动效，不改变分区、应用绑定、触发键或声音。
@@ -280,7 +311,7 @@ swift test
 | `Actions.swift`、`ActionEditor.swift` | 动作定义、输入校验、执行和编辑 |
 | `BrowserCatalog.swift`、`BrowserPicker.swift` | 已安装浏览器、默认浏览器和分区选择 |
 | `KeyChord.swift`、`ChordRecorder.swift`、`KeySender.swift` | 组合键录制、校验与原窗口定向发送 |
-| `Appearance.swift`、`AppearanceEditor.swift` | 主题、桌面毛玻璃、高亮色与动效 |
+| `Appearance.swift`、`AppearanceEditor.swift`、`ThemeArchive.swift` | 主题导入导出、桌面毛玻璃、高亮色与动效 |
 | `RingAudio.swift`、`SoundLibrary.swift`、`SoundEditor.swift` | 本地合成、导入和试听声音 |
 | `ClipboardHistory.swift`、`Toolbox.swift`、`ToolboxView.swift`、`ToolPanel.swift` | 效率工具、临时面板与登录项 |
 | `SelectionReader.swift`、`TextOperations.swift`、`TextWorkbench.swift`、`TextPanel.swift` | 选区读取、划词轮盘、文本转换与结果面板 |

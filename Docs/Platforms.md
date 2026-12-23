@@ -51,12 +51,28 @@ Windows 工作流在独立机器上执行应用自检。测试渲染编辑器、
 - Windows 兼容旧版 Mac 方案，在导入时进行同样的转换。Mac 完整导出仍可保留平台原有动作。
 - 共享测试样例包括 [macOS 导出](../Shared/Example.orbitring.json) 和 [Windows 导出](../Shared/FromWindows.orbitring.json)。
 
+## 主题格式
+
+两端从 v2.2 开始读写 `OrbitRingTheme` 格式，版本号为 1。主题 JSON 独立于方案 JSON，最大 16 KB。可参考 [macOS 导出的极夜](../Shared/PolarNight.theme.json) 和 [Windows 导出的玫瑰玻璃](../Shared/RoseGlass.theme.json)。
+
+| 字段 | 取值 |
+| --- | --- |
+| `theme` | `classic`、`glass`、`neon`、`graphite` |
+| `tint` | `violet`、`blue`、`green`、`orange`、`pink` |
+| `customRGB` | 可省略，0 至 16777215 的 RGB 整数，优先于预设色 |
+| `motion` | `pop`、`fade`、`spin`、`off` |
+| `durationMS` | 80 至 320 毫秒 |
+| `frostPercent` | 38 至 92，玻璃主题不透明度百分比 |
+| `soundTheme` | `glass`、`tactile`、`synth` |
+
+不在主题文件中储存音频、路径和用户操作。自定义音频只保存在各自电脑的 OrbitRing 应用数据目录。Windows 使用 16 位 PCM WAV，macOS 还支持部分其他系统可解码格式。
+
 ## 发布流程
 
 手动运行 **Test and package OrbitRing** 可构建两个平台，但不会自动发布。正式发布步骤如下。
 
 1. 同步 `Resources/Info.plist`、`Windows/Core.cs`、`Windows/Program.cs` 和 `Windows/OrbitRing.manifest` 的版本。准备 `Docs/Releases/vX.Y.Z.md` 及中英文下载链接。
 2. 运行两端测试和打包脚本，检查待发布提交后推送版本标签。
-3. GitHub Actions 校验版本、执行测试并构建两个平台。独立发布任务在两端成功后复核校验值，将 DMG、ZIP 和两个 SHA-256 文件发布到 GitHub Releases。若该版本已发布，任务会保留原有附件。
+3. GitHub Actions 校验版本、执行测试并构建两个平台。独立发布任务在两端成功后复核校验值，将 DMG、ZIP、两个 SHA-256 文件和两份示例主题发布到 GitHub Releases。若该版本已发布，任务会保留原有附件。
 4. 从公开发布页重新下载，分别核对校验文件。磁盘映像和 ZIP 可能包含构建时间，请使用对应发布的校验文件。
 5. 两端的「检查更新」只在手动点击后请求 GitHub 最新版本地址，核对仓库与版本号后提示用户。下载和安装由用户决定。
