@@ -6,6 +6,8 @@ struct ProfileArchive: Codable {
     let format: String
     let version: Int
     let profile: WheelProfile
+    var platform: String?
+    var portable: Bool?
 
     enum Issue: LocalizedError {
         case tooLarge, invalid, unsupported, incomplete(String)
@@ -20,17 +22,21 @@ struct ProfileArchive: Codable {
         }
     }
 
-    static func encode(_ source: WheelProfile, home: String = NSHomeDirectory()) throws -> Data {
+    static func encode(_ source: WheelProfile, home: String = NSHomeDirectory(), crossPlatform: Bool = false) throws -> Data {
         try validate(source)
         var portable = source
         portable.actions = source.actions.map { normalized($0, home: home) }
+        if crossPlatform { portable.actions = portable.actions.map(shared) }
         let items = portable.actions + portable.actions.flatMap { $0.children ?? [] }
         let needsBrowserSupport = items.contains { $0.kind == .browser || $0.browserID != nil }
-        let version = portable.hasWindowPlacement ? 6 :
+        let version = crossPlatform || items.contains(where: { $0.kind == .unassigned }) ? 7 :
+            portable.hasWindowPlacement ? 6 :
             items.contains { $0.kind == .textTools } ? 5 :
             items.contains { $0.kind.tool != nil } ? 4 :
             (items.contains { $0.kind == .keyPress } ? 3 : (needsBrowserSupport ? 2 : 1))
-        let archive = Self(format: "OrbitRing", version: version, profile: portable)
+        let archive = Self(format: "OrbitRing", version: version, profile: portable,
+                           platform: version == 7 ? "macOS" : nil,
+                           portable: version == 7 ? crossPlatform : nil)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(archive)
@@ -50,10 +56,18 @@ struct ProfileArchive: Codable {
     static func decode(_ data: Data, existing: [WheelProfile]) throws -> WheelProfile {
         guard data.count <= limit else { throw Issue.tooLarge }
         guard let archive = try? JSONDecoder().decode(Self.self, from: data),
-              archive.format == "OrbitRing", (1...6).contains(archive.version) else { throw Issue.unsupported }
+              archive.format == "OrbitRing", (1...7).contains(archive.version) else { throw Issue.unsupported }
         var original = archive.profile
+        if archive.version == 7 {
+            guard let platform = archive.platform, ["macOS", "windows"].contains(platform),
+                  original.isValid else { throw Issue.unsupported }
+            if platform == "windows" || archive.portable == true {
+                original.actions = original.actions.map(shared)
+            }
+        } else if archive.platform != nil || archive.portable != nil { throw Issue.unsupported }
         try validate(original)
         let items = original.actions + original.actions.flatMap { $0.children ?? [] }
+        if archive.version < 7 && items.contains(where: { $0.kind == .unassigned }) { throw Issue.unsupported }
         if archive.version < 6 && original.hasWindowPlacement { throw Issue.unsupported }
         if archive.version < 5 && items.contains(where: { $0.kind == .textTools }) { throw Issue.unsupported }
         if archive.version < 4 && items.contains(where: { $0.kind.tool != nil }) { throw Issue.unsupported }
@@ -70,6 +84,28 @@ struct ProfileArchive: Codable {
             n += 1
         }
         return WheelProfile(name: name, actions: original.actions.map { normalized($0, home: "").duplicate() })
+    }
+
+    // Only portable actions can cross the platform boundary. Do not guess a local
+    // executable, keyboard shortcut or browser from another system's identifiers.
+    private static func shared(_ item: RingAction) -> RingAction {
+        let locations = ["~", "~/Desktop", "~/Downloads", "~/Documents"]
+        let transferable: Bool
+        switch item.kind {
+        case .screenshot, .captureClipboard, .window, .trash, .group, .unassigned:
+            transferable = true
+        case .browser, .website: transferable = item.browserID == nil
+        case .folder: transferable = locations.contains(item.target)
+        case .terminal: transferable = item.target.isEmpty || locations.contains(item.target)
+        default: transferable = false
+        }
+        guard transferable else {
+            let label = item.name.isEmpty ? item.kind.title : item.name
+            return RingAction(id: item.id, kind: .unassigned, name: label, symbol: item.symbol)
+        }
+        var copy = item
+        copy.children = item.children?.map(shared)
+        return copy
     }
 
     private static func normalized(_ item: RingAction, home: String) -> RingAction {

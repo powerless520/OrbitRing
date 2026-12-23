@@ -30,6 +30,7 @@ final class AppModel: ObservableObject {
     private let windows = WindowManager()
     private var localInputActive = false
     let audio: RingAudio
+    let updates = UpdateChecker()
     let tools: Toolbox
     var showTool: ((ToolSection) -> Void)?
     var showTextPanel: ((TextRequest) -> Void)?

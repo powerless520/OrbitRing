@@ -61,7 +61,9 @@ struct ActionEditor: View {
                     Button("移除", role: .destructive) { model.removeAction() }
                 } message: { Text("只会从轮盘中移除这个分区。") }
                 Spacer()
-                if selected.kind == .group {
+                if selected.kind == .unassigned {
+                    Text("请先选择本机动作").foregroundStyle(Color.secondaryInk)
+                } else if selected.kind == .group {
                     Button { model.enterGroup() } label: {
                         Label("编辑二级轮盘", systemImage: "circle.grid.2x2")
                     }.buttonStyle(StudioButton(primary: true))
@@ -133,7 +135,7 @@ private struct ActionFields: View {
                 .popover(isPresented: $choosingKind, arrowEdge: .bottom) {
                     ScrollView {
                         VStack(spacing: 1) {
-                            ForEach(ActionKind.allCases.filter { allowGroup || $0 != .group }) { kind in
+                            ForEach(ActionKind.allCases.filter { $0 != .unassigned && (allowGroup || $0 != .group) }) { kind in
                                 Button {
                                     choosingKind = false
                                     if action.kind != kind {
@@ -280,6 +282,7 @@ private struct ActionFields: View {
         case .clipboardHistory: return "打开剪贴板历史，选择文字重新复制。需在效率工具中开启。"
         case .favorites: return "打开本机收藏的文件、文件夹、应用和网址。"
         case .textTools: return "打开手动输入面板。在效率工具中可另行启用选中文字后的专属轮盘。"
+        case .unassigned: return "原平台的目标无法直接使用。请从上方选择动作并重新绑定，本分区不会自动执行。"
         case .recentFiles: return "查看最近使用的文稿、图片等文件，可一键收藏。"
         case .screenshot: return "拖选屏幕区域，截图将保存到桌面。"
         case .group: return "停留片刻展开 \(action.children?.count ?? 0) 个子分区，滑向外圈选择。"

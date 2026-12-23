@@ -1,23 +1,40 @@
 <p align="center"><img src="Docs/Icon.png" width="108" alt="OrbitRing"></p>
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
-<p align="center">按住快捷键，指向工具，松开执行。<br>A customizable radial launcher for macOS. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.9.0/OrbitRing-1.9.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.9.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
-<p align="center"><a href="#安装">安装</a> · <a href="#快捷操作">快捷操作</a> · <a href="#应用专属轮盘">应用专属轮盘</a> · <a href="Docs/Platforms.md">跨平台规划</a> · <a href="Docs/English.md">English</a></p>
+<p align="center">按住快捷键，指向工具，松开执行。<br>A radial launcher for macOS and Windows. Hold, point, release.</p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.0.0/OrbitRing-2.0.0-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.0.0/OrbitRing-2.0.0-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.0.0 与校验文件</a></p>
+<p align="center"><a href="#安装">安装</a> · <a href="#跨平台方案">方案迁移</a> · <a href="#快捷操作">快捷操作</a> · <a href="Docs/Platforms.md">平台支持</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
 
 ## 安装
 
-当前版本支持 **macOS 14 及以上**，可构建 Apple 芯片和 Intel Mac 通用版。界面语言为简体中文。Windows、Linux 仍在规划中。
+两端使用简体中文界面。macOS 为完整版，Windows 为首个公开预览版。Linux 仍在规划中。
 
-### 从 GitHub Releases 安装
+### Windows 10 / 11 预览版
+
+下载 Windows 便携 ZIP，完整解压到可写目录后运行 `OrbitRing.exe`。保留同目录中的 `.exe.config`。无需管理员权限，需 [.NET Framework 4.8 或更高版本](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server)。程序没有 Authenticode 签名。
+
+默认按住**左 Alt** 约 220 毫秒，移动选择，松开执行。可在偏好设置改用左 Ctrl 或左 Shift。关闭编辑器后常驻系统托盘，双击托盘图标重新打开，右键暂停或退出。截图只覆盖鼠标所在显示器。
+
+![Windows 预览版实机渲染](Docs/Windows.png)
+
+| 功能 | macOS | Windows 预览版 |
+| --- | --- | --- |
+| 按住唤出、二级轮盘、试用与多套方案 | 支持 | 支持 |
+| 选区截图到桌面或剪贴板、文件夹、终端、应用、网址 | 支持 | 支持 |
+| 窗口布局 | 13 种，带目标框预览 | 13 种，部分窗口受系统限制 |
+| 自定义名称、图标、按住时长、直径 | 支持 | 支持 |
+| 浏览器 | 跟随系统或单独指定 | 默认浏览器，也可以用「打开应用」启动指定程序 |
+| 自动按应用切换、划词、剪贴板历史、快捷键发送、主题和自定义音效 | 支持 | 暂未提供 |
+
+### macOS 14 及以上
 
 在 [Releases](https://github.com/powerless520/OrbitRing/releases/latest) 的 Assets 区域下载以 `.dmg` 结尾的文件，打开磁盘映像，将 OrbitRing 拖入 Applications，再从「应用程序」启动。升级前先从菜单栏退出旧版。
 
 当前应用使用本地临时签名，未使用 Developer ID 签名或 Apple 公证。如果 macOS 阻止运行，请检查源码后在本机编译。下载同名的 `.dmg.sha256` 文件可[核对安装包](Docs/Platforms.md#macos)。
 
-### 从源码安装
+### 从源码安装 macOS 版
 
 安装 Xcode 或包含 Swift 5.9 及以上版本的命令行工具。在终端执行以下命令。
 
@@ -30,7 +47,25 @@ open OrbitRing.app
 
 默认针对本机架构编译，生成的 `OrbitRing.app` 可直接运行。长期使用建议先把应用拖入「应用程序」再授权。升级时先从菜单栏退出旧版，替换原应用，再重新启动。
 
+Windows 构建命令见 [Windows 说明](Windows/README.md)。
+
+## 跨平台方案
+
+1. 在 Mac 选择「轮盘方案 → 导出方案 → 跨平台」，或在 Windows 点「导出」。只在 Mac 之间使用时，可选择「macOS 完整方案」保留原生动作。
+2. 在目标电脑点「导入方案」或「导入」，检查预览后确认。导入会创建独立副本，不会自动切换到该方案或执行动作。
+3. 从方案列表选中副本，检查标为「待配置」的分区，重新绑定本机程序、目录或快捷键。
+
+通用 JSON 保留分区顺序、名称、二级结构、截图、系统默认浏览器、普通 HTTP(S) 网址、回收站和窗口布局。主目录、桌面、文档、下载目录会映射到另一端的对应位置。专属应用、指定浏览器、非通用路径及平台特有动作只保留位置和标签。网址及显示名称可能含私人信息，分享前请检查。两端图标库不同，外观可能有所差异。
+
+可先试用[通用示例方案](Shared/Example.orbitring.json)。Windows 也能读取旧版 macOS 方案 1–6。通用方案格式 7 需使用 OrbitRing 2.0 或更高版本。
+
+## 检查更新
+
+macOS 从菜单栏或「偏好设置」进入，Windows 从编辑器或托盘进入「检查更新」。仅在点击后查询 GitHub 最新正式版本，确认后打开发布页，不后台下载或安装。更新前从菜单栏或托盘退出旧版。
+
 ## 快捷操作
+
+以下操作说明和界面以 macOS 版为例。
 
 1. 在编辑器中点击「试用轮盘」。可以按住 ⌥ Option 移动后松开，也可以点击分区。试用不执行实际动作，无需授权。
 2. 点击右上角「启用全局快捷键」，在「系统设置 → 隐私与安全性 → 输入监控」中允许 OrbitRing。若系统提示重启应用，请从菜单栏退出后再打开。
@@ -197,7 +232,7 @@ open OrbitRing.app
 
 ## 开发和打包
 
-本项目使用 Swift、AppKit 与 SwiftUI，无第三方运行时依赖。可通过 Xcode 打开 `Package.swift`。
+macOS 版使用 Swift、AppKit 与 SwiftUI。可通过 Xcode 打开 `Package.swift`。Windows 版使用 C#、WPF 与 .NET Framework 4.8。
 
 ```sh
 swift test
@@ -205,7 +240,7 @@ swift test
 ./Scripts/package-macos.sh
 ```
 
-打包脚本在 `dist/` 生成通用 DMG 及 SHA-256 校验文件。GitHub Actions 的 **Test and package macOS** 工作流手动运行时只生成构建产物。推送与应用版本匹配的正式版本标签会在验证通过后[创建 GitHub Release](Docs/Platforms.md#发布流程)。
+打包脚本在 `dist/` 生成通用 DMG 及 SHA-256 校验文件。GitHub Actions 的 **Test and package OrbitRing** 工作流手动运行时生成两端构建产物。推送与应用版本匹配的正式标签会在两端均验证通过后[创建 GitHub Release](Docs/Platforms.md#发布流程)。
 
 | 模块 | 职责 |
 | --- | --- |

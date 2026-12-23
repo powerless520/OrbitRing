@@ -2,37 +2,59 @@
 
 | 平台 | 当前状态 | 交付方式 |
 | --- | --- | --- |
-| macOS 14+，Apple 芯片 | 已实现 | 源码构建、通用 DMG |
-| macOS 14+，Intel | 已交叉编译，待 Intel 实机验证 | 同一份通用 DMG |
-| Windows | 规划中 | 计划提供 x64、Arm64 安装包 |
-| Linux | 规划中 | 计划先验证 X11，再评估 Wayland 桌面环境，分别说明可用能力 |
+| macOS 14+，Apple 芯片 | 完整版 | 通用 DMG |
+| macOS 14+，Intel | 已交叉编译，未在 Intel 硬件上验证 | 同一份通用 DMG |
+| Windows 10 / 11 | WPF 预览版，已在 Windows 构建机启动并检查渲染 | .NET Framework 4.8 AnyCPU 便携 ZIP |
+| Linux | 规划中 | 暂无安装包 |
 
 ## macOS
 
-在项目根目录运行 `./Scripts/package-macos.sh`。脚本编译两个架构，生成本地临时签名并验证应用，再把应用和 Applications 快捷方式写入 DMG。分发前可在产物目录运行以下命令。
+先退出旧版，打开 DMG 并将应用拖入「应用程序」。macOS 版使用临时签名，没有 Developer ID 签名或 Apple 公证。如果系统阻止启动，请先检查源码，再用 `./build.sh` 本地编译。运行 `./Scripts/package-macos.sh` 生成通用安装包。
+
+在同一目录下载 DMG 和校验文件后运行以下命令。
 
 ```sh
-cd dist
 shasum -a 256 -c OrbitRing-*.dmg.sha256
 ```
 
-校验文件只用于核对文件内容。公开分发时建议增加 Developer ID 签名和 Apple 公证，签名凭据仅保存在受保护的构建环境中。当前脚本不使用任何个人签名凭据。
+## Windows
+
+完整解压 ZIP，保留同目录中的配置文件，启动 `OrbitRing.exe`。应用使用当前账户权限，配置保存到 `%LOCALAPPDATA%\OrbitRing\settings.json`。升级前从托盘退出旧版，再解压新版本。程序未做 Authenticode 签名。需要 [.NET Framework 4.8 或更新版本](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server)。
+
+在 PowerShell 中核对下载的 ZIP。以下示例只检查一个安装包。
+
+```powershell
+$zip = Get-ChildItem -File OrbitRing-*-Windows-portable.zip | Select-Object -First 1
+$expected = (Get-Content -Raw ($zip.FullName + '.sha256')).Split(' ')[0]
+if ((Get-FileHash -Algorithm SHA256 $zip.FullName).Hash -ne $expected) { throw "校验失败" }
+```
+
+在 Windows 开发环境的项目根目录运行以下命令，需要 .NET 8 SDK 与 .NET Framework 4.8 编译引用。
+
+```powershell
+dotnet run --project Windows/Tests/Tests.csproj
+dotnet build Windows/OrbitRing.csproj -c Release -o win-out
+./Scripts/package-windows.ps1
+```
+
+Windows 工作流在独立机器上执行应用自检。测试使用默认示例渲染窗口，打开再取消轮盘，不访问用户设置，也不触发真实快捷动作。实体键盘、混合缩放显示器与受限程序需要另行实机验证。
+
+## 方案迁移
+
+方案版本 7 使用 `format: OrbitRing`，`platform` 为 `macOS` 或 `windows`，每个分区保留 ID、名称、顺序、图标提示和动作类型。导入时生成新的 ID，防止与原方案混淆。两层分区分别支持 3 到 8 个项目，整个文件上限为 512 KB。
+
+- 两端互通的动作包括截图、截图到剪贴板、默认浏览器、HTTP(S) 网址、回收站、窗口布局、二级轮盘、终端与常用文件夹。
+- 通用位置为 `~`、`~/Downloads`、`~/Desktop` 与 `~/Documents`。终端可不指定目录。
+- 指定浏览器、本机程序、非通用路径与系统专属动作会变为 `unassigned`。不传输可执行程序、不猜测本地快捷键、不自动运行动作。
+- Windows 兼容旧版 Mac 方案，在导入时进行同样的转换。Mac 完整导出仍可保留平台原有动作。
+- 共享测试样例包括 [macOS 导出](../Shared/Example.orbitring.json) 和 [Windows 导出](../Shared/FromWindows.orbitring.json)。
 
 ## 发布流程
 
-手动运行 GitHub Actions 中的 **Test and package macOS** 只生成构建产物，适合试打包。正式发布时按以下步骤操作。
+手动运行 **Test and package OrbitRing** 可构建两个平台，但不会自动发布。正式发布步骤如下。
 
-1. 更新 `Resources/Info.plist` 里的版本号和构建号，准备 `Docs/Releases/vX.Y.Z.md`，同步 README 的下载链接。
-2. 运行测试与本地打包，检查目标提交，再推送相应的 `vX.Y.Z` 标签。
-3. 标签触发版本核对、测试和通用包构建。只有标签与应用版本一致、发布说明存在且构建成功时，独立的发布任务才会获取仓库内容写入权限。它复核校验值并将 DMG、SHA-256 文件和说明发布到 GitHub Releases。
-4. 从发布页重新下载安装包和校验文件，在同一目录运行上面的校验命令。不同构建的磁盘映像可能不同，请以该次发布的校验文件为准。
-
-## 后续移植
-
-当前的界面、全局按键监听和动作执行依赖 macOS。迁移到其他平台时，可以沿用轮盘角度、按住阈值、圆心取消、二级停留与分区顺序的测试用例，再分别实现以下系统功能。
-
-- Windows 需要独立的托盘、全局触发、跨显示器缩放、应用标识以及终端和截图适配。
-- Linux 需要分别验证桌面会话的快捷键、指针和置顶窗口能力。若系统不提供全局修饰键监听，应给出可配置的组合快捷键或显式点击模式。
-- 路径、应用标识和快捷指令都依赖本机。未来导入跨平台布局时，应保留名称和方向，要求用户重新绑定不支持的动作，不自动运行导入的内容。
-
-每个平台发布前都应检查全新安装、覆盖升级、授权失败、快捷键冲突、多显示器和卸载流程。
+1. 同步 `Resources/Info.plist`、`Windows/Core.cs`、`Windows/Program.cs` 和 `Windows/OrbitRing.manifest` 的版本。准备 `Docs/Releases/vX.Y.Z.md` 及中英文下载链接。
+2. 运行两端测试和打包脚本，检查待发布提交后推送版本标签。
+3. GitHub Actions 校验版本、执行测试并构建两个平台。独立发布任务在两端成功后复核校验值，将 DMG、ZIP 和两个 SHA-256 文件发布到 GitHub Releases。若该版本已发布，任务会保留原有附件。
+4. 从公开发布页重新下载，分别核对校验文件。磁盘映像和 ZIP 可能包含构建时间，请使用对应发布的校验文件。
+5. 两端的「检查更新」只在手动点击后请求 GitHub 最新版本地址，核对仓库与版本号后提示用户。下载和安装由用户决定。

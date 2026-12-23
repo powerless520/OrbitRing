@@ -1,12 +1,28 @@
 # OrbitRing
 
-OrbitRing is a native radial launcher for macOS 14 or later. The UI is currently in Simplified Chinese. Windows and Linux versions are planned.
+OrbitRing is a radial launcher for macOS 14+ and Windows 10/11. Both interfaces are in Simplified Chinese. Windows is a preview, and Linux is planned.
 
 ![OrbitRing editor](Editor.png)
 
 ## Build and run
 
-[Download the universal DMG](https://github.com/powerless520/OrbitRing/releases/download/v1.9.0/OrbitRing-1.9.0-macOS-universal.dmg) · [Latest release and checksum](https://github.com/powerless520/OrbitRing/releases/latest)
+[macOS DMG](https://github.com/powerless520/OrbitRing/releases/download/v2.0.0/OrbitRing-2.0.0-macOS-universal.dmg) · [Windows portable ZIP](https://github.com/powerless520/OrbitRing/releases/download/v2.0.0/OrbitRing-2.0.0-Windows-portable.zip) · [Latest release and checksums](https://github.com/powerless520/OrbitRing/releases/latest)
+
+### Windows preview
+
+Extract the entire ZIP and run `OrbitRing.exe` alongside its config file. Requires .NET Framework 4.8 or later. This portable build is unsigned. Hold **left Alt** for 220 ms, point, then release. Return to the center or use Esc to cancel. Double-click the tray icon to reopen the editor. Right-click it to pause or quit.
+
+Windows supports editable profiles, nested wheels, regional screenshots on the pointer's display, folders, terminal, programs, browser, URLs, Recycle Bin and window layouts. Selection tools, clipboard history, per-app rules, key sending, custom sounds and visual themes are currently Mac-only.
+
+![Windows preview](Windows.png)
+
+### Portable profiles and updates
+
+Use **导出方案 → 跨平台** on Mac, or **导出** on Windows. Import a JSON copy on the other system and review it. Standard home, Desktop, Documents and Downloads paths map to the destination system. Machine-specific paths and unsupported actions become inactive **待配置** slots. Check names and URLs before sharing. [Example profile](../Shared/Example.orbitring.json).
+
+Click **检查更新** in the editor or system menu to check GitHub's latest stable version. Nothing is downloaded or installed automatically.
+
+### macOS
 
 With Xcode or Swift 5.9+ command line tools installed, run these commands.
 
@@ -19,7 +35,7 @@ open OrbitRing.app
 
 If you have a universal DMG, open it and drag OrbitRing to Applications. Quit any older copy first. Local builds use ad hoc signing and are not notarized. If macOS blocks a downloaded binary, review and build the source locally.
 
-## Getting started
+## Getting started on macOS
 
 1. Choose **试用轮盘** to practice without running actions. Hold Option, point, and release. You can also click a sector.
 2. Choose **启用全局快捷键** to enable global use. Grant Input Monitoring in System Settings, then relaunch if prompted. Screen capture requires separate permission only if you use screenshot actions.

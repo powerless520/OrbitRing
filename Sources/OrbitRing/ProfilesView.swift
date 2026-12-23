@@ -11,6 +11,7 @@ struct ProfilesView: View {
     @State private var choosingApp = false
     @State private var error: String?
     @State private var imported: WheelProfile?
+    @State private var exportOptions = false
     @State private var candidates: [AppRule] = []
 
     var body: some View {
@@ -35,8 +36,15 @@ struct ProfilesView: View {
                         Label("导入方案", systemImage: "square.and.arrow.down")
                     }
                     Spacer()
-                    Button { exportLayout() } label: {
+                    Button { exportOptions = true } label: {
                         Label("导出方案", systemImage: "square.and.arrow.up")
+                    }
+                    .confirmationDialog("选择导出格式", isPresented: $exportOptions, titleVisibility: .visible) {
+                        Button("跨平台 · macOS 与 Windows") { exportLayout(portable: true) }
+                        Button("macOS 完整方案") { exportLayout(portable: false) }
+                        Button("取消", role: .cancel) {}
+                    } message: {
+                        Text("跨平台格式保留分区、网址和通用动作。专用程序、快捷键与非通用目录会转为待配置。")
                     }
                 }.buttonStyle(StudioButton())
                 Text("选择要编辑的方案。未设置应用规则时，跨应用操作使用默认轮盘。")
@@ -113,16 +121,17 @@ struct ProfilesView: View {
         catch { self.error = error.localizedDescription }
     }
 
-    private func exportLayout() {
+    private func exportLayout(portable: Bool) {
         let current = model.editingProfile
         do {
-            let data = try ProfileArchive.encode(current)
+            let data = try ProfileArchive.encode(current, crossPlatform: portable)
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.json]
             let safe = current.name.components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")
-            panel.nameFieldStringValue = "OrbitRing-\(safe).json"
+            panel.nameFieldStringValue = portable ? "OrbitRing-\(safe)-portable.json" : "OrbitRing-\(safe).json"
             panel.prompt = "导出"
-            panel.message = "只导出当前轮盘。文件包含动作路径、网址和快捷指令名称，分享前请检查内容。"
+            panel.message = portable ? "仅导出通用动作。显示名称和网址仍会保留，请在分享前检查内容。" :
+                "只导出当前轮盘。文件包含动作路径、网址和快捷指令名称，分享前请检查内容。"
             guard panel.runModal() == .OK, let url = panel.url else { return }
             try data.write(to: url, options: .atomic)
         } catch { self.error = error.localizedDescription }
@@ -304,6 +313,11 @@ private struct ImportReview: View {
             Text("导入「\(profile.name)」").font(.system(size: 19, weight: .bold)).lineLimit(2)
             Text("请核对目标地址、组合键和快捷指令。导入会新增独立方案，不会执行动作、绑定应用或替换默认轮盘。")
                 .foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+            let missing = (profile.actions + profile.actions.flatMap { $0.children ?? [] }).filter { $0.kind == .unassigned }.count
+            if missing > 0 {
+                Label("\(missing) 个分区需重新配置，已保留原位置。", systemImage: "exclamationmark.circle")
+                    .foregroundStyle(Color(hex: 0xa65210))
+            }
             ScrollView {
                 VStack(spacing: 8) {
                     ForEach(profile.actions) { action in

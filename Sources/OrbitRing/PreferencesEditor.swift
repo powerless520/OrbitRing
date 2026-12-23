@@ -88,7 +88,7 @@ struct PreferencesEditor: View {
                         Text("「\(model.editingProfile.name)」的所有分区和子分区将被替换，其他方案和设置保留。")
                     }
                 Spacer()
-                Text("更改自动保存").font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
+                UpdateButton(checker: model.updates)
             }
         }
     }
@@ -104,5 +104,15 @@ struct PreferencesEditor: View {
                 .monospacedDigit().foregroundStyle(Color.secondaryInk)
                 .frame(width: 54, alignment: .trailing)
         }
+    }
+}
+
+private struct UpdateButton: View {
+    @ObservedObject var checker: UpdateChecker
+    var body: some View {
+        Button(checker.checking ? "检查中…" : "v\(checker.version) · 检查更新") { checker.check() }
+            .buttonStyle(.link).font(.system(size: 12))
+            .disabled(checker.checking)
+            .help("手动查询 GitHub 的最新正式版本，不自动下载或安装。")
     }
 }

@@ -13,3 +13,7 @@ Windows/**/bin/
 Windows/**/obj/
 Windows/.vs/
 *.user
+win-out/
+windows-preview.png
+windows-example.json
+smoke-error.txt

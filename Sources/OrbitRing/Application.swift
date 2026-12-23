@@ -92,7 +92,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(pause)
         menu.addItem(.separator())
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        menu.addItem(entry("OrbitRing \(version) · 查看发布版本…", #selector(showReleases)))
+        menu.addItem(entry("OrbitRing \(version) · 检查更新…", #selector(checkUpdates)))
+        menu.addItem(entry("查看全部版本…", #selector(showReleases)))
         menu.addItem(entry("开源许可 · MIT", #selector(showLicense)))
         menu.addItem(entry("退出 OrbitRing", #selector(quit), "q"))
         status.menu = menu
@@ -100,6 +101,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let bar = NSMenu()
         let appMenu = NSMenu(title: "OrbitRing")
         appMenu.addItem(entry("编辑轮盘…", #selector(showStudio), ","))
+        appMenu.addItem(entry("检查更新…", #selector(checkUpdates)))
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "隐藏 OrbitRing", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(entry("退出 OrbitRing", #selector(quit), "q"))
@@ -150,8 +152,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.edit(id)
     }
 
+    @objc private func checkUpdates() { model.updates.check() }
+
     @objc private func showReleases() {
-        if let url = URL(string: "https://github.com/powerless520/OrbitRing/releases/latest") {
+        if let url = URL(string: ReleaseVersion.releases) {
             NSWorkspace.shared.open(url)
         }
     }

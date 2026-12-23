@@ -2,7 +2,7 @@ import AppKit
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
     case screenshot, captureClipboard, window, clipboardHistory, recentFiles, favorites, textTools
-    case folder, terminal, application, browser, website, keyPress, shortcut, trash, group
+    case folder, terminal, application, browser, website, keyPress, shortcut, trash, group, unassigned
 
     var id: String { rawValue }
     var usesBrowser: Bool { self == .browser || self == .website }
@@ -33,6 +33,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .shortcut: return "运行快捷指令"
         case .trash: return "打开废纸篓"
         case .group: return "二级轮盘"
+        case .unassigned: return "待配置"
         }
     }
 
@@ -54,13 +55,14 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .shortcut: return "square.stack.3d.up"
         case .trash: return "trash"
         case .group: return "circle.grid.2x2"
+        case .unassigned: return "exclamationmark.circle"
         }
     }
 
     var needsTarget: Bool {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
-             .favorites, .recentFiles, .clipboardHistory, .textTools, .window: return false
+             .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned: return false
         case .folder, .terminal, .application, .website, .shortcut: return true
         }
     }
@@ -68,7 +70,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     var placeholder: String {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
-             .favorites, .recentFiles, .clipboardHistory, .textTools, .window: return ""
+             .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned: return ""
         case .folder: return "~/Downloads"
         case .terminal: return "工作目录（可选）"
         case .application: return "/Applications/Example.app"
@@ -205,6 +207,7 @@ struct RingAction: Codable, Identifiable, Equatable {
 
     // Keep validation cheap while editing. Only access the actual file on execution.
     var validationMessage: String? {
+        if kind == .unassigned && !target.isEmpty { return "待配置分区不能包含操作目标。" }
         if (kind == .window) != (placement != nil) || (kind == .window && !target.isEmpty) {
             return "请重新选择窗口布局。"
         }
@@ -245,6 +248,8 @@ final class ActionRunner {
         }
         guard action.kind != .keyPress && action.kind != .window else { return }
         switch action.kind {
+        case .unassigned:
+            onError("此分区尚未配置。请打开轮盘编辑器选择本机动作。")
         case .screenshot, .captureClipboard:
             capture(toClipboard: action.kind == .captureClipboard, onError: onError)
         case .shortcut:
@@ -301,7 +306,7 @@ final class ActionRunner {
         case .trash:
             try await workspace.open(URL.trashDirectory, configuration: config)
         case .screenshot, .captureClipboard, .shortcut, .group, .keyPress,
-             .favorites, .recentFiles, .clipboardHistory, .textTools, .window:
+             .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned:
             break
         }
     }
