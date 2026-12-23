@@ -203,6 +203,7 @@ struct ProfilesView: View {
 
     private var nameEditor: some View {
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let valid = ProfileArchive.fits(value, limit: ProfileArchive.nameLimit)
         let duplicate = model.config.profiles.contains {
             (creating || $0.id != model.editingID) && $0.name.localizedCaseInsensitiveCompare(value) == .orderedSame
         }
@@ -214,8 +215,8 @@ struct ProfilesView: View {
                     ForEach(Preset.allCases) { Text($0.rawValue).tag($0) }
                 }
             }
-            if duplicate || value.count > 24 {
-                Text(duplicate ? "此名称已被使用" : "名称不能超过 24 个字符").foregroundStyle(.red)
+            if duplicate || !valid {
+                Text(duplicate ? "此名称已被使用" : "请输入有效的方案名，最多 24 个字符。组合表情可能占多个字符。").foregroundStyle(.red)
             }
             HStack {
                 Spacer()
@@ -228,7 +229,7 @@ struct ProfilesView: View {
                     }
                     editingName = false
                 }.keyboardShortcut(.defaultAction)
-                    .disabled(value.isEmpty || duplicate || value.count > 24)
+                    .disabled(value.isEmpty || duplicate || !valid)
             }
         }.padding(25).frame(width: 380)
     }

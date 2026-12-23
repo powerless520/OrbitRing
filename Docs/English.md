@@ -26,6 +26,8 @@ The Windows browser and website actions support the OS default or a registered b
 
 Wheel settings take effect immediately. Both apps group rapid edits into one background save after about 250 ms of inactivity. Continuous editing triggers a save roughly once per second. Closing the editor submits any pending changes. Normal shutdown waits for the final write.
 
+With quick flicks off and a hold delay of at least 200 ms, Windows checks the last input timestamp to detect inactivity. After about 30 seconds of inactivity, the trigger polling interval increases from 32 to 64 ms. The first hold may take slightly longer to detect. Active holds and quick flicks keep their 16 ms interval.
+
 Windows releases page controls when you close the editor and stops trigger polling on session lock or sleep. Mac backs off permission retries to about 30 seconds. After granting Input Monitoring access, return to OrbitRing or open its menu to recheck immediately.
 
 ### Quick flicks and edge behavior
@@ -59,6 +61,8 @@ Try [Polar Night](https://github.com/powerless520/OrbitRing/releases/download/v2
 ![Windows neon wheel](WindowsNeon.png)
 
 ### Portable profiles and updates
+
+Portable profiles allow 24 Unicode scalars for the profile name and 128 each for sector names and icon hints. Both platforms count after NFC normalization and preserve the original spelling. For example, 😀 counts as one scalar and 👩‍💻 counts as three.
 
 Use **导出方案 → 跨平台** on Mac, or **导出** on Windows. Import a JSON copy on the other system and review it. Standard home, Desktop, Documents and Downloads paths map to the destination system. Machine-specific paths and unsupported actions become inactive **待配置** slots. Check names and URLs before sharing. [Example profile](../Shared/Example.orbitring.json).
 
