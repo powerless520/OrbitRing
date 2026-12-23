@@ -34,6 +34,10 @@ struct WheelProfile: Codable, Identifiable, Equatable {
         Self(id: originalID, name: "通用轮盘", actions: actions)
     }
 
+    var hasKeyPress: Bool {
+        actions.contains { $0.kind == .keyPress || $0.children?.contains { $0.kind == .keyPress } == true }
+    }
+
     var isValid: Bool {
         func valid(_ items: [RingAction], root: Bool) -> Bool {
             Configuration.capacity.contains(items.count) &&
@@ -100,10 +104,10 @@ struct Configuration: Codable, Equatable {
         let enabled: Bool
     }
 
-    private static let storageKey = "orbit.configuration.v3"
+    private static let storageKey = "orbit.configuration.v4"
     static func load(from defaults: UserDefaults = .standard) -> Self {
         var config = Self()
-        let current = defaults.data(forKey: storageKey)
+        let current = defaults.data(forKey: storageKey) ?? defaults.data(forKey: "orbit.configuration.v3")
         if let data = current ?? defaults.data(forKey: "orbit.configuration.v2") {
             guard let stored = try? JSONDecoder().decode(Self.self, from: data) else { return config }
             config = stored

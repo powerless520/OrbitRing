@@ -225,6 +225,18 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.page = .preferences
             await settle()
             render("Settings")
+            model.addProfile(name: "文本编辑", preset: .editing)
+            model.page = .wheel
+            await settle()
+            render("Keyboard")
+            let recorder = NSHostingView(rootView: ChordRecorder(original: model.items[0].chord, save: { _ in })
+                .font(.system(size: 13)).foregroundStyle(Color.ink).environment(\.colorScheme, .light))
+            recorder.frame = NSRect(origin: .zero, size: recorder.fittingSize)
+            studio.contentView?.addSubview(recorder)
+            await settle()
+            render("Recorder", recorder)
+            recorder.removeFromSuperview()
+            model.deleteProfile()
             model.addProfile(name: "开发工具", preset: .developer)
             model.bind(AppRule(id: "com.apple.dt.Xcode", name: "Xcode", profileID: model.editingID))
             model.bind(AppRule(id: "com.apple.Terminal", name: "终端", profileID: model.editingID))

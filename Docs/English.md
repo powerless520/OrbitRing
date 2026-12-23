@@ -6,7 +6,7 @@ OrbitRing is a native radial launcher for macOS 14 or later. The UI is currently
 
 ## Build and run
 
-[Download the universal DMG](https://github.com/powerless520/OrbitRing/releases/download/v1.4.0/OrbitRing-1.4.0-macOS-universal.dmg) · [Latest release and checksum](https://github.com/powerless520/OrbitRing/releases/latest)
+[Download the universal DMG](https://github.com/powerless520/OrbitRing/releases/download/v1.5.0/OrbitRing-1.5.0-macOS-universal.dmg) · [Latest release and checksum](https://github.com/powerless520/OrbitRing/releases/latest)
 
 With Xcode or Swift 5.9+ command line tools installed, run these commands.
 
@@ -28,13 +28,19 @@ If you have a universal DMG, open it and drag OrbitRing to Applications. Quit an
 5. Use **轮盘方案** to create profiles and assign apps. In **偏好设置**, adjust the trigger, size, sounds, and optional flick and haptic feedback.
 6. Use **导出方案** to save a single profile as JSON. Review paths, URLs and Shortcut names before sharing. **导入方案** previews the actions and adds a new copy without assigning it to apps or changing the default. Switch the default from the menu bar.
 
+## Assign a keyboard shortcut
+
+Pick **按下快捷键** in the action menu, click **录制**, press a combination and click **保存快捷键**. Escape cancels. A new **文本编辑** profile provides Copy, Paste, Find, Select All, Undo and Redo. Bind it to an app or set it as the default before using it.
+
+Preview and recording do not require Accessibility permission. Sending a chord to another app requires Accessibility under System Settings → Privacy & Security. The hub displays the combination before release. OrbitRing cancels if it cannot verify the original focused window, or if the trigger is still held after half a second. System shortcuts and some protected windows may not respond. Labels reflect US physical key positions. Profiles with keyboard actions require v1.5.0 or later.
+
 ## Choose a browser
 
 Set the action to **打开浏览器** to launch an installed browser, or choose **打开网址** and use the picker next to the URL label. Each sector can follow the system default (**跟随系统**) or use a specific browser such as Safari or Chrome. OrbitRing never changes the macOS default. If the selected app is missing, OrbitRing asks you to choose again instead of sending the URL to another browser.
 
 Existing Safari shortcuts retain Safari. New browser sectors follow the system unless you choose an override. Profiles that include a browser action or an explicit browser selection require OrbitRing 1.4.0 or later.
 
-OrbitRing does not record typed characters or upload your settings. Websites, applications, and Shortcuts you choose to run have their own behavior.
+The global listener does not record typed characters. Only the focused recorder reads a physical key code, and only a saved combination persists. OrbitRing checks window identity for keyboard actions without reading window text. It does not upload your settings. Websites, applications, and Shortcuts you choose to run have their own behavior.
 
 Run `swift test` for automated checks or `./Scripts/package-macos.sh` to build a universal disk image and checksum in `dist/`.
 

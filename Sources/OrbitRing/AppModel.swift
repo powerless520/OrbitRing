@@ -24,6 +24,8 @@ final class AppModel: ObservableObject {
     @Published var toast: String?
     private var dismissToast: DispatchWorkItem?
     private let runner = ActionRunner()
+    private let sender = KeySender()
+    private var recording = false
     let audio = RingAudio()
 
     private lazy var monitor = TriggerMonitor(
@@ -41,6 +43,7 @@ final class AppModel: ObservableObject {
     }
 
     func start() {
+        monitor.interruptDelivery = { [weak self] in self?.sender.cancel() }
         monitor.layoutDiameter = { [weak self] bundle in
             guard let self, let profile = config.profile(for: bundle) else { return nil }
             return WheelGesture.diameter(config.size, items: profile.actions)
@@ -51,6 +54,7 @@ final class AppModel: ObservableObject {
     }
 
     func stop() {
+        sender.cancel()
         overlay.dismiss()
         monitor.stop()
         dismissToast?.cancel()
@@ -64,11 +68,17 @@ final class AppModel: ObservableObject {
         monitor.delay = config.delay
         monitor.quickFlick = config.quickFlick
         monitor.diameter = config.size
-        monitor.isEnabled = config.enabled && !overlay.isPreview
+        monitor.isEnabled = config.enabled && !overlay.isPreview && !recording
+    }
+
+    func pauseForRecorder(_ active: Bool) {
+        recording = active
+        synchronize()
+        if !active { refreshAccess() }
     }
 
     func refreshAccess() {
-        guard !overlay.isPreview else { return }
+        guard !overlay.isPreview, !recording else { return }
         let next: AccessState
         if !config.enabled { next = .paused }
         else if monitor.isListening { next = .running }
@@ -106,22 +116,42 @@ final class AppModel: ObservableObject {
     }
 
     private func begin(at point: NSPoint, preview: Bool) {
-        guard !overlay.isPreview else { return }
+        guard !overlay.isPreview && !recording else { return }
+        sender.cancel()
         if preview {
             monitor.cancel()
             monitor.isEnabled = false
         }
-        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        guard let items = preview ? editingProfile.actions : config.profile(for: front)?.actions else { return }
-        overlay.present(at: point, config: config, items: items, preview: preview) { [weak self] action in
+        let front = NSWorkspace.shared.frontmostApplication
+        guard let profile = preview ? editingProfile : config.profile(for: front?.bundleIdentifier) else { return }
+        let target = !preview && profile.hasKeyPress ? KeySender.capture(front) : .unavailable
+        overlay.present(at: point, config: config, items: profile.actions, preview: preview) { [weak self] action in
             guard let self else { return }
             if preview {
                 monitor.isEnabled = config.enabled
                 refreshAccess()
                 if let action {
-                    showToast("试用了「\(action.displayName)」，未执行动作")
+                    if let chord = action.chord {
+                        showToast("试用「\(action.displayName)」 · \(chord.title) 未发送")
+                    } else { showToast("试用了「\(action.displayName)」，未执行动作") }
                 } else {
                     showToast("试用已取消，没有执行动作")
+                }
+            } else if let action, action.kind == .keyPress, let chord = action.chord, action.validationMessage == nil {
+                sender.send(chord, to: target, trigger: config.trigger) { [weak self] issue in
+                    if issue == .editor {
+                        self?.showToast(issue.message)
+                        return
+                    }
+                    let alert = NSAlert()
+                    alert.messageText = "未发送 \(chord.title)"
+                    alert.informativeText = issue.message
+                    if issue == .permission { alert.addButton(withTitle: "打开辅助功能设置") }
+                    alert.addButton(withTitle: "好")
+                    NSApp.activate(ignoringOtherApps: true)
+                    if alert.runModal() == .alertFirstButtonReturn && issue == .permission {
+                        KeySender.openPrivacySettings()
+                    }
                 }
             } else if let action {
                 run(action)
@@ -268,12 +298,14 @@ enum Preset: String, CaseIterable, Identifiable {
     case copy = "复制当前轮盘"
     case original = "六项基础工具"
     case developer = "开发与文件"
+    case editing = "文本编辑"
     var id: String { rawValue }
 
     func items(copying profile: WheelProfile) -> [RingAction] {
         switch self {
         case .copy: return profile.actions.map { $0.duplicate() }
         case .original: return RingAction.defaults.map { $0.duplicate() }
+        case .editing: return KeyChord.editorActions()
         case .developer:
             return [RingAction(kind: .screenshot),
                     RingAction(kind: .group, name: "常用目录", symbol: "folder"),

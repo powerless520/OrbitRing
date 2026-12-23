@@ -314,7 +314,7 @@ private struct ImportReview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             Text("导入「\(profile.name)」").font(.system(size: 19, weight: .bold)).lineLimit(2)
-            Text("请核对目标地址和快捷指令。导入会新增独立方案，不会执行动作、绑定应用或替换默认轮盘。")
+            Text("请核对目标地址、组合键和快捷指令。导入会新增独立方案，不会执行动作、绑定应用或替换默认轮盘。")
                 .foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(spacing: 8) {
@@ -339,6 +339,9 @@ private struct ImportReview: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.displayName).fontWeight(.medium)
                 Text(item.kind.title).font(.caption).foregroundStyle(Color.secondaryInk)
+                if item.kind == .keyPress, let chord = item.chord {
+                    Text(chord.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.accent)
+                }
                 if item.kind.usesBrowser {
                     if let id = item.browserID {
                         if let app = browsers.browser(id: id) {

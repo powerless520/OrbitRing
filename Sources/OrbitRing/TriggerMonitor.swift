@@ -14,7 +14,7 @@ enum TriggerKey: String, CaseIterable, Codable, Identifiable {
         }
     }
 
-    fileprivate var flags: CGEventFlags {
+    var flags: CGEventFlags {
         switch self {
         case .option: return .maskAlternate
         case .control: return .maskControl
@@ -78,6 +78,7 @@ final class TriggerMonitor: NSObject {
     }
     var delay: Double = 0.2
     var quickFlick = false
+    var interruptDelivery: () -> Void = {}
     var diameter: CGFloat = 330
     var layoutDiameter: (String?) -> CGFloat? = { _ in 330 }
     private var wheelSpan: CGFloat = 330
@@ -151,6 +152,7 @@ final class TriggerMonitor: NSObject {
     @objc private func suspend(_ notification: Notification) { disconnect() }
     @objc private func resume(_ notification: Notification) { connect() }
     @objc private func frontAppChanged(_ notification: Notification) {
+        interruptDelivery()
         if gestureTimer != nil, NSWorkspace.shared.frontmostApplication?.processIdentifier != frontPID { cancel() }
     }
 
@@ -164,6 +166,7 @@ final class TriggerMonitor: NSObject {
     }
 
     private func disconnect() {
+        interruptDelivery()
         retryTimer?.invalidate()
         retryTimer = nil
         if let tap { CFMachPortInvalidate(tap) }
@@ -213,6 +216,7 @@ final class TriggerMonitor: NSObject {
     }
 
     private func receive(_ type: CGEventType, event: CGEvent) {
+        if type != .flagsChanged && type != .keyUp { interruptDelivery() }
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             cancel()
@@ -255,6 +259,7 @@ final class TriggerMonitor: NSObject {
         flick = nil
         switch effect {
         case .arm:
+            interruptDelivery()
             let app = NSWorkspace.shared.frontmostApplication
             guard let span = layoutDiameter(app?.bundleIdentifier) else { cancel(); return }
             wheelSpan = span

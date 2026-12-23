@@ -1,7 +1,7 @@
 import AppKit
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
-    case screenshot, captureClipboard, folder, terminal, application, browser, website, shortcut, trash, group
+    case screenshot, captureClipboard, folder, terminal, application, browser, website, keyPress, shortcut, trash, group
 
     var id: String { rawValue }
     var usesBrowser: Bool { self == .browser || self == .website }
@@ -15,6 +15,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .application: return "打开应用"
         case .browser: return "打开浏览器"
         case .website: return "打开网址"
+        case .keyPress: return "按下快捷键"
         case .shortcut: return "运行快捷指令"
         case .trash: return "打开废纸篓"
         case .group: return "二级轮盘"
@@ -30,6 +31,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .application: return "app"
         case .browser: return "safari"
         case .website: return "globe"
+        case .keyPress: return "keyboard"
         case .shortcut: return "square.stack.3d.up"
         case .trash: return "trash"
         case .group: return "circle.grid.2x2"
@@ -38,14 +40,14 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
 
     var needsTarget: Bool {
         switch self {
-        case .screenshot, .captureClipboard, .trash, .group, .browser: return false
+        case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress: return false
         case .folder, .terminal, .application, .website, .shortcut: return true
         }
     }
 
     var placeholder: String {
         switch self {
-        case .screenshot, .captureClipboard, .trash, .group, .browser: return ""
+        case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress: return ""
         case .folder: return "~/Downloads"
         case .terminal: return "工作目录（可选）"
         case .application: return "/Applications/Example.app"
@@ -64,16 +66,18 @@ struct RingAction: Codable, Identifiable, Equatable {
     var target: String
     // nil follows the system. Store a bundle ID rather than a machine-specific app path.
     var browserID: String?
+    var chord: KeyChord?
     var children: [RingAction]?
 
     init(id: UUID = UUID(), kind: ActionKind, name: String = "", symbol: String = "", target: String = "",
-         browserID: String? = nil) {
+         browserID: String? = nil, chord: KeyChord? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
         self.symbol = symbol
         self.target = target
         self.browserID = browserID
+        self.chord = chord
         if kind == .group {
             children = Self.utilities
         }
@@ -155,6 +159,10 @@ struct RingAction: Codable, Identifiable, Equatable {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !label.isEmpty { return label }
         if kind == .browser { return "浏览器" }
+        if kind == .keyPress {
+            guard let chord, chord.isValid else { return "待录制" }
+            return chord.title
+        }
         guard !value.isEmpty, validationMessage == nil else { return kind.title }
         switch kind {
         case .folder: return value == "~" ? "主目录" : fileURL.lastPathComponent
@@ -173,6 +181,8 @@ struct RingAction: Codable, Identifiable, Equatable {
 
     // Keep validation cheap while editing. Only access the actual file on execution.
     var validationMessage: String? {
+        if kind == .keyPress, chord?.isValid != true { return "请先录制有效的快捷键。" }
+        if kind != .keyPress && chord != nil { return "快捷键与动作类型不匹配。" }
         if let browserID, !kind.usesBrowser || !InstalledBrowser.validID(browserID) {
             return "浏览器设置无效，请重新选择。"
         }
@@ -200,11 +210,13 @@ struct RingAction: Codable, Identifiable, Equatable {
 @MainActor
 final class ActionRunner {
     func run(_ action: RingAction, onError: @escaping (String) -> Void) {
+        // Key presses require the live wheel's verified, still-focused destination.
         guard action.kind != .group else { return }
         if let message = action.validationMessage {
             onError(message)
             return
         }
+        guard action.kind != .keyPress else { return }
         switch action.kind {
         case .screenshot, .captureClipboard:
             capture(toClipboard: action.kind == .captureClipboard, onError: onError)
@@ -261,7 +273,7 @@ final class ActionRunner {
             }
         case .trash:
             try await workspace.open(URL.trashDirectory, configuration: config)
-        case .screenshot, .captureClipboard, .shortcut, .group:
+        case .screenshot, .captureClipboard, .shortcut, .group, .keyPress:
             break
         }
     }

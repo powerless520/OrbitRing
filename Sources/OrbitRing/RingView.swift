@@ -60,6 +60,15 @@ struct RingView: View {
         return items[active].kind == .group && leaf == nil
     }
 
+    private var selectedChord: KeyChord? {
+        guard let active, items.indices.contains(active) else { return nil }
+        let item = items[active]
+        if let leaf, let children = item.children, children.indices.contains(leaf) {
+            return children[leaf].chord
+        }
+        return item.chord
+    }
+
     private var instruction: String {
         if active == nil { return "取消" }
         if groupSelected { return branch == nil ? "悬停展开" : "滑向外圈" }
@@ -205,8 +214,14 @@ struct RingView: View {
                         .font(.system(size: size * 0.026, weight: .bold, design: .rounded))
                         .foregroundStyle(Color(hex: 0xc5c2dc))
                 } else {
-                    Image(systemName: active == nil ? "xmark" : (groupSelected ? "circle.grid.2x2" : "checkmark"))
-                        .font(.system(size: size * 0.057, weight: .semibold))
+                    if let chord = selectedChord, chord.isValid {
+                        Text(chord.title)
+                            .font(.system(size: size * 0.058, weight: .semibold, design: .rounded))
+                            .lineLimit(1).minimumScaleFactor(0.5).frame(width: size * 0.245)
+                    } else {
+                        Image(systemName: active == nil ? "xmark" : (groupSelected ? "circle.grid.2x2" : "checkmark"))
+                            .font(.system(size: size * 0.057, weight: .semibold))
+                    }
                     Text(instruction)
                         .font(.system(size: max(10, size * 0.032), weight: .medium))
                 }

@@ -15,7 +15,7 @@ struct ProfileArchive: Codable {
             case .tooLarge: return "方案文件超过 512 KB。"
             case .invalid: return "轮盘方案无效。请检查分区数量、名称和层级。"
             case .unsupported: return "无法识别此文件，请选择 OrbitRing 导出的 JSON 方案。"
-            case .incomplete(let label): return "请检查「\(label)」的目标地址或名称。"
+            case .incomplete(let label): return "请检查「\(label)」的名称、目标地址或快捷键。"
             }
         }
     }
@@ -26,7 +26,8 @@ struct ProfileArchive: Codable {
         portable.actions = source.actions.map { normalized($0, home: home) }
         let items = portable.actions + portable.actions.flatMap { $0.children ?? [] }
         let needsBrowserSupport = items.contains { $0.kind == .browser || $0.browserID != nil }
-        let archive = Self(format: "OrbitRing", version: needsBrowserSupport ? 2 : 1, profile: portable)
+        let version = items.contains { $0.kind == .keyPress } ? 3 : (needsBrowserSupport ? 2 : 1)
+        let archive = Self(format: "OrbitRing", version: version, profile: portable)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(archive)
@@ -46,9 +47,10 @@ struct ProfileArchive: Codable {
     static func decode(_ data: Data, existing: [WheelProfile]) throws -> WheelProfile {
         guard data.count <= limit else { throw Issue.tooLarge }
         guard let archive = try? JSONDecoder().decode(Self.self, from: data),
-              archive.format == "OrbitRing", (1...2).contains(archive.version) else { throw Issue.unsupported }
+              archive.format == "OrbitRing", (1...3).contains(archive.version) else { throw Issue.unsupported }
         var original = archive.profile
         try validate(original)
+        if archive.version < 3 && original.hasKeyPress { throw Issue.unsupported }
         if archive.version == 1 {
             original.actions = original.actions.map { $0.upgradingLegacyBrowser() }
         }

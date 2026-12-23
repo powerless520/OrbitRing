@@ -2,7 +2,7 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A customizable radial launcher for macOS. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.4.0/OrbitRing-1.4.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.4.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v1.5.0/OrbitRing-1.5.0-macOS-universal.dmg"><strong>下载 macOS 通用版 v1.5.0</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">最新发布与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#快捷操作">快捷操作</a> · <a href="#应用专属轮盘">应用专属轮盘</a> · <a href="Docs/Platforms.md">跨平台规划</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
@@ -50,6 +50,21 @@ open OrbitRing.app
 
 首次截图可能需要在「隐私与安全性 → 屏幕与系统录音」中另行授权。不使用截图时，无需授予该权限。
 
+## 把快捷键放进轮盘
+
+在「轮盘方案 → 新建」中选择「文本编辑」，就能获得复制、粘贴、查找、全选、撤销和重做六个分区。将方案绑定到常用编辑器，或设为默认后使用。新建方案本身不会更改现有绑定。
+
+![文本编辑轮盘与快捷键设置](Docs/Keyboard.png)
+
+1. 在「轮盘编辑」里选择分区，把动作类型设为「按下快捷键」。
+2. 点击「录制」，按下一个组合键，例如 ⇧⌘P，或点选常用操作，再点「保存快捷键」。按 Esc 取消。可使用 ⌘、⌥、⌃、⇧ 搭配主键，或单独使用 F1 至 F20。按键按美式键盘物理位置标注。
+3. 「试用轮盘」只展示快捷键。要向其他应用发送，请点击「开启辅助功能」，在「系统设置 → 隐私与安全性 → 辅助功能」中允许 OrbitRing。录制和试用无需该权限。
+4. 回到目标窗口，按住轮盘触发键并移动到目标分区。圆心会显示即将发送的组合键，松开全部触发键后执行一次。
+
+<p align="center"><img src="Docs/Recorder.png" width="450" alt="快捷键录制窗口"></p>
+
+当应用或窗口改变、焦点无法确认，或触发键未在半秒内完全松开时，OrbitRing 会取消发送。部分应用、受保护输入框和系统保留快捷键可能无法响应。此功能面向应用内操作，每个分区只发送一组按键，不支持连续宏。含快捷键的方案需要 v1.5.0 或以上版本导入。
+
 ## 指定浏览器
 
 每个分区独立选择浏览器，不会改变 macOS 的默认设置。比如工作台用 Chrome，个人书签用 Safari。
@@ -90,7 +105,7 @@ open OrbitRing.app
 
 ## 隐私
 
-OrbitRing 在本机判断按键事件类型、修饰键状态、指针位置和前台应用标识。它不读取输入字符、不记录按键内容，也不上传轮盘配置。路径、网址、快捷指令名称和应用规则保存在 macOS 用户偏好中。打开的网站、外部应用和快捷指令会按自身逻辑运行。
+全局监听仅判断事件类型、修饰键状态、指针位置和前台应用标识，不记录键入的文字。只有快捷键录制窗口获得焦点时才识别主键键码，并且只保存用户确认的组合键。使用快捷键动作时，OrbitRing 通过辅助功能核对目标窗口，不读取窗口中的文本。路径、网址、组合键、快捷指令名称和应用规则保存在本机。OrbitRing 不上传配置，外部网站、应用和快捷指令按自身逻辑运行。
 
 ## 开发和打包
 
@@ -112,6 +127,7 @@ swift test
 | `Configuration.swift`、`ProfilesView.swift` | 配置迁移、方案和应用规则 |
 | `Actions.swift`、`ActionEditor.swift` | 动作定义、输入校验、执行和编辑 |
 | `BrowserCatalog.swift`、`BrowserPicker.swift` | 已安装浏览器、默认浏览器和分区选择 |
+| `KeyChord.swift`、`ChordRecorder.swift`、`KeySender.swift` | 组合键录制、校验与原窗口定向发送 |
 | `RingAudio.swift` | 本地合成界面提示音 |
 
 从 1.0 升级后，原布局会成为「通用轮盘」，旧配置保留在原键下。由于临时签名会随代码变化，重新构建后 macOS 可能要求重新授权。

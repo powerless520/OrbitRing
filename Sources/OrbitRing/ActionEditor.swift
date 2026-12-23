@@ -41,7 +41,7 @@ struct ActionEditor: View {
                 .padding(2)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.line))
             }
-            ActionFields(action: binding, allowGroup: model.parent == nil)
+            ActionFields(action: binding, allowGroup: model.parent == nil, recordingChanged: model.pauseForRecorder)
                 .id(selected.id)
                 .padding(.top, 24)
             Spacer(minLength: 12)
@@ -65,6 +65,9 @@ struct ActionEditor: View {
                     Button { model.enterGroup() } label: {
                         Label("编辑二级轮盘", systemImage: "circle.grid.2x2")
                     }.buttonStyle(StudioButton(primary: true))
+                } else if selected.kind == .keyPress {
+                    Text("在目标应用中唤出轮盘使用")
+                        .font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
                 } else {
                     Button { model.run(selected) } label: {
                         HStack(spacing: 7) {
@@ -91,6 +94,7 @@ struct ActionEditor: View {
 private struct ActionFields: View {
     @Binding var action: RingAction
     let allowGroup: Bool
+    let recordingChanged: (Bool) -> Void
     @FocusState private var focused: Field?
     @State private var choosingKind = false
     @State private var replaceWith: ActionKind?
@@ -156,14 +160,16 @@ private struct ActionFields: View {
                           primaryButton: .destructive(Text("更换动作")) { action = RingAction(id: action.id, kind: kind) },
                           secondaryButton: .cancel(Text("取消")))
                 }
-                if !action.kind.needsTarget && action.kind != .browser {
+                if !action.kind.needsTarget && ![.browser, .keyPress].contains(action.kind) {
                     Text(hint)
                         .font(.system(size: 12))
                         .foregroundStyle(Color.secondaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if action.kind == .browser {
+            if action.kind == .keyPress {
+                ChordField(action: $action, recordingChanged: recordingChanged)
+            } else if action.kind == .browser {
                 VStack(alignment: .leading, spacing: 7) {
                     fieldTitle("浏览器")
                     BrowserPicker(action: $action)
