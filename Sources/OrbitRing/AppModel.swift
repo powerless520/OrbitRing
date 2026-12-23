@@ -266,6 +266,18 @@ final class AppModel: ObservableObject {
         parentID = group
     }
 
+    func locatePending() {
+        let pending = editingProfile.pending
+        guard !pending.isEmpty else { return }
+        let current = pending.firstIndex { $0.parent == parentID && $0.position == selected }
+        let start = (page == .wheel ? current : nil) ?? -1
+        let destination = pending[(start + 1) % pending.count]
+        selected = 0
+        parentID = destination.parent
+        selected = destination.position
+        page = .wheel
+    }
+
     func exitGroup() {
         let index = parentIndex ?? 0
         selected = 0
@@ -289,6 +301,17 @@ final class AppModel: ObservableObject {
         var rules = config.rules.filter { $0.id != rule.id }
         rules.append(rule)
         config.rules = rules.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func updateRule(for bundle: String, name: String, mode: AppRuleMode) {
+        guard !bundle.isEmpty else { return }
+        switch mode {
+        case .inherit: config.rules.removeAll { $0.id == bundle }
+        case .disabled: bind(AppRule(id: bundle, name: name, profileID: nil))
+        case .bound(let id):
+            guard config.profiles.contains(where: { $0.id == id }) else { return }
+            bind(AppRule(id: bundle, name: name, profileID: id))
+        }
     }
 
     func appendAction() {
@@ -332,7 +355,7 @@ final class AppModel: ObservableObject {
 
     func applyDrop(_ proposal: PendingDrop) {
         guard let index = items.firstIndex(of: proposal.old) else { return }
-        items[index] = proposal.new
+        items[index] = proposal.old.kind == .unassigned ? proposal.old.rebound(to: proposal.new) : proposal.new
         selected = index
         showToast("已添加「\(proposal.new.displayName)」")
     }

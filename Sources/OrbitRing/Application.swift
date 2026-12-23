@@ -9,6 +9,12 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var item: NSStatusItem?
     private var pauseItem: NSMenuItem?
     private var profilesItem: NSMenuItem?
+    private var frontRules: NSMenuItem?
+    private struct RuleCommand {
+        let bundle: String
+        let name: String
+        let mode: AppRuleMode
+    }
     private var toolPanel: ToolPanel?
     private var textPanel: TextPanel?
     private var testingUI = false
@@ -86,6 +92,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         profiles.submenu = NSMenu()
         profilesItem = profiles
         menu.addItem(profiles)
+        let appRules = NSMenuItem(title: "当前应用", action: nil, keyEquivalent: "")
+        appRules.submenu = NSMenu()
+        frontRules = appRules
+        menu.addItem(appRules)
         menu.addItem(.separator())
         let pause = entry("启用全局快捷键…", #selector(toggle))
         pauseItem = pause
@@ -138,11 +148,43 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         profilesItem?.title = "默认轮盘 · \(model.config.profiles[model.config.defaultIndex].name)"
         profilesItem?.submenu = profiles
+        updateFrontRules()
         switch model.access {
         case .running: pauseItem?.title = "暂停监听 \(model.config.trigger.title)"
         case .paused: pauseItem?.title = "恢复监听 \(model.config.trigger.title)"
         case .needsPermission, .reconnecting: pauseItem?.title = "启用全局快捷键…"
         }
+    }
+
+    private func updateFrontRules() {
+        guard let parent = frontRules else { return }
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.activationPolicy == .regular, let bundle = app.bundleIdentifier,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+            parent.isHidden = true
+            return
+        }
+        let name = app.localizedName ?? bundle
+        let active = model.config.ruleMode(for: bundle)
+        parent.title = "当前应用 · \(name)"
+        parent.isHidden = false
+        let menu = NSMenu()
+        func add(_ label: String, _ mode: AppRuleMode) {
+            let button = entry(label, #selector(applyFrontRule(_:)))
+            button.representedObject = RuleCommand(bundle: bundle, name: name, mode: mode)
+            button.state = active == mode ? .on : .off
+            menu.addItem(button)
+        }
+        add("跟随默认轮盘", .inherit)
+        add("在此应用中停用", .disabled)
+        menu.addItem(.separator())
+        for profile in model.config.profiles { add(profile.name, .bound(profile.id)) }
+        parent.submenu = menu
+    }
+
+    @objc private func applyFrontRule(_ sender: NSMenuItem) {
+        guard let choice = sender.representedObject as? RuleCommand else { return }
+        model.updateRule(for: choice.bundle, name: choice.name, mode: choice.mode)
     }
 
     @objc private func chooseProfile(_ sender: NSMenuItem) {
@@ -408,6 +450,15 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.page = .profiles
             await settle()
             render("Profiles")
+            let priorLayout = model.editingProfile.actions
+            var missing = RingAction(kind: .group, name: "工作工具")
+            missing.children?[2] = RingAction(kind: .unassigned, name: "编辑器", symbol: "pencil")
+            model.items[1] = missing
+            model.locatePending()
+            await settle()
+            render("Pending")
+            model.exitGroup()
+            model.items = priorLayout
             model.page = .wheel
             model.selected = 1
             await settle()

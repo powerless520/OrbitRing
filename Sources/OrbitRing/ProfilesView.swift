@@ -144,6 +144,10 @@ struct ProfilesView: View {
                 Image(systemName: "circle.grid.2x2").font(.system(size: 18))
                 Text(profile.name).lineLimit(1).fontWeight(.medium)
                 Spacer()
+                if !profile.pending.isEmpty {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .foregroundStyle(Color(hex: 0xd48927)).help("有待配置的分区")
+                }
                 if profile.id == model.config.defaultID {
                     Text("默认").font(.caption).padding(.horizontal, 8).padding(.vertical, 3)
                         .background(.white.opacity(0.8), in: Capsule())
@@ -171,8 +175,14 @@ struct ProfilesView: View {
                             .buttonStyle(.plain).help("删除方案")
                     }
                 }
-                Text("\(profile.actions.count) 个分区  ·  \(profile.actions.filter { $0.kind == .group }.count) 个二级轮盘")
-                    .foregroundStyle(Color.secondaryInk)
+                HStack {
+                    Text("\(profile.actions.count) 个分区  ·  \(profile.actions.filter { $0.kind == .group }.count) 个二级轮盘")
+                        .foregroundStyle(Color.secondaryInk)
+                    if !profile.pending.isEmpty {
+                        Button("定位待配置（\(profile.pending.count)）") { model.locatePending() }
+                            .buttonStyle(.link)
+                    }
+                }
                 HStack {
                     Button("编辑分区") { model.page = .wheel }.buttonStyle(StudioButton(primary: true))
                     if !preferred {
@@ -313,7 +323,7 @@ private struct ImportReview: View {
             Text("导入「\(profile.name)」").font(.system(size: 19, weight: .bold)).lineLimit(2)
             Text("请核对目标地址、组合键和快捷指令。导入会新增独立方案，不会执行动作、绑定应用或替换默认轮盘。")
                 .foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
-            let missing = (profile.actions + profile.actions.flatMap { $0.children ?? [] }).filter { $0.kind == .unassigned }.count
+            let missing = profile.pending.count
             if missing > 0 {
                 Label("\(missing) 个分区需重新配置，已保留原位置。", systemImage: "exclamationmark.circle")
                     .foregroundStyle(Color(hex: 0xa65210))

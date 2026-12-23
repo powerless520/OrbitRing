@@ -42,6 +42,21 @@ struct WheelProfile: Codable, Identifiable, Equatable {
         actions.contains { $0.kind == .window || $0.children?.contains { $0.kind == .window } == true }
     }
 
+    struct Pending: Equatable {
+        let parent: UUID?
+        let position: Int
+        let id: UUID
+    }
+
+    var pending: [Pending] {
+        func missing(_ entries: [RingAction], parent: UUID? = nil) -> [Pending] {
+            entries.enumerated().compactMap { index, action in
+                action.kind == .unassigned ? Pending(parent: parent, position: index, id: action.id) : nil
+            }
+        }
+        return missing(actions) + actions.flatMap { missing($0.children ?? [], parent: $0.id) }
+    }
+
     var isValid: Bool {
         func valid(_ items: [RingAction], root: Bool) -> Bool {
             Configuration.capacity.contains(items.count) &&
@@ -58,6 +73,10 @@ struct AppRule: Codable, Identifiable, Equatable {
     var id: String    // macOS bundle identifier
     var name: String
     var profileID: UUID?  // nil means the gesture is disabled in this app.
+}
+
+enum AppRuleMode: Equatable {
+    case inherit, disabled, bound(UUID)
 }
 
 struct Configuration: Codable, Equatable {
@@ -88,12 +107,18 @@ struct Configuration: Codable, Equatable {
         set { profiles[defaultIndex].actions = newValue }
     }
 
+    func ruleMode(for bundle: String?) -> AppRuleMode {
+        guard let bundle, let rule = rules.first(where: { $0.id == bundle }) else { return .inherit }
+        guard let target = rule.profileID else { return .disabled }
+        return profiles.contains { $0.id == target } ? .bound(target) : .inherit
+    }
+
     func profile(for bundle: String?) -> WheelProfile? {
-        if let bundle, let rule = rules.first(where: { $0.id == bundle }) {
-            guard let target = rule.profileID else { return nil }
-            if let profile = profiles.first(where: { $0.id == target }) { return profile }
+        switch ruleMode(for: bundle) {
+        case .inherit: return profiles[defaultIndex]
+        case .disabled: return nil
+        case .bound(let target): return profiles.first(where: { $0.id == target })
         }
-        return profiles[defaultIndex]
     }
 
     mutating func removeProfile(_ id: UUID) {

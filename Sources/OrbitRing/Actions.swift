@@ -122,6 +122,15 @@ struct RingAction: Codable, Identifiable, Equatable {
         return copy
     }
 
+    func rebound(to replacement: RingAction) -> RingAction {
+        guard kind == .unassigned else { return replacement }
+        var updated = replacement
+        updated.id = id
+        if !name.isEmpty, name != ActionKind.unassigned.title { updated.name = name }
+        if !symbol.isEmpty { updated.symbol = symbol }
+        return updated
+    }
+
     /// Upgrade the old built-in slot without rewriting unrelated "Open Application" actions.
     func upgradingLegacyBrowser() -> RingAction {
         var copy = self

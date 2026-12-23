@@ -6,21 +6,27 @@ OrbitRing is a radial launcher for macOS 14+ and Windows 10/11. Both interfaces 
 
 ## Build and run
 
-[macOS DMG](https://github.com/powerless520/OrbitRing/releases/download/v2.0.0/OrbitRing-2.0.0-macOS-universal.dmg) · [Windows portable ZIP](https://github.com/powerless520/OrbitRing/releases/download/v2.0.0/OrbitRing-2.0.0-Windows-portable.zip) · [Latest release and checksums](https://github.com/powerless520/OrbitRing/releases/latest)
+[macOS DMG](https://github.com/powerless520/OrbitRing/releases/download/v2.1.0/OrbitRing-2.1.0-macOS-universal.dmg) · [Windows portable ZIP](https://github.com/powerless520/OrbitRing/releases/download/v2.1.0/OrbitRing-2.1.0-Windows-portable.zip) · [Latest release and checksums](https://github.com/powerless520/OrbitRing/releases/latest)
 
 ### Windows preview
 
 Extract the entire ZIP and run `OrbitRing.exe` alongside its config file. Requires .NET Framework 4.8 or later. This portable build is unsigned. Hold **left Alt** for 220 ms, point, then release. Return to the center or use Esc to cancel. Double-click the tray icon to reopen the editor. Right-click it to pause or quit.
 
-Windows supports editable profiles, nested wheels, regional screenshots on the pointer's display, folders, terminal, programs, browser, URLs, Recycle Bin and window layouts. Selection tools, clipboard history, per-app rules, key sending, custom sounds and visual themes are currently Mac-only.
+Windows supports editable profiles, nested wheels, regional screenshots on the pointer's display, folders, terminal, programs, browser, URLs, Recycle Bin and window layouts. Selection tools, clipboard history, key sending, custom sounds and visual themes are currently Mac-only.
+
+Choose **轮盘方案** to manage profiles and per-app rules. Select a profile and use **添加应用** to bind a local executable. Full paths distinguish apps with the same filename. Pick **在此应用中停用** to exclude an app, or remove its rule to follow the default. If the foreground executable cannot be identified while rules are configured, the gesture is cancelled. The previously selected profile becomes the default when upgrading from 2.0. Editing or importing a profile no longer changes the default. Use **设为默认** or the tray menu to change it.
+
+The Windows browser and website actions support the OS default or a registered browser per sector. Refresh after installation. If the selected browser is unavailable, the action will stop instead of switching browsers. Rules and executable paths stay local.
 
 ![Windows preview](Windows.png)
+
+![Windows app rules](WindowsRules.png)
 
 ### Portable profiles and updates
 
 Use **导出方案 → 跨平台** on Mac, or **导出** on Windows. Import a JSON copy on the other system and review it. Standard home, Desktop, Documents and Downloads paths map to the destination system. Machine-specific paths and unsupported actions become inactive **待配置** slots. Check names and URLs before sharing. [Example profile](../Shared/Example.orbitring.json).
 
-Click **检查更新** in the editor or system menu to check GitHub's latest stable version. Nothing is downloaded or installed automatically.
+On either platform, select **定位待配置** to jump to unresolved sectors, including nested ones. Rebinding keeps custom names and icon hints. Click **检查更新** in the editor or system menu to check GitHub's latest stable version. Nothing is downloaded or installed automatically.
 
 ### macOS
 
@@ -43,6 +49,7 @@ If you have a universal DMG, open it and drag OrbitRing to Applications. Quit an
 4. Select a sector to change its action. Drag sectors to swap them, or drop an application or folder from Finder. Choose **二级轮盘** to create a submenu. Hover over its parent for 250 ms and move outward to choose an item.
 5. Use **轮盘方案** to create profiles and assign apps. In **偏好设置**, adjust the trigger, size, sounds, and optional flick and haptic feedback.
 6. Use **导出方案** to save a single profile as JSON. Review paths, URLs and Shortcut names before sharing. **导入方案** previews the actions and adds a new copy without assigning it to apps or changing the default. Switch the default from the menu bar.
+7. With the target app in front, open OrbitRing in the menu bar and choose **当前应用** to pin a profile, disable OrbitRing in that app or follow the global default.
 
 ## Window management
 

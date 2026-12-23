@@ -144,7 +144,7 @@ private struct ActionFields: View {
                                             replaceWith = kind
                                         } else {
                                             let browser = kind.usesBrowser && action.kind.usesBrowser ? action.browserID : nil
-                                            action = RingAction(id: action.id, kind: kind, browserID: browser)
+                                            action = action.rebound(to: RingAction(id: action.id, kind: kind, browserID: browser))
                                         }
                                     }
                                 } label: {

@@ -2,14 +2,14 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A radial launcher for macOS and Windows. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.0.0/OrbitRing-2.0.0-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.0.0/OrbitRing-2.0.0-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.0.0 与校验文件</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.1.0/OrbitRing-2.1.0-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.1.0/OrbitRing-2.1.0-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.1.0 与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#跨平台方案">方案迁移</a> · <a href="#快捷操作">快捷操作</a> · <a href="Docs/Platforms.md">平台支持</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
 
 ## 安装
 
-两端使用简体中文界面。macOS 为完整版，Windows 为首个公开预览版。Linux 仍在规划中。
+两端使用简体中文界面。macOS 为完整版，Windows 为公开预览版。Linux 仍在规划中。
 
 ### Windows 10 / 11 预览版
 
@@ -25,8 +25,29 @@
 | 选区截图到桌面或剪贴板、文件夹、终端、应用、网址 | 支持 | 支持 |
 | 窗口布局 | 13 种，带目标框预览 | 13 种，部分窗口受系统限制 |
 | 自定义名称、图标、按住时长、直径 | 支持 | 支持 |
-| 浏览器 | 跟随系统或单独指定 | 默认浏览器，也可以用「打开应用」启动指定程序 |
-| 自动按应用切换、划词、剪贴板历史、快捷键发送、主题和自定义音效 | 支持 | 暂未提供 |
+| 按应用切换或停用 | 按应用标识匹配 | 按本机程序完整路径匹配 |
+| 浏览器和网址 | 跟随系统或单独指定 | 跟随系统或选择已注册的浏览器 |
+| 划词、剪贴板历史、快捷键发送、主题和自定义音效 | 支持 | 暂未提供 |
+
+#### Windows 应用规则
+
+1. 点击「轮盘方案」新建或选择方案。编辑、试用或导入只改变编辑器中的选择。从 2.0 升级后，原来选中的方案会成为默认轮盘。
+2. 点击「添加应用」，选择要绑定的本机 `.exe`。例如为代码编辑器指定「开发工具」，同时把游戏设为「在此应用中停用」。
+3. 在右侧列表切换绑定，或点击「移除」恢复跟随默认。全局轮盘可通过「设为默认」或托盘右键菜单切换。
+
+程序移动后需要重新绑定。设置过规则时，如果无法确认前台应用的路径，本次唤出会取消。切换前台窗口同样会取消正在进行的手势。
+
+![Windows 应用规则](Docs/WindowsRules.png)
+
+#### Windows 浏览器选择
+
+在「打开浏览器」或「打开网址」中选择「跟随系统」或已安装的浏览器。切换这两种动作时会保留浏览器。列表来自 Windows 的 HTTP 和 HTTPS 注册信息，可点「刷新」重新读取。指定浏览器不可用时会提示重新选择，不会改用其他浏览器。
+
+<details><summary>查看 Windows 浏览器选择界面</summary>
+
+![Windows 浏览器选择](Docs/WindowsBrowser.png)
+
+</details>
 
 ### macOS 14 及以上
 
@@ -53,7 +74,13 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
 1. 在 Mac 选择「轮盘方案 → 导出方案 → 跨平台」，或在 Windows 点「导出」。只在 Mac 之间使用时，可选择「macOS 完整方案」保留原生动作。
 2. 在目标电脑点「导入方案」或「导入」，检查预览后确认。导入会创建独立副本，不会自动切换到该方案或执行动作。
-3. 从方案列表选中副本，检查标为「待配置」的分区，重新绑定本机程序、目录或快捷键。
+3. 从方案列表选中副本，点击「定位待配置」可依次跳转到缺失动作的主分区或子分区。重新选择本机动作和目标，原来的显示名称和图标提示会保留。
+
+<details><summary>查看二级轮盘待配置分区示例</summary>
+
+![定位待配置的子分区](Docs/Pending.png)
+
+</details>
 
 通用 JSON 保留分区顺序、名称、二级结构、截图、系统默认浏览器、普通 HTTP(S) 网址、回收站和窗口布局。主目录、桌面、文档、下载目录会映射到另一端的对应位置。专属应用、指定浏览器、非通用路径及平台特有动作只保留位置和标签。网址及显示名称可能含私人信息，分享前请检查。两端图标库不同，外观可能有所差异。
 
@@ -215,6 +242,8 @@ macOS 从菜单栏或「偏好设置」进入，Windows 从编辑器或托盘进
 「轮盘方案」里可以复制当前布局、从基础工具开始，或使用「开发与文件」预设。选中方案后点击「添加应用」，可以从正在运行的应用或访达中选择。每个应用可绑定一个方案，也可以选择「在此应用中停用」。
 
 编辑某个方案不会自动将其设为全局默认。通过菜单栏的「默认轮盘」可以直接切换方案，指定应用的规则仍优先。切换前台应用会取消正在进行的手势。所有更改都自动保存在本机。
+
+Mac 上也可以切到目标应用，点菜单栏里的 OrbitRing →「当前应用」，选择专属方案、停用或「跟随默认轮盘」。后者会移除该应用的单独规则，今后随全局默认方案变化。
 
 在「轮盘方案」左下角可导入或导出单个 JSON 方案。用户主目录会缩写成 `~`。导出不含应用绑定和全局偏好，分享前仍请检查文件中的路径、网址和快捷指令名称。导入前可预览所有动作，确认后创建独立副本，不会自动执行或切换默认轮盘。
 

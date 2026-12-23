@@ -258,6 +258,16 @@ private struct WheelCanvas: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(Color.ink, in: Capsule())
+                } else if model.page == .wheel, !model.editingProfile.pending.isEmpty {
+                    let total = model.editingProfile.pending.count
+                    HStack(spacing: 12) {
+                        Label("\(total) 个分区需要重新绑定", systemImage: "exclamationmark.circle")
+                            .foregroundStyle(hint)
+                        Button("定位待配置") {
+                            NSApp.keyWindow?.makeFirstResponder(nil)
+                            model.locatePending()
+                        }.buttonStyle(StudioButton())
+                    }
                 } else {
                     HStack(spacing: 9) {
                         Text("按住")
