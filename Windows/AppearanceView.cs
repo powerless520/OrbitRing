@@ -58,9 +58,9 @@ namespace OrbitRing
                 string key = item.Key;
                 var swatch = Button("", () => {
                     look.tint = key; look.customRGB = null; Repaint();
-                }, true, 34);
+                }, true, 34, 2);
                 swatch.Height = 30;
-                swatch.Content = Label(look.tint == key && !look.customRGB.HasValue ? "✓" : "", 11, Paint.White, true);
+                swatch.Content = Label(look.tint == key && !look.customRGB.HasValue ? "✓" : "", 14, Paint.White, true);
                 swatch.Background = new LinearGradientBrush(Paint.Color("#" + item.Value[0].ToString("X6")),
                     Paint.Color("#" + item.Value[1].ToString("X6")), 60);
                 swatch.BorderBrush = Brushes.Transparent;
@@ -69,6 +69,10 @@ namespace OrbitRing
             }
             var custom = Button(look.customRGB.HasValue ? "已选" : "自选", ChooseColor);
             custom.ToolTip = look.ColorText;
+            if (look.customRGB.HasValue) {
+                custom.Background = Paint.Ink(look.ColorText);
+                custom.Foreground = new DialStyle(look).AccentText;
+            }
             colors.Children.Add(Gap(custom, 0, 7));
             right.Children.Add(Gap(colors, 10));
 
@@ -80,8 +84,11 @@ namespace OrbitRing
             var selector = Choice(motions.Select(key => ThemeSpec.Motion[key]), motions.IndexOf(look.motion), i => {
                 look.motion = motions[i]; Repaint(true);
             }, 148);
+            var replay = Button("重播", () => DialStyle.Animate(dial, look));
+            replay.IsEnabled = look.motion != "off" && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+            replay.Opacity = replay.IsEnabled ? 1 : .45;
             right.Children.Add(Gap(Line(Label("唤出动效", 13, Paint.Muted),
-                Gap(selector, 0, 20), Gap(Button("重播", () => DialStyle.Animate(dial, look)), 0, 15)), 15));
+                Gap(selector, 0, 20), Gap(replay, 0, 15)), 15));
             if (look.motion != "off")
                 ThemeSlider(right, "动效时长", look.durationMS, 80, 320, 10, " ms", v => look.durationMS = v);
 

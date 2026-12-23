@@ -39,7 +39,7 @@ namespace OrbitRing
                 FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal,
                 VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
 
-        private static Button Button(string text, Action click, bool primary = false, double width = 0)
+        private static Button Button(string text, Action click, bool primary = false, double width = 0, double inset = 13)
         {
             var button = new Button {
                 Content = text, Height = 34, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Left,
@@ -51,7 +51,7 @@ namespace OrbitRing
             var frame = new FrameworkElementFactory(typeof(Border));
             frame.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
             frame.SetValue(Border.BorderThicknessProperty, new Thickness(1));
-            frame.SetValue(Border.PaddingProperty, new Thickness(13, 0, 13, 0));
+            frame.SetValue(Border.PaddingProperty, new Thickness(inset, 0, inset, 0));
             frame.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
             frame.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
             var content = new FrameworkElementFactory(typeof(ContentPresenter));

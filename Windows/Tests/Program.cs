@@ -86,6 +86,10 @@ internal static class Tests
     private static void ThemeTests()
     {
         var original = ThemeSpec.Read("Shared/PolarNight.theme.json");
+        var fromWindows = ThemeSpec.Read("Shared/RoseGlass.theme.json");
+        Check(fromWindows.theme == "glass" && fromWindows.tint == "pink" && fromWindows.durationMS == 220 &&
+            fromWindows.soundTheme == "tactile" && !fromWindows.customRGB.HasValue && fromWindows.frostPercent == 54,
+            "Windows shared theme");
         Check(original.theme == "neon" && original.motion == "spin" && original.durationMS == 190, "shared theme");
         Check(original.soundTheme == "synth" && original.ColorText == "#528BFF", "shared accent");
         var application = new Settings { look = original, volume = 0, sound = false };

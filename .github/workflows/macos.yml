@@ -42,7 +42,9 @@ jobs:
           codesign --verify --strict --all-architectures "$mountpoint/OrbitRing.app"
       - name: Include release notes
         if: github.event_name == 'push'
-        run: cp "Docs/Releases/$GITHUB_REF_NAME.md" dist/notes.md
+        run: |
+          cp "Docs/Releases/$GITHUB_REF_NAME.md" dist/notes.md
+          cp Shared/*.theme.json dist/
       - uses: actions/upload-artifact@v4
         with:
           name: OrbitRing-macOS-universal
@@ -74,6 +76,8 @@ jobs:
           test -s "$image"
           test -s "$win"
           test -s notes.md
+          test -s PolarNight.theme.json
+          test -s RoseGlass.theme.json
           sha256sum -c "$image.sha256" "$win.sha256"
           unzip -tq "$win"
           if gh release view "$GITHUB_REF_NAME" --json tagName >/dev/null 2>&1; then
@@ -84,4 +88,4 @@ jobs:
           cat "$image.sha256" "$win.sha256" >> notes.md
           printf '```\n' >> notes.md
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "OrbitRing $GITHUB_REF_NAME" \
-            --notes-file notes.md --latest "$image" "$image.sha256" "$win" "$win.sha256"
+            --notes-file notes.md --latest "$image" "$image.sha256" "$win" "$win.sha256" PolarNight.theme.json RoseGlass.theme.json

@@ -14,6 +14,7 @@ namespace OrbitRing
         public bool Glass => spec.theme == "glass";
         public bool Graphite => spec.theme == "graphite";
         public Brush Text => Glass ? Paint.Dark : Paint.White;
+        public Brush AccentText => bright ? Paint.Dark : Paint.White;
         public Brush Tick => Neon ? Brush(Alpha(glow, .58)) : Paint.Ink("#889F9AC7");
 
         private static Color RGB(int value) => Color.FromRgb((byte)(value >> 16), (byte)(value >> 8), (byte)value);
@@ -90,7 +91,9 @@ namespace OrbitRing
                 to = selected ? accent : Paint.Color("#232338");
                 edge = Paint.Color(selected ? "#A3FFFFFF" : "#36FFFFFF");
             }
-            dc.DrawGeometry(new LinearGradientBrush(from, to, angle * 180 / Math.PI + 180), new Pen(Brush(edge), width), path);
+            var outer = new Point(.5 + .5 * Math.Cos(angle), .5 + .5 * Math.Sin(angle));
+            var inner = new Point(1 - outer.X, 1 - outer.Y);
+            dc.DrawGeometry(new LinearGradientBrush(from, to, outer, inner), new Pen(Brush(edge), width), path);
             if (Glass) {
                 var sheen = new LinearGradientBrush(new GradientStopCollection {
                     new GradientStop(Paint.Color("#4DFFFFFF"), 0), new GradientStop(Colors.Transparent, .5),

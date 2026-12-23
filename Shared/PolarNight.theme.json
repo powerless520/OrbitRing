@@ -1,11 +1,11 @@
 {
-  "format": "OrbitRingTheme",
-  "version": 1,
-  "theme": "neon",
-  "tint": "blue",
-  "customRGB": 5409791,
-  "motion": "spin",
-  "durationMS": 190,
-  "frostPercent": 63,
-  "soundTheme": "synth"
+  "customRGB" : 5409791,
+  "durationMS" : 190,
+  "format" : "OrbitRingTheme",
+  "frostPercent" : 63,
+  "motion" : "spin",
+  "soundTheme" : "synth",
+  "theme" : "neon",
+  "tint" : "blue",
+  "version" : 1
 }
