@@ -12,8 +12,8 @@ using System.Windows.Media.Imaging;
 using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("OrbitRing")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
 
 namespace OrbitRing
 {
@@ -66,7 +66,11 @@ namespace OrbitRing
                 }
             };
             menu.Items.Add("检查更新", null, (s, e) => CheckUpdate());
+            menu.Items.Add("插件管理", null, (s, e) => { ShowEditor(); studio.ShowPlugins(); });
+            var stopFlow = menu.Items.Add("停止工作流", null, (s, e) => studio.StopPlugin());
+            menu.Opening += (s, e) => stopFlow.Enabled = studio.PluginRunning;
             menu.Items.Add("退出", null, (s, e) => {
+                studio.StopPlugin();
                 studio.Exiting = true; tray.Visible = false; Shutdown();
             });
             tray = new Forms.NotifyIcon {
@@ -77,7 +81,10 @@ namespace OrbitRing
             tray.DoubleClick += (s, e) => ShowEditor();
             monitor = new Monitor(settings, audio, () => studio.Busy || Windows.OfType<Snip>().Any(), (item, original) => {
                 Dispatcher.BeginInvoke(new Action(() => {
-                    try { Native.Run(item, original); }
+                    try {
+                        if (item.kind == "plugin") studio.RunPlugin(item.target);
+                        else Native.Run(item, original);
+                    }
                     catch (Exception error) {
                         tray.ShowBalloonTip(2800, "OrbitRing · " + item.Label, error.Message, Forms.ToolTipIcon.Warning);
                     }
@@ -170,6 +177,11 @@ namespace OrbitRing
                         }
                         test.ShowAudio();
                         Snapshot(test, "windows-audio.png");
+                        config.Install(Plugin.Read("Shared/Plugins/Desk.plugin.json"));
+                        config.Install(Plugin.Read("Shared/Plugins/Developer.plugin.json"));
+                        config.plugins[0].enabled = true;
+                        test.ShowPlugins();
+                        Snapshot(test, "windows-plugins.png");
                         var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
                         code = 0;

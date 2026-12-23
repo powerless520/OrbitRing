@@ -22,7 +22,7 @@ namespace OrbitRing
         private readonly Grid workspace = new Grid();
         private readonly TextBlock status = Label("", 12, Paint.Muted);
         private readonly string[] triggers = { "左 Alt", "左 Ctrl", "左 Shift" };
-        private enum Page { Editor, Rules, Appearance, Audio, Preferences }
+        private enum Page { Editor, Rules, Appearance, Audio, Preferences, Plugins }
         private Page page;
         private readonly CuePlayer audio;
         private Sector group;
@@ -116,6 +116,7 @@ namespace OrbitRing
             header.Children.Add(brand);
             var navigation = Line(Button("轮盘编辑", () => { page = Page.Editor; Render(); }),
                 Gap(Button("轮盘方案", ShowRules), 0, 8),
+                Gap(Button("插件", ShowPlugins), 0, 8),
                 Gap(Button("外观动效", ShowAppearance), 0, 8),
                 Gap(Button("偏好设置", () => { page = Page.Preferences; Render(); }), 0, 8),
                 Gap(Button("检查更新", check), 0, 8));
@@ -147,6 +148,7 @@ namespace OrbitRing
         {
             workspace.Children.Clear(); refreshStatus();
             if (page == Page.Rules) { RenderRules(); return; }
+            if (page == Page.Plugins) { RenderPlugins(); return; }
             bool styling = page == Page.Appearance || page == Page.Audio;
             var left = new Grid { Margin = new Thickness(22) };
             var panel = new Border {
@@ -215,7 +217,8 @@ namespace OrbitRing
             }, 314), 8));
 
             if (item.UsesBrowser) BrowserChoice(right, item);
-            if (item.NeedsPath) {
+            if (item.kind == "plugin") PluginChoice(right, item);
+            else if (item.NeedsPath) {
                 string prompt = item.kind == "website" ? "完整网址（HTTPS 或 HTTP）" :
                     item.kind == "terminal" ? "工作目录（可选）" : item.kind == "folder" ? "文件夹路径" : "程序路径（.exe）";
                 right.Children.Add(Gap(Label(prompt, 13, Paint.Muted), 12));

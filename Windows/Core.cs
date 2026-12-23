@@ -10,7 +10,7 @@ namespace OrbitRing
 {
     internal static class Product
     {
-        public const string Version = "2.2.0";
+        public const string Version = "2.3.0";
         public const string Releases = "https://github.com/powerless520/OrbitRing/releases/";
         public static Version ReleaseVersion(Uri location)
         {
@@ -40,7 +40,7 @@ namespace OrbitRing
             {"screenshot","选区截图"}, {"captureClipboard","截到剪贴板"}, {"folder","打开文件夹"},
             {"terminal","打开终端"}, {"application","打开应用"}, {"browser","打开浏览器"},
             {"website","打开网址"}, {"window","窗口管理"}, {"trash","回收站"},
-            {"group","二级轮盘"}, {"unassigned","待配置"}
+            {"plugin","插件动作"}, {"group","二级轮盘"}, {"unassigned","待配置"}
         };
         public static readonly Dictionary<string, string> Placements = new Dictionary<string, string> {
             {"left","左半屏"}, {"right","右半屏"}, {"top","上半屏"}, {"bottom","下半屏"},
@@ -107,6 +107,7 @@ namespace OrbitRing
         public string InvalidReason {
             get {
                 if (kind == "unassigned") return "请重新选择此分区的动作。";
+                if (kind == "plugin" && !Plugin.Reference(target)) return "请选择已启用的插件动作。";
                 if (!string.IsNullOrEmpty(browserID) && (!UsesBrowser || LocalApp.Canonical(browserID) == null))
                     return "指定浏览器路径无效，请重新选择。";
                 if (kind == "website") return ValidWeb(target) ? null : "请输入有效的 HTTP 或 HTTPS 网址。";
@@ -128,7 +129,7 @@ namespace OrbitRing
         {
             bool supported = Titles.ContainsKey(kind) && string.IsNullOrEmpty(browserID);
             switch (kind) {
-                case "application": supported = false; break;
+                case "plugin": case "application": supported = false; break;
                 case "folder": supported &= CommonPath(target); break;
                 case "terminal": supported &= target.Length == 0 || CommonPath(target); break;
                 case "window": supported &= placement != null && Placements.ContainsKey(placement); break;
@@ -229,7 +230,7 @@ namespace OrbitRing
         public static byte[] Export(Profile profile)
         {
             profile.Validate(false);
-            if (profile.All.Any(item => item.kind != "unassigned" && item.InvalidReason != null))
+            if (profile.All.Any(item => item.kind != "unassigned" && item.kind != "plugin" && item.InvalidReason != null))
                 throw new InvalidDataException("请先完善方案中的目标地址。");
             if (profile.name.Length > 24) throw new InvalidDataException("跨平台方案名最多 24 个字符。");
             var share = new Profile(profile.name, profile.actions.Select(item => item.Portable()).ToList());
@@ -301,12 +302,41 @@ namespace OrbitRing
         [DataMember] public int trigger = 0;
         [DataMember] public bool sound = true;
         [DataMember] public ThemeSpec look = new ThemeSpec();
+        [DataMember] public List<InstalledPlugin> plugins = new List<InstalledPlugin>();
         [DataMember] public int? volume = 42;
         [DataMember] public bool paused = false;
         public Profile Active => profiles[current];
         public Profile DefaultProfile => profiles.FirstOrDefault(p => p.id == defaultID) ?? profiles[0];
 
         public Settings() { defaultID = profiles[0].id; }
+
+        public void Install(Plugin manifest)
+        {
+            manifest.Validate();
+            var existing = plugins.FindIndex(p => p.manifest.id == manifest.id);
+            // A replacement always starts disabled and never inherits local app bindings.
+            var next = new InstalledPlugin { manifest = manifest };
+            if (existing < 0) plugins.Add(next);
+            else plugins[existing] = next;
+            ForgetCommands(manifest.id, manifest.commands.Select(c => manifest.id + "/" + c.id));
+        }
+
+        public void RemovePlugin(string id)
+        {
+            plugins.RemoveAll(p => p.manifest.id == id);
+            ForgetCommands(id, new string[0]);
+        }
+
+        private void ForgetCommands(string id, IEnumerable<string> keep)
+        {
+            var valid = new HashSet<string>(keep);
+            foreach (var item in profiles.SelectMany(p => p.All)) {
+                if (item.kind == "plugin" && item.target.StartsWith(id + "/", StringComparison.Ordinal) && !valid.Contains(item.target)) {
+                    item.kind = "unassigned";
+                    item.target = "";
+                }
+            }
+        }
 
         public Profile Resolve(string application)
         {
@@ -367,6 +397,9 @@ namespace OrbitRing
             data.delay = Math.Max(100, Math.Min(600, data.delay));
             data.size = Math.Max(260, Math.Min(440, data.size));
             if (data.look == null || !data.look.Valid) data.look = new ThemeSpec();
+            var seenPlugins = new HashSet<string>();
+            data.plugins = (data.plugins ?? new List<InstalledPlugin>())
+                .Where(p => p != null && p.Valid && seenPlugins.Add(p.manifest.id)).ToList();
             data.volume = Math.Min(100, Math.Max(0, data.volume ?? 42));
             return data;
         }

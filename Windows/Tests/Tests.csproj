@@ -6,5 +6,6 @@
   <ItemGroup>
     <Compile Include="../Core.cs" />
     <Compile Include="../Theme.cs" />
+    <Compile Include="../Plugins.cs" />
   </ItemGroup>
 </Project>

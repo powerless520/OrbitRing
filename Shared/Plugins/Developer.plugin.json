@@ -1,0 +1,45 @@
+{
+  "format": "OrbitRingPlugin",
+  "version": 1,
+  "id": "org.orbitring.developer",
+  "name": "开发助手",
+  "revision": 1,
+  "commands": [
+    {
+      "id": "work",
+      "name": "开始开发",
+      "steps": [
+        {
+          "kind": "application",
+          "value": "editor"
+        },
+        {
+          "kind": "wait",
+          "value": "500"
+        },
+        {
+          "kind": "terminal",
+          "value": "~/Documents"
+        }
+      ]
+    },
+    {
+      "id": "project",
+      "name": "项目入口",
+      "steps": [
+        {
+          "kind": "website",
+          "value": "https://github.com/powerless520/OrbitRing"
+        },
+        {
+          "kind": "wait",
+          "value": "300"
+        },
+        {
+          "kind": "website",
+          "value": "https://github.com/powerless520/OrbitRing/issues"
+        }
+      ]
+    }
+  ]
+}

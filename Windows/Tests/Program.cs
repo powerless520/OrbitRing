@@ -79,8 +79,85 @@ internal static class Tests
         Check(Sector.ValidWeb("https://example.org/?a=2&b=3"), "web");
         ContextTests();
         ThemeTests();
+        PluginTests();
         Console.WriteLine("OrbitRing Windows core checks passed: " + count);
         return 0;
+    }
+
+    private static void PluginTests()
+    {
+        var desk = Plugin.Read("Shared/Plugins/Desk.plugin.json");
+        var dev = Plugin.Read("Shared/Plugins/Developer.plugin.json");
+        Check(desk.commands.Count == 2 && dev.Slots.Single() == "editor", "plugin examples");
+        string output = Environment.GetEnvironmentVariable("ORBIT_PLUGIN_OUTPUT");
+        if (!string.IsNullOrEmpty(output)) File.WriteAllBytes(output, desk.Export());
+        Check(Plugin.Parse(desk.Export()).commands[0].steps.Count == 3, "plugin round trip");
+        var serialized = Encoding.UTF8.GetString(desk.Export());
+        foreach (string bad in new[] {
+            serialized.Replace("OrbitRingPlugin","OrbitRing"),
+            serialized.Replace("\"revision\":1","\"revision\":0"),
+            serialized.Replace("\"kind\":\"folder\"","\"kind\":\"shell\""),
+            serialized.Replace("\"value\":\"350\"","\"value\":\"3500\""),
+            serialized.Replace("\"value\":\"350\"","\"value\":\"-1\""),
+            serialized.Replace("\"value\":\"350\"","\"value\":350"),
+            serialized.Replace("\"kind\":\"wait\"","\"kind\":\"wait\",\"script\":\"not allowed\""),
+            serialized.Replace("org.orbitring.desk","unsafe folder")
+        }) Invalid(() => Plugin.Parse(Encoding.UTF8.GetBytes(bad)));
+        foreach (string path in new[] {"./file", "/tmp", "C:/Test.exe", "~/private", "~/Downloads/.."})
+            Invalid(() => new PluginStep { kind = "folder", value = path }.Validate());
+        foreach (string address in new[] {"file:///tmp", "javascript:test", "https://me:secret@host/",
+                                          "http://example.org", "https://bad\\path/"})
+            Invalid(() => new PluginStep { kind = "website", value = address }.Validate());
+        Invalid(() => new PluginStep { kind = "application", value = @"C:\test.exe" }.Validate());
+        Invalid(() => Plugin.Parse(new byte[65537]));
+        var badSteps = Plugin.Parse(desk.Export());
+        badSteps.commands[0].steps.Add(new PluginStep { kind = "wait", value = "300" });
+        Invalid(badSteps.Validate);
+        badSteps.commands[0].steps = Enumerable.Repeat(new PluginStep { kind = "browser", value = "" }, 9).ToList();
+        Invalid(badSteps.Validate);
+        var model = new Settings();
+        model.Install(dev);
+        var installed = model.plugins[0];
+        Check(!installed.enabled, "disabled at installation");
+        Invalid(() => installed.Plan("work", _ => true));
+        installed.enabled = true;
+        var effects = new List<string>();
+        var reference = dev.id + "/work";
+        dev.commands[0].steps.Reverse();
+        Invalid(() => PluginFlow.Run(model, reference, _ => true, s => effects.Add(s.kind),
+            System.Threading.CancellationToken.None).GetAwaiter().GetResult());
+        Check(effects.Count == 0, "missing binding cancels entire plan");
+        installed.bindings["editor"] = @"C:\Local\Editor.exe";
+        Invalid(() => installed.Plan("work", _ => false));
+        Check(!Encoding.UTF8.GetString(dev.Export()).Contains("Editor.exe"), "bindings excluded");
+        dev.commands[0].steps[1].value = "1";
+        PluginFlow.Run(model, reference, _ => true, s => effects.Add(s.kind), System.Threading.CancellationToken.None)
+            .GetAwaiter().GetResult();
+        Check(effects.SequenceEqual(new[] {"terminal","application"}), "ordered workflow");
+        var stop = new System.Threading.CancellationTokenSource();
+        effects.Clear();
+        try {
+            PluginFlow.Run(model, reference, _ => true, s => { effects.Add(s.kind); stop.Cancel(); }, stop.Token)
+                .GetAwaiter().GetResult();
+            throw new Exception("missing cancellation");
+        } catch (OperationCanceledException) { Check(effects.Count == 1, "cancel stops next step"); }
+        effects.Clear();
+        try {
+            PluginFlow.Run(model, reference, _ => true, s => { effects.Add(s.kind); throw new IOException(); },
+                System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+        } catch (InvalidOperationException) { Check(effects.Count == 1, "failed steps stop execution"); }
+        model.Active.actions[0] = new Sector("plugin", "工作", reference);
+        model.Active.actions[2] = new Sector("group");
+        model.Active.actions[2].children[1] = new Sector("plugin","同一动作",reference);
+        var copy = Settings.Load(Json.Write(model));
+        Check(copy.plugins.Single().bindings["editor"] == installed.bindings["editor"], "local bindings persist");
+        Check(Archive.Import(Archive.Export(model.Active)).PendingCount == 2, "profile carries no installed plugin");
+        model.Install(dev);
+        Check(!model.plugins[0].enabled && model.plugins[0].bindings.Count == 0, "replacement cannot retain consent");
+        model.RemovePlugin(dev.id);
+        Check(model.Active.PendingCount == 2, "uninstall restores pending slots");
+        var old = new Settings { plugins = null };
+        Check(Settings.Load(Json.Write(old)).plugins.Count == 0, "old configurations");
     }
 
     private static void ThemeTests()

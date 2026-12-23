@@ -1,0 +1,45 @@
+{
+  "format": "OrbitRingPlugin",
+  "version": 1,
+  "id": "org.orbitring.desk",
+  "name": "日常工作台",
+  "revision": 1,
+  "commands": [
+    {
+      "id": "downloads",
+      "name": "下载工作区",
+      "steps": [
+        {
+          "kind": "folder",
+          "value": "~/Downloads"
+        },
+        {
+          "kind": "wait",
+          "value": "350"
+        },
+        {
+          "kind": "terminal",
+          "value": "~/Downloads"
+        }
+      ]
+    },
+    {
+      "id": "documents",
+      "name": "整理文档",
+      "steps": [
+        {
+          "kind": "folder",
+          "value": "~/Documents"
+        },
+        {
+          "kind": "wait",
+          "value": "250"
+        },
+        {
+          "kind": "folder",
+          "value": "~/Desktop"
+        }
+      ]
+    }
+  ]
+}
