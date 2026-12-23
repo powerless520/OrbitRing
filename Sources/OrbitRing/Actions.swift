@@ -307,7 +307,9 @@ final class ActionRunner {
         case .application:
             try await workspace.openApplication(at: action.fileURL, configuration: config)
         case .browser, .website:
-            switch try BrowserCatalog.discover().destination(for: action) {
+            let destination = try await BrowserCatalog.resolve(action)
+            try Task.checkCancellation()
+            switch destination {
             case .launch(let app):
                 try await workspace.openApplication(at: app, configuration: config)
             case .web(let url, using: let app):

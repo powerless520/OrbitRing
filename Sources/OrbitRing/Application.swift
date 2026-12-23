@@ -144,7 +144,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        model.refreshAccess()
+        model.checkAccessOnReturn()
         let profiles = NSMenu()
         for profile in model.config.profiles {
             let choice = entry(profile.name, #selector(chooseProfile(_:)))
@@ -317,7 +317,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         textPanel?.dismissPanel()
         toolPanel?.dismissPanel()
         if studio == nil { makeStudio() }
-        model.refreshAccess()
+        model.checkAccessOnReturn()
         NSApp.setActivationPolicy(.regular)
         studio?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -330,13 +330,14 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             lastStudioFrame = closing.frame
             closing.delegate = nil
             closing.contentView = nil
+            model.submitSettings()
             studio = nil
             NSApp.setActivationPolicy(.accessory)
         }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        if !testingUI { model.refreshAccess() }
+        if !testingUI { model.checkAccessOnReturn() }
     }
 
     #if DEBUG

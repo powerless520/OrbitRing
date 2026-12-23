@@ -37,6 +37,39 @@ struct Petal: Shape {
     }
 }
 
+// Only the selected sector's gradient subscribes to pointer movement.
+final class WheelHighlight: ObservableObject {
+    static let radius: CGFloat = 0.29
+    @Published private(set) var position: CGPoint?
+
+    func clear() {
+        if position != nil { position = nil }
+    }
+
+    func update(_ point: CGPoint, center: CGPoint, size: CGFloat) {
+        let dx = point.x - center.x, dy = center.y - point.y
+        let reach = size * (0.5 + Self.radius)
+        guard size > 0, dx * dx + dy * dy < reach * reach else { clear(); return }
+        let next = CGPoint(x: 0.5 + dx / size, y: 0.5 + dy / size)
+        if let position, hypot(position.x - next.x, position.y - next.y) * size < 1 { return }
+        position = next
+    }
+}
+
+private struct SectorHighlight: View {
+    @ObservedObject var highlight: WheelHighlight
+    let wedge: Petal
+    let size: CGFloat
+
+    var body: some View {
+        if let point = highlight.position {
+            wedge.fill(RadialGradient(colors: [.white.opacity(0.25), .clear],
+                                      center: .init(x: point.x, y: point.y), startRadius: 0,
+                                      endRadius: size * WheelHighlight.radius))
+        }
+    }
+}
+
 struct RingView: View {
     enum Mode { case editor, live, preview }
     let config: Configuration
@@ -47,7 +80,7 @@ struct RingView: View {
     var branch: Int?
     var leaf: Int?
     var previewHeld = false
-    var pointer: CGPoint?
+    var highlight: WheelHighlight?
     var dragTarget: Int?
     var select: ((Int) -> Void)?
     @State private var hovered: Int?
@@ -153,10 +186,8 @@ struct RingView: View {
         let wedge = Petal(angle: angle, count: count, inset: selected ? 0 : size * 0.018)
         let content = SectorSurface(path: wedge, paint: paint, selected: selected)
             .overlay {
-                if selected, let pointer, !reduceMotion && paint.theme != .graphite {
-                    wedge.fill(RadialGradient(colors: [.white.opacity(0.25), .clear],
-                                              center: .init(x: pointer.x, y: pointer.y),
-                                              startRadius: 0, endRadius: size * 0.29))
+                if selected, let highlight, !reduceMotion && paint.theme != .graphite {
+                    SectorHighlight(highlight: highlight, wedge: wedge, size: size)
                 }
             }
             .overlay(wedge.fill(.white.opacity(hot ? 0.12 : 0)))

@@ -1,5 +1,4 @@
 import SwiftUI
-import Combine
 
 struct StudioView: View {
     @ObservedObject var model: AppModel
@@ -47,9 +46,6 @@ struct StudioView: View {
         .sheet(isPresented: $model.showsPlugins, onDismiss: { model.pauseForLocalInput(false) }) {
             PluginCenter(model: model, library: model.plugins)
                 .onAppear { model.pauseForLocalInput(true) }
-        }
-        .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
-            if model.access != .paused { model.refreshAccess() }
         }
         .environment(\.locale, Locale(identifier: "zh_CN"))
         .environment(\.colorScheme, .light)

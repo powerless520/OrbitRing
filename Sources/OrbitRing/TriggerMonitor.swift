@@ -71,6 +71,17 @@ struct HoldGesture {
     }
 }
 
+struct ConnectionRetry {
+    private var seconds: TimeInterval = 2
+
+    mutating func next() -> TimeInterval {
+        defer { seconds = min(30, seconds * 2) }
+        return seconds
+    }
+
+    mutating func reset() { seconds = 2 }
+}
+
 @MainActor
 final class TriggerMonitor: NSObject {
     var trigger: TriggerKey = .option {
@@ -79,6 +90,9 @@ final class TriggerMonitor: NSObject {
     var delay: Double = 0.2
     var quickFlick = false
     var interruptDelivery: () -> Void = {}
+    var onConnection: (Bool) -> Void = { _ in }
+    private var retry = ConnectionRetry()
+    private var suspended = false
     var diameter: CGFloat = 330
     var layoutDiameter: (String?) -> CGFloat? = { _ in 330 }
     private var wheelSpan: CGFloat = 330
@@ -87,7 +101,7 @@ final class TriggerMonitor: NSObject {
     var isEnabled = true {
         didSet {
             guard isEnabled != oldValue else { return }
-            if isEnabled { connect() } else { disconnect() }
+            if isEnabled { recheck() } else { disconnect() }
         }
     }
     var hasPermission: Bool { CGPreflightListenEventAccess() }
@@ -149,8 +163,8 @@ final class TriggerMonitor: NSObject {
         disconnect()
     }
 
-    @objc private func suspend(_ notification: Notification) { disconnect() }
-    @objc private func resume(_ notification: Notification) { connect() }
+    @objc private func suspend(_ notification: Notification) { suspended = true; disconnect() }
+    @objc private func resume(_ notification: Notification) { suspended = false; recheck() }
     @objc private func frontAppChanged(_ notification: Notification) {
         interruptDelivery()
         if gestureTimer != nil, NSWorkspace.shared.frontmostApplication?.processIdentifier != frontPID { cancel() }
@@ -162,7 +176,18 @@ final class TriggerMonitor: NSObject {
 
     func requestPermission() {
         if !hasPermission { _ = CGRequestListenEventAccess() }
+        recheck()
+    }
+
+    func recheck() {
+        retry.reset()
         connect()
+    }
+
+    private func retryLater() {
+        let interval = retry.next()
+        retryTimer = timer(after: interval) { $0.connect() }
+        retryTimer?.tolerance = min(1, interval * 0.1)
     }
 
     private func disconnect() {
@@ -175,8 +200,11 @@ final class TriggerMonitor: NSObject {
     }
 
     private func connect() {
-        guard started, isEnabled, !isListening else { return }
+        guard started, isEnabled, !suspended, !isListening else { return }
         disconnect()
+        let permission = hasPermission
+        defer { onConnection(permission) }
+        guard permission else { retryLater(); return }
         let events: [CGEventType] = [.flagsChanged, .keyDown, .keyUp, .scrollWheel,
                                      .leftMouseDown, .rightMouseDown, .otherMouseDown]
         let mask = events.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
@@ -190,11 +218,11 @@ final class TriggerMonitor: NSObject {
             }
             return Unmanaged.passUnretained(event)
         }
-        guard hasPermission, let port = CGEvent.tapCreate(
+        guard let port = CGEvent.tapCreate(
             tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,
             eventsOfInterest: mask, callback: callback, userInfo: Unmanaged.passUnretained(self).toOpaque()
         ), let source = CFMachPortCreateRunLoopSource(nil, port, 0) else {
-            retryTimer = timer(after: 2) { $0.connect() }
+            retryLater()
             return
         }
         tap = port
@@ -203,15 +231,16 @@ final class TriggerMonitor: NSObject {
         CGEvent.tapEnable(tap: port, enable: true)
         if isListening {
             // A tap can become invalid without macOS delivering a disabled event.
-            retryTimer = timer(after: 5, repeats: true) { monitor in
+            retry.reset()
+            retryTimer = timer(after: 10, repeats: true) { monitor in
                 if !monitor.isListening || !monitor.hasPermission {
                     monitor.disconnect()
                     monitor.connect()
                 }
             }
-            retryTimer?.tolerance = 1
+            retryTimer?.tolerance = 2
         } else {
-            retryTimer = timer(after: 2) { $0.connect() }
+            retryLater()
         }
     }
 

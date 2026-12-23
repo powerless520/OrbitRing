@@ -14,13 +14,13 @@ private final class OrbitPanel: NSPanel {
 @MainActor
 final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var aim = WheelGesture.Aim()
-    @Published private(set) var pointer: CGPoint?
+    let highlight = WheelHighlight()
     @Published private(set) var held = false
     private var panel: OrbitPanel?
     private var finish: ((RingAction?) -> Void)?
     private var gesture: WheelGesture?
     private var tracksHighlight = false
-    private var config = Configuration()
+    private var config: Configuration?
     private var dwell: DispatchWorkItem?
     private let audio: RingAudio
     private let guide = WindowGuide()
@@ -49,8 +49,9 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
             completion(choice)
             return
         }
-        self.config = config
-        self.config.size = state.size
+        var active = config
+        active.size = state.size
+        self.config = active
         tracksHighlight = config.look.theme != .graphite && config.look.motion != .off &&
             !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         self.plan = plan
@@ -58,7 +59,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         isPreview = preview
         finish = completion
         aim = .init()
-        pointer = nil
+        highlight.clear()
         held = false
         gesture = state
         let center = state.center
@@ -80,7 +81,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         window.level = .popUpMenu
         window.delegate = self
         let ringPosition = CGPoint(x: center.x - rect.minX, y: rect.maxY - center.y)
-        let stage = Stage(overlay: self, config: self.config, items: items,
+        let stage = Stage(overlay: self, config: active, items: items,
                           preview: preview, quick: quick, point: ringPosition, bounds: rect.size)
         window.contentView = NSHostingView(rootView: stage)
         window.setFrame(rect, display: false)
@@ -96,6 +97,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     private func handlePreview(_ event: NSEvent) -> Bool {
+        guard let config else { return false }
         switch event.type {
         case .keyDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
             dismiss()
@@ -122,7 +124,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func move(to point: NSPoint) {
-        guard panel != nil, var state = gesture else { return }
+        guard panel != nil, let config, var state = gesture else { return }
         let previous = aim
         state.track(point, time: ProcessInfo.processInfo.systemUptime)
         gesture = state
@@ -149,10 +151,8 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + WheelGesture.dwell + 0.01, execute: item)
         }
         if tracksHighlight && aim.root != nil {
-            let relative = CGPoint(x: 0.5 + (point.x - state.center.x)/config.size,
-                                   y: 0.5 + (state.center.y - point.y)/config.size)
-            if pointer != relative { pointer = relative }
-        } else if pointer != nil { pointer = nil }
+            highlight.update(point, center: state.center, size: state.size)
+        } else { highlight.clear() }
     }
 
     func release(at point: NSPoint, previewClick: Bool = false) {
@@ -183,6 +183,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         dwell?.cancel()
         dwell = nil
         gesture = nil
+        config = nil
         isPreview = false
         window.handleEvent = nil
         window.delegate = nil
@@ -224,7 +225,7 @@ private struct Stage: View {
             }
             RingView(config: config, items: items, size: config.size, active: overlay.aim.root,
                      mode: preview ? .preview : .live, branch: overlay.aim.branch,
-                     leaf: overlay.aim.leaf, previewHeld: overlay.held, pointer: overlay.pointer)
+                     leaf: overlay.aim.leaf, previewHeld: overlay.held, highlight: overlay.highlight)
                 .modifier(RingEntrance(look: config.look, live: !preview, instant: quick))
                 .position(point)
         }

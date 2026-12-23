@@ -74,15 +74,50 @@ struct BrowserCatalog {
     }
 
     /// Launch Services only resolves registered handlers. The probe URL is never opened.
-    @MainActor static func discover() -> Self {
+    private static let probe = URL(string: "https://example.invalid/")!
+
+    @MainActor private static func candidates() -> [URL] {
         let workspace = NSWorkspace.shared
-        let probe = URL(string: "https://example.invalid/")!
-        let system = workspace.urlForApplication(toOpen: probe).flatMap(InstalledBrowser.read)
         var urls = workspace.urlsForApplications(toOpen: probe)
         if let safari = workspace.urlForApplication(withBundleIdentifier: InstalledBrowser.safariID) {
             urls.insert(safari, at: 0)
         }
-        return Self(candidates: urls.compactMap(InstalledBrowser.read), system: system)
+        var seen = Set<URL>()
+        return urls.filter { seen.insert($0).inserted }
+    }
+
+    @MainActor static func discover() -> Self {
+        let system = NSWorkspace.shared.urlForApplication(toOpen: probe).flatMap(InstalledBrowser.read)
+        return Self(candidates: candidates().filter { $0 != system?.url }.compactMap(InstalledBrowser.read), system: system)
+    }
+
+    @MainActor static func resolve(_ action: RingAction) async throws -> Destination {
+        guard action.kind.usesBrowser, action.validationMessage == nil else { throw Failure.invalid }
+        // A system-routed URL needs no browser discovery. Keep bundle I/O off the UI thread.
+        if action.browserID == nil, let web = action.websiteURL, action.kind == .website {
+            return .web(web, using: nil)
+        }
+        let systemURL = NSWorkspace.shared.urlForApplication(toOpen: probe)
+        let urls = action.browserID == nil ? [] : candidates()
+        return try await Task.detached(priority: .userInitiated) {
+            try resolve(action, systemURL: systemURL, candidates: urls, read: InstalledBrowser.read)
+        }.value
+    }
+
+    static func resolve(_ action: RingAction, systemURL: URL?, candidates: [URL],
+                        read: (URL) -> InstalledBrowser?) throws -> Destination {
+        guard action.kind.usesBrowser, action.validationMessage == nil else { throw Failure.invalid }
+        if action.browserID == nil && action.kind == .website { return try Self().destination(for: action) }
+        let system = systemURL.flatMap(read)
+        if let id = action.browserID, id != system?.id {
+            for url in candidates where url != systemURL {
+                guard let app = read(url), app.id == id else { continue }
+                let match = Self(candidates: [app], system: system)
+                if match.browser(id: id) != nil { return try match.destination(for: action) }
+            }
+            throw Failure.unavailable(id)
+        }
+        return try Self(system: system).destination(for: action)
     }
 
     func browser(id: String?) -> InstalledBrowser? {

@@ -2,7 +2,7 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A radial launcher for macOS and Windows. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.1/OrbitRing-2.5.1-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.1/OrbitRing-2.5.1-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.5.1 与校验文件</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/OrbitRing-2.5.2-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/OrbitRing-2.5.2-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.5.2 与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#插件与工作流">插件与工作流</a> · <a href="#分享主题">分享主题</a> · <a href="#跨平台方案">方案迁移</a> · <a href="#快捷操作">快捷操作</a> · <a href="Docs/Platforms.md">平台支持</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
@@ -115,11 +115,11 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
 ### 直接使用示例插件
 
-1. 下载[日常工作台](https://github.com/powerless520/OrbitRing/releases/download/v2.5.1/Desk.plugin.json)，在轮盘编辑器里选中准备替换的分区，点击「插件 → 导入文件」。
+1. 下载[日常工作台](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/Desk.plugin.json)，在轮盘编辑器里选中准备替换的分区，点击「插件 → 导入文件」。
 2. 核对预览中的步骤和网址，点击「安装插件」，再手动启用。安装和启用都不会运行工作流。
 3. 在「下载工作区」旁点击「绑定当前分区」，确认替换。下次划向该分区并松手，就会打开下载文件夹，等待 350 毫秒，再在同一目录打开终端。
 
-另一个示例[开发助手](https://github.com/powerless520/OrbitRing/releases/download/v2.5.1/Developer.plugin.json)提供「开始开发」和「项目入口」。前者需要先给 `editor` 选择本机编辑器，后者会打开项目主页和问题列表。可从菜单栏或系统托盘选择「停止工作流」取消剩余步骤。
+另一个示例[开发助手](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/Developer.plugin.json)提供「开始开发」和「项目入口」。前者需要先给 `editor` 选择本机编辑器，后者会打开项目主页和问题列表。可从菜单栏或系统托盘选择「停止工作流」取消剩余步骤。
 
 ![macOS 插件管理](Docs/Plugins.png)
 
@@ -137,8 +137,8 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
 | 示例主题 | 外观 | 动效 | 内置音色 |
 | --- | --- | --- | --- |
-| [下载极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.5.1/PolarNight.theme.json) | 霓虹、自选蓝色 | 旋入 190 ms | 电子脉冲 |
-| [下载玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.5.1/RoseGlass.theme.json) | 磨砂玻璃、玫红色、54% 不透明度 | 淡入 220 ms | 轻机械 |
+| [下载极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/PolarNight.theme.json) | 霓虹、自选蓝色 | 旋入 190 ms | 电子脉冲 |
+| [下载玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/RoseGlass.theme.json) | 磨砂玻璃、玫红色、54% 不透明度 | 淡入 220 ms | 轻机械 |
 
 主题对当前设备上的所有轮盘生效。导入只更新外观、高亮色、动效、不透明度和内置音色。不会更改分区、应用规则、触发键、静音、音量和本机音频。主题文件上限为 16 KB，与「导出方案」生成的动作配置分开使用。
 
@@ -169,6 +169,13 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 macOS 从菜单栏或「偏好设置」进入，Windows 从编辑器或托盘进入「检查更新」。仅在点击后查询 GitHub 最新正式版本，确认后打开发布页，不后台下载或安装。更新前从菜单栏或托盘退出旧版。
 
 ## 快捷操作
+
+### 后台运行和自动保存
+
+轮盘设置改动后立即生效。连续拖动滑块或输入文字时，两端会合并更改，通常在停下约 250 毫秒后提交保存。一直编辑时约每秒提交一次。关闭编辑器也会提交待保存的更改，正常退出前会等待最后一次写入完成。
+
+- **macOS** 关闭编辑器会释放界面。输入监控未授权时会逐步延长重试间隔，最长约 30 秒。在系统设置中授权后，切回 OrbitRing 或打开菜单栏菜单即可立即复查。
+- **Windows** 关闭编辑器会释放页面控件，双击托盘图标可重新打开。锁屏和休眠期间停止检查触发键，返回后仍遵循原先的暂停设置。
 
 ### 快速划选与取消
 

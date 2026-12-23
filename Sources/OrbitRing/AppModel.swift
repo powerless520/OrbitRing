@@ -9,7 +9,7 @@ final class AppModel: ObservableObject {
     @Published var config: Configuration {
         didSet {
             guard oldValue != config else { return }
-            if persists { config.save() }
+            if persists { saver.schedule(config) }
             synchronize()
         }
     }
@@ -18,6 +18,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var parentID: UUID?
     @Published var drop: PendingDrop?
     private let persists: Bool
+    private lazy var saver = ConfigurationSaver()
     @Published var page = Page.wheel
     @Published var access = AccessState.needsPermission
     @Published var showsAccess = false
@@ -59,6 +60,9 @@ final class AppModel: ObservableObject {
     func start() {
         tools.start()
         tools.previewText = { [weak self] completion in self?.previewText(completion) }
+        monitor.onConnection = { [weak self] permission in
+            self?.refreshAccess(knownPermission: permission)
+        }
         monitor.interruptDelivery = { [weak self] in self?.sender.cancel() }
         monitor.layoutDiameter = { [weak self] bundle in
             guard let self, let profile = config.profile(for: bundle) else { return nil }
@@ -66,7 +70,11 @@ final class AppModel: ObservableObject {
         }
         synchronize()
         monitor.start()
-        refreshAccess()
+        if !config.enabled { refreshAccess() }
+    }
+
+    func submitSettings() {
+        if persists { saver.submit() }
     }
 
     func stop() {
@@ -75,6 +83,7 @@ final class AppModel: ObservableObject {
         sender.cancel()
         overlay.dismiss()
         monitor.stop()
+        if persists { saver.finish() }
         dismissToast?.cancel()
     }
 
@@ -95,12 +104,18 @@ final class AppModel: ObservableObject {
         if !active { refreshAccess() }
     }
 
-    func refreshAccess() {
+    func checkAccessOnReturn() {
+        guard !overlay.isPreview, !localInputActive else { return }
+        if config.enabled && !monitor.isListening { monitor.recheck() }
+        else { refreshAccess() }
+    }
+
+    func refreshAccess(knownPermission: Bool? = nil) {
         guard !overlay.isPreview, !localInputActive else { return }
         let next: AccessState
         if !config.enabled { next = .paused }
         else if monitor.isListening { next = .running }
-        else { next = monitor.hasPermission ? .reconnecting : .needsPermission }
+        else { next = (knownPermission ?? monitor.hasPermission) ? .reconnecting : .needsPermission }
         if next != access { access = next }
         if next == .running && showsAccess { showsAccess = false }
     }
