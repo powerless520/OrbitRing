@@ -37,7 +37,7 @@ dotnet build Windows/OrbitRing.csproj -c Release -o win-out
 ./Scripts/package-windows.ps1
 ```
 
-Windows 工作流在独立机器上执行应用自检。测试渲染编辑器、方案列表及浏览器选择界面，使用测试窗口自身验证绑定与停用，检查本机浏览器发现，并打开再取消轮盘。测试不访问用户配置，也不触发真实快捷动作。实体键盘、混合缩放显示器与受限程序需要另行实机验证。
+Windows 工作流在独立机器上执行应用自检。测试渲染轮盘编辑器、方案列表、插件管理、工作流编辑器和浏览器选择界面，使用测试窗口自身验证绑定与停用，检查本机浏览器发现，并打开再取消轮盘。测试不访问用户配置，也不触发真实快捷动作。实体键盘、混合缩放显示器与受限程序需要另行实机验证。
 
 启用应用规则后，Windows 版仅在唤出时使用[前台程序路径查询](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-queryfullprocessimagenamew)匹配本机规则，不保存窗口标题或使用记录。浏览器列表从[已注册的浏览器](https://learn.microsoft.com/en-us/windows/win32/shell/start-menu-reg)和系统默认关联中解析，不修改注册表。未注册的便携浏览器可能不会出现在列表中。
 

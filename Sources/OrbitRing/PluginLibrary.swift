@@ -59,7 +59,7 @@ final class PluginLibrary: ObservableObject {
 
     func cancel() { task?.cancel() }
 
-    static func execute(_ plan: [InstalledPlugin.Operation], open: (RingAction) async throws -> Void) async throws {
+    static func execute(_ plan: [InstalledPlugin.Operation], startingAt: Int = 0, open: (RingAction) async throws -> Void) async throws {
         for (index, operation) in plan.enumerated() {
             try Task.checkCancellation()
             switch operation {
@@ -67,8 +67,24 @@ final class PluginLibrary: ObservableObject {
             case .open(let kind, let target):
                 do { try await open(RingAction(kind: kind, target: target)) }
                 catch is CancellationError { throw CancellationError() }
-                catch { throw PluginManifest.Issue.failed(index + 1, error.localizedDescription) }
+                catch { throw PluginManifest.Issue.failed(startingAt + index + 1, error.localizedDescription) }
             }
+        }
+    }
+
+    func trial(_ operation: InstalledPlugin.Operation, index: Int, open: @escaping (RingAction) async throws -> Void,
+               completion: @escaping (Result<Void, Error>) -> Void) {
+        guard running == nil else { completion(.failure(PluginManifest.Issue.busy)); return }
+        running = "trial"
+        task = Task {
+            let result: Result<Void, Error>
+            do {
+                try await Self.execute([operation], startingAt: index, open: open)
+                result = .success(())
+            } catch { result = .failure(error) }
+            running = nil
+            task = nil
+            completion(result)
         }
     }
 

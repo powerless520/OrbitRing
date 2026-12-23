@@ -2,7 +2,7 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A radial launcher for macOS and Windows. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/OrbitRing-2.3.0-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/OrbitRing-2.3.0-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.3.0 与校验文件</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/OrbitRing-2.4.0-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/OrbitRing-2.4.0-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.4.0 与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#插件与工作流">插件与工作流</a> · <a href="#分享主题">分享主题</a> · <a href="#跨平台方案">方案迁移</a> · <a href="#快捷操作">快捷操作</a> · <a href="Docs/Platforms.md">平台支持</a> · <a href="Docs/English.md">English</a></p>
 
 ![OrbitRing 轮盘编辑器](Docs/Editor.png)
@@ -91,13 +91,34 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
 ## 插件与工作流
 
-想在查看下载文件时顺手打开终端？从 v2.3 起，你可以把这两步放进同一个分区。macOS 和 Windows 使用同一份 `.plugin.json` 文件。
+想在查看下载文件时顺手打开终端？可以把这两步放进同一个分区。macOS 和 Windows 使用同一份 `.plugin.json` 文件。
 
-1. 下载[日常工作台](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/Desk.plugin.json)，在轮盘编辑器里选中准备替换的分区，点击「插件 → 导入文件」。
+### 用表单创建工作流
+
+从 v2.4 起，在「插件」里点「新建」或「新建插件」，就能在表单里编辑示例工作流。把两个目录都改成「文档」，即可让文件管理器和终端打开同一个文档目录。
+
+- 左侧管理插件名称和动作，右侧编辑执行顺序。拖动序号或点上下箭头可以排序。
+- 点击「添加步骤」后选择操作。编辑器会提示有问题的步骤，例如网址缺少域名或最后一步是等待。
+- 「逐步试运行」会先显示目标。**点击「运行第 N 步」会实际执行该步**，可跳过或返回编辑。试运行时选择的应用只用于当前步骤。
+- 点「预览步骤」核对所有动作，确认安装后再启用并绑定分区。替换已有插件会清除本机应用绑定并停用。
+
+![在 macOS 上编辑工作流](Docs/Workflow.png)
+
+<details><summary>查看 Windows 工作流编辑器和 Mac 试运行窗口</summary>
+
+![Windows 工作流编辑器](Docs/WindowsWorkflow.png)
+
+![逐步试运行](Docs/Trial.png)
+
+</details>
+
+### 直接使用示例插件
+
+1. 下载[日常工作台](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/Desk.plugin.json)，在轮盘编辑器里选中准备替换的分区，点击「插件 → 导入文件」。
 2. 核对预览中的步骤和网址，点击「安装插件」，再手动启用。安装和启用都不会运行工作流。
 3. 在「下载工作区」旁点击「绑定当前分区」，确认替换。下次划向该分区并松手，就会打开下载文件夹，等待 350 毫秒，再在同一目录打开终端。
 
-另一个示例[开发助手](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/Developer.plugin.json)提供「开始开发」和「项目入口」。前者需要先给 `editor` 选择本机编辑器，后者会打开项目主页和问题列表。可从菜单栏或系统托盘选择「停止工作流」取消剩余步骤。
+另一个示例[开发助手](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/Developer.plugin.json)提供「开始开发」和「项目入口」。前者需要先给 `editor` 选择本机编辑器，后者会打开项目主页和问题列表。可从菜单栏或系统托盘选择「停止工作流」取消剩余步骤。
 
 ![macOS 插件管理](Docs/Plugins.png)
 
@@ -107,7 +128,7 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
 </details>
 
-点击「新建」或「新建插件」可从 JSON 模板开始。插件只允许组合六种内置操作，不接受脚本和命令行。导出插件会保留网址，分享前请检查。导出轮盘方案时，插件分区统一标为「待配置」，需另行导入插件并绑定。[查看插件开发指南](Docs/Plugins.md) · [JSON Schema](Docs/OrbitRingPlugin.schema.json)
+点击「编辑 JSON」可以查看或修改源码。插件只允许组合六种内置操作，不接受脚本和命令行。导出插件会保留网址，分享前请检查。导出轮盘方案时，插件分区统一标为「待配置」，需另行导入插件并绑定。[查看插件开发指南](Docs/Plugins.md) · [JSON Schema](Docs/OrbitRingPlugin.schema.json)
 
 ## 分享主题
 
@@ -115,8 +136,8 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
 | 示例主题 | 外观 | 动效 | 内置音色 |
 | --- | --- | --- | --- |
-| [下载极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/PolarNight.theme.json) | 霓虹、自选蓝色 | 旋入 190 ms | 电子脉冲 |
-| [下载玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/RoseGlass.theme.json) | 磨砂玻璃、玫红色、54% 不透明度 | 淡入 220 ms | 轻机械 |
+| [下载极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/PolarNight.theme.json) | 霓虹、自选蓝色 | 旋入 190 ms | 电子脉冲 |
+| [下载玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/RoseGlass.theme.json) | 磨砂玻璃、玫红色、54% 不透明度 | 淡入 220 ms | 轻机械 |
 
 主题对当前设备上的所有轮盘生效。导入只更新外观、高亮色、动效、不透明度和内置音色。不会更改分区、应用规则、触发键、静音、音量和本机音频。主题文件上限为 16 KB，与「导出方案」生成的动作配置分开使用。
 
@@ -334,6 +355,7 @@ swift test
 | `KeyChord.swift`、`ChordRecorder.swift`、`KeySender.swift` | 组合键录制、校验与原窗口定向发送 |
 | `Appearance.swift`、`AppearanceEditor.swift`、`ThemeArchive.swift` | 主题导入导出、桌面毛玻璃、高亮色与动效 |
 | `PluginManifest.swift`、`PluginLibrary.swift`、`PluginCenter.swift` | 插件格式校验、工作流执行和插件管理 |
+| `WorkflowDraft.swift`、`WorkflowEditor.swift`、`WorkflowTrial.swift` | 可视化编辑、步骤排序、参数校验和逐步试运行 |
 | `RingAudio.swift`、`SoundLibrary.swift`、`SoundEditor.swift` | 本地合成、导入和试听声音 |
 | `ClipboardHistory.swift`、`Toolbox.swift`、`ToolboxView.swift`、`ToolPanel.swift` | 效率工具、临时面板与登录项 |
 | `SelectionReader.swift`、`TextOperations.swift`、`TextWorkbench.swift`、`TextPanel.swift` | 选区读取、划词轮盘、文本转换与结果面板 |

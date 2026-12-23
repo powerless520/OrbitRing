@@ -358,11 +358,29 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 }
                 let center = NSHostingView(rootView: PluginCenter(model: model, library: model.plugins)
                     .foregroundStyle(Color.ink).font(.system(size: 13)).tint(Color.accent).environment(\.colorScheme, .light))
+                center.safeAreaRegions = []
                 center.frame = NSRect(origin: .zero, size: center.fittingSize)
                 studio.contentView?.addSubview(center)
                 await settle()
                 render("Plugins", center)
                 center.removeFromSuperview()
+                let draft = WorkflowDraft(sample)
+                let editor = NSHostingView(rootView: WorkflowEditor(initial: draft, library: model.plugins, close: {}, review: { _ in })
+                    .foregroundStyle(Color.ink).font(.system(size: 13)).tint(Color.accent).environment(\.colorScheme, .light))
+                editor.safeAreaRegions = []
+                editor.frame = NSRect(origin: .zero, size: editor.fittingSize)
+                studio.contentView?.addSubview(editor)
+                await settle()
+                render("Workflow", editor)
+                editor.removeFromSuperview()
+                let trial = NSHostingView(rootView: WorkflowTrial(draft: draft, library: model.plugins)
+                    .font(.system(size: 13)).tint(Color.accent).environment(\.colorScheme, .light))
+                trial.safeAreaRegions = []
+                trial.frame = NSRect(origin: .zero, size: trial.fittingSize)
+                studio.contentView?.addSubview(trial)
+                await settle()
+                render("Trial", trial)
+                trial.removeFromSuperview()
             }
             model.selected = 3
             await settle()

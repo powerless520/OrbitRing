@@ -6,7 +6,7 @@ OrbitRing is a radial launcher for macOS 14+ and Windows 10/11. Both interfaces 
 
 ## Build and run
 
-[macOS DMG](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/OrbitRing-2.3.0-macOS-universal.dmg) · [Windows portable ZIP](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/OrbitRing-2.3.0-Windows-portable.zip) · [Latest release and checksums](https://github.com/powerless520/OrbitRing/releases/latest)
+[macOS DMG](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/OrbitRing-2.4.0-macOS-universal.dmg) · [Windows portable ZIP](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/OrbitRing-2.4.0-Windows-portable.zip) · [Latest release and checksums](https://github.com/powerless520/OrbitRing/releases/latest)
 
 ### Windows preview
 
@@ -24,17 +24,23 @@ The Windows browser and website actions support the OS default or a registered b
 
 ### Workflow plugins
 
-On macOS or Windows, select a wheel sector, open **插件 → 导入文件**, then choose [Desk](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/Desk.plugin.json). Review all steps and URLs before installing. Enable the plugin and click **绑定当前分区** next to **下载工作区**. Trigger the sector to open Downloads, wait 350 ms and open a terminal there. **停止工作流** in the menu bar or tray cancels the remaining steps.
+On macOS or Windows, select a wheel sector, open **插件 → 导入文件**, then choose [Desk](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/Desk.plugin.json). Review all steps and URLs before installing. Enable the plugin and click **绑定当前分区** next to **下载工作区**. Trigger the sector to open Downloads, wait 350 ms and open a terminal there. **停止工作流** in the menu bar or tray cancels the remaining steps.
 
-[Developer](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/Developer.plugin.json) includes a workflow that launches your editor and opens a terminal in Documents. Choose a local application for `editor` first. Its other workflow opens the repository and issue tracker.
+[Developer](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/Developer.plugin.json) includes a workflow that launches your editor and opens a terminal in Documents. Choose a local application for `editor` first. Its other workflow opens the repository and issue tracker.
 
-Use **新建** or **新建插件** to start with a JSON template. Plugins combine built-in actions only. Installation and replacement leave plugins disabled. Replacement clears local app bindings. Plugin exports include URLs and omit local bindings. Profile exports keep plugin sectors as placeholders. See the [authoring guide in Chinese](Plugins.md), [JSON Schema](OrbitRingPlugin.schema.json) and [examples](../Shared/Plugins).
+In v2.4, **新建** or **新建插件** opens a visual editor. Add actions in the sidebar and steps on the right. Drag a row number or use the arrows to reorder steps. The footer identifies invalid parameters. Use **编辑 JSON** for source editing. Existing v2.3 files remain compatible.
+
+**逐步试运行** displays the target before each step. **运行第 N 步** actually runs that step. Choose **跳过** to skip it or **返回编辑** to return to the draft. Apps selected for a trial are used only for that step. **预览步骤** shows the entire plugin for review before installation.
+
+![Visual workflow editor on Windows](WindowsWorkflow.png)
+
+Plugins combine built-in actions only. Installation and replacement leave plugins disabled. Replacement clears local app bindings. Plugin exports include URLs and omit local bindings. Profile exports keep plugin sectors as placeholders. See the [authoring guide in Chinese](Plugins.md), [JSON Schema](OrbitRingPlugin.schema.json) and [examples](../Shared/Plugins).
 
 ### Share a theme
 
 Open **外观动效** on Mac or Windows. Choose **导出主题** to save a theme, or **导入主题** to preview and replay one before you apply it. Both platforms accept the same `.theme.json` files up to 16 KB. Appearance, highlight color, opacity, entrance animation and the built-in tone travel together. Local audio clips, volume, mute state, trigger keys and profiles stay unchanged.
 
-Try [Polar Night](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/PolarNight.theme.json) or [Rose Glass](https://github.com/powerless520/OrbitRing/releases/download/v2.3.0/RoseGlass.theme.json). Windows uses translucent layers for glass, while macOS uses system compositing. On Windows choose **自定义音效** to import 16-bit PCM WAV clips of up to 2 MB. Hover clips are limited to 0.5 seconds, other clips to 2 seconds.
+Try [Polar Night](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/PolarNight.theme.json) or [Rose Glass](https://github.com/powerless520/OrbitRing/releases/download/v2.4.0/RoseGlass.theme.json). Windows uses translucent layers for glass, while macOS uses system compositing. On Windows choose **自定义音效** to import 16-bit PCM WAV clips of up to 2 MB. Hover clips are limited to 0.5 seconds, other clips to 2 seconds.
 
 ![Windows neon wheel](WindowsNeon.png)
 

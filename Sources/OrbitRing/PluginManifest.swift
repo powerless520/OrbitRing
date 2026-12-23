@@ -5,20 +5,20 @@ struct PluginManifest: Codable, Identifiable, Equatable {
     let format: String
     let version: Int
     let id: String
-    let name: String
+    var name: String
     let revision: Int
-    let commands: [Command]
+    var commands: [Command]
 
     struct Command: Codable, Identifiable, Equatable {
         let id: String
-        let name: String
-        let steps: [Step]
+        var name: String
+        var steps: [Step]
     }
 
     struct Step: Codable, Equatable {
-        enum Kind: String, Codable { case folder, terminal, browser, website, application, wait }
+        enum Kind: String, Codable, CaseIterable { case folder, terminal, browser, website, application, wait }
         let kind: Kind
-        let value: String
+        var value: String
 
         var title: String {
             switch kind {
@@ -193,18 +193,22 @@ struct InstalledPlugin: Codable, Equatable, Identifiable {
         }
         try manifest.validate()
         // Resolve every local slot before dispatching the first action.
-        return try command.steps.map { step in
-            switch step.kind {
-            case .wait: return .delay(try step.validate())
-            case .browser: return .open(.browser, "")
-            case .website: return .open(.website, step.value)
-            case .terminal: return .open(.terminal, step.value)
-            case .folder: return .open(.folder, step.value)
-            case .application:
-                guard let app = bindings[step.value], app.hasPrefix("/"), app.hasSuffix(".app"), exists(app)
-                else { throw PluginManifest.Issue.unbound(step.value) }
-                return .open(.application, app)
-            }
+        return try command.steps.map { try Self.resolve($0, bindings: bindings, exists: exists) }
+    }
+
+    static func resolve(_ step: PluginManifest.Step, bindings: [String: String],
+                        exists: (String) -> Bool) throws -> Operation {
+        let delay = try step.validate()
+        switch step.kind {
+        case .wait: return .delay(delay)
+        case .browser: return .open(.browser, "")
+        case .website: return .open(.website, step.value)
+        case .terminal: return .open(.terminal, step.value)
+        case .folder: return .open(.folder, step.value)
+        case .application:
+            guard let app = bindings[step.value], app.hasPrefix("/"), app.hasSuffix(".app"), exists(app)
+            else { throw PluginManifest.Issue.unbound(step.value) }
+            return .open(.application, app)
         }
     }
 }

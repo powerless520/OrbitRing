@@ -50,7 +50,7 @@ struct PluginCenter: View {
     @ObservedObject var library: PluginLibrary
     @Environment(\.dismiss) private var dismiss
     @State private var selection: String?
-    @State private var draft: String?
+    @State private var draft: WorkflowDraft?
     @State private var review: PluginManifest?
     @State private var issue: String?
     @State private var removing = false
@@ -63,24 +63,37 @@ struct PluginCenter: View {
     private var replacing: Bool { review.map { library.plugin($0.id) != nil } ?? false }
 
     var body: some View {
+        ZStack {
+            if let draft {
+                WorkflowEditor(initial: draft, library: library, close: { self.draft = nil }, review: { review = $0 })
+                    .opacity(review == nil ? 1 : 0).disabled(review != nil).allowsHitTesting(review == nil).accessibilityHidden(review != nil)
+            }
+            if draft == nil || review != nil { manager }
+        }
+        .frame(width: 816, height: 508)
+        .background(.white).foregroundStyle(Color.ink)
+        .alert("无法完成操作", isPresented: Binding(get: { issue != nil }, set: { _ in issue = nil })) {
+            Button("好") { issue = nil }
+        } message: { Text(issue ?? "") }
+    }
+
+    private var manager: some View {
         VStack(spacing: 0) {
             HStack {
                 Image(systemName: "puzzlepiece.extension.fill").foregroundStyle(Color.accent).font(.system(size: 18))
-                Text(review != nil ? "确认插件步骤" : draft != nil ? "编辑插件" : "插件管理")
+                Text(review != nil ? "确认插件步骤" : "插件管理")
                     .font(.system(size: 18, weight: .bold))
                 Spacer()
                 if library.running != nil {
                     Button("停止工作流") { library.cancel() }.buttonStyle(.link)
                 }
-                Button(draft != nil || review != nil ? "返回" : "完成") {
+                Button(review != nil ? "返回" : "完成") {
                     if review != nil { review = nil }
-                    else if draft != nil { draft = nil }
                     else { dismiss() }
                 }.buttonStyle(StudioButton()).keyboardShortcut(.cancelAction)
             }.padding(.horizontal, 22).frame(height: 62)
             Color.line.frame(height: 1)
             if let review { reviewView(review) }
-            else if draft != nil { editor }
             else {
                 HStack(spacing: 0) {
                     sidebar
@@ -90,11 +103,6 @@ struct PluginCenter: View {
                 }
             }
         }
-        .frame(width: 816, height: 508)
-        .background(.white).foregroundStyle(Color.ink)
-        .alert("无法完成操作", isPresented: Binding(get: { issue != nil }, set: { _ in issue = nil })) {
-            Button("好") { issue = nil }
-        } message: { Text(issue ?? "") }
         .alert("卸载「\(current?.manifest.name ?? "")」？", isPresented: $removing) {
             Button("取消", role: .cancel) {}
             Button("卸载", role: .destructive) {
@@ -115,7 +123,7 @@ struct PluginCenter: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 17) {
             HStack {
-                Button { draft = PluginManifest.template } label: { Label("新建", systemImage: "plus") }
+                Button { draft = WorkflowDraft() } label: { Label("新建", systemImage: "plus") }
                     .buttonStyle(StudioButton(primary: true))
                 Button("导入文件") { importFile() }.buttonStyle(StudioButton())
             }
@@ -149,9 +157,9 @@ struct PluginCenter: View {
         VStack(spacing: 14) {
             Image(systemName: "square.stack.3d.up").font(.system(size: 32)).foregroundStyle(Color.accent)
             Text("把几个动作合成一个分区").font(.system(size: 19, weight: .semibold))
-            Text("例如打开下载文件夹，再从同一目录启动终端。\n从示例开始编辑，或导入他人分享的 JSON 插件。")
+            Text("例如打开下载文件夹，再从同一目录启动终端。\n拖动步骤就能排序，也可导入他人分享的插件。")
                 .foregroundStyle(Color.secondaryInk).lineSpacing(4).multilineTextAlignment(.center)
-            Button("从示例开始") { draft = PluginManifest.template }.buttonStyle(StudioButton(primary: true))
+            Button("从示例开始") { draft = WorkflowDraft() }.buttonStyle(StudioButton(primary: true))
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -163,10 +171,7 @@ struct PluginCenter: View {
                 Spacer()
                 Toggle("启用插件", isOn: Binding(get: { item.enabled }, set: { library.setEnabled($0, id: plugin.id) }))
                     .toggleStyle(.switch).labelsHidden().controlSize(.small)
-                Button("编辑") {
-                    do { draft = String(decoding: try plugin.encoded(), as: UTF8.self) }
-                    catch { issue = error.localizedDescription }
-                }.buttonStyle(.link)
+                Button("编辑") { draft = WorkflowDraft(plugin) }.buttonStyle(.link)
                 Button("导出") { export(plugin) }.buttonStyle(.link)
                 Button("卸载") { removing = true }.buttonStyle(.link).foregroundStyle(.red)
             }
@@ -212,22 +217,6 @@ struct PluginCenter: View {
                 }.font(.system(size: 12))
             }
         }.padding(15).frame(maxWidth: .infinity, alignment: .leading).background(Color.faint, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var editor: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("修改 JSON 后先预览。不同插件请使用不同的 id。").foregroundStyle(Color.secondaryInk)
-            PluginSourceEditor(source: Binding(get: { draft ?? "" }, set: { draft = $0 }))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.line))
-            HStack {
-                Text("\(draft?.utf8.count ?? 0) / 65536 B").font(.caption).foregroundStyle(Color.secondaryInk)
-                Spacer()
-                Button("预览步骤") {
-                    do { review = try PluginManifest.decode(Data((draft ?? "").utf8)) }
-                    catch { issue = error.localizedDescription }
-                }.buttonStyle(StudioButton(primary: true))
-            }
-        }.padding(23)
     }
 
     private func reviewView(_ file: PluginManifest) -> some View {
@@ -296,7 +285,7 @@ struct PluginCenter: View {
     }
 }
 
-private struct PluginSourceEditor: NSViewRepresentable {
+struct PluginSourceEditor: NSViewRepresentable {
     @Binding var source: String
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
