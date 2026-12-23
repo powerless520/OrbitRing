@@ -173,7 +173,7 @@ namespace OrbitRing
             } finally { modal = false; }
         }
 
-        private void Review(Plugin plugin)
+        private bool Review(Plugin plugin, Window editor = null)
         {
             bool replacing = model.plugins.Any(p => p.manifest.id == plugin.id);
             var text = new StringBuilder(plugin.name + "\n" + plugin.id + " · 修订 " + plugin.revision);
@@ -182,15 +182,17 @@ namespace OrbitRing
                 foreach (var action in command.steps) text.Append("\n   •  " + action.Summary);
             }
             var dialog = Dialog("预览全部步骤");
+            if (editor != null) dialog.Owner = editor;
             var main = (StackPanel)dialog.Content;
             main.Children.Add(Body(replacing ? "将替换同名 ID 的插件，停用并清除本机绑定。移除的动作会标记为待配置。" :
                 "安装后默认停用，请核对所有网址和动作。插件不会自动执行。", 13));
             main.Children.Add(Gap(CodeBox(text.ToString(), true), 14));
-            main.Children.Add(Gap(Line(Button("取消", () => dialog.DialogResult = false),
+            main.Children.Add(Gap(Line(Button(editor == null ? "取消" : "返回编辑", () => dialog.DialogResult = false),
                 Gap(Button(replacing ? "确认替换" : "安装插件", () => dialog.DialogResult = true, true), 0, 8)), 16));
-            if (dialog.ShowDialog() != true) return;
+            if (dialog.ShowDialog() != true) return false;
             StopPlugin(); model.Install(plugin); pluginID = plugin.id;
             Changed(); Render(); Note("插件已保存。启用后即可绑定分区。");
+            return true;
         }
 
         private Window Dialog(string title) => new Window {
@@ -213,15 +215,17 @@ namespace OrbitRing
                 var panel = (StackPanel)dialog.Content;
                 panel.Children.Add(Body("编辑 JSON 后点击预览。不同插件请使用不同的 id。", 13));
                 string template = "{\n  \"format\":\"OrbitRingPlugin\", \"version\":1,\n  \"id\":\"local.workspace\", \"name\":\"我的工作台\", \"revision\":1,\n  \"commands\":[{\n    \"id\":\"start\", \"name\":\"进入工作\",\n    \"steps\":[\n      {\"kind\":\"folder\", \"value\":\"~/Downloads\"},\n      {\"kind\":\"wait\", \"value\":\"350\"},\n      {\"kind\":\"terminal\", \"value\":\"~/Downloads\"}\n    ]\n  }]\n}";
-                var box = CodeBox(original == null ? template : Encoding.UTF8.GetString(original.Export()), false);
+                var box = CodeBox(original == null ? template : original.EditableSource(), false);
                 panel.Children.Add(Gap(box, 12));
-                Plugin candidate = null;
                 panel.Children.Add(Gap(Line(Button("取消", () => dialog.DialogResult = false),
                     Gap(Button("预览步骤", () => {
-                        try { candidate = Plugin.Parse(Encoding.UTF8.GetBytes(box.Text)); dialog.DialogResult = true; }
+                        try {
+                            var candidate = Plugin.Parse(Encoding.UTF8.GetBytes(box.Text));
+                            if (Review(candidate, dialog)) dialog.DialogResult = true;
+                        }
                         catch (Exception ex) { MessageBox.Show(dialog, ex.Message, "请检查插件"); }
                     }, true), 0, 8)), 16));
-                if (dialog.ShowDialog() == true) Review(candidate);
+                dialog.ShowDialog();
             } finally { modal = false; }
         }
 

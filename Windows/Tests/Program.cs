@@ -92,6 +92,8 @@ internal static class Tests
         string output = Environment.GetEnvironmentVariable("ORBIT_PLUGIN_OUTPUT");
         if (!string.IsNullOrEmpty(output)) File.WriteAllBytes(output, desk.Export());
         Check(Plugin.Parse(desk.Export()).commands[0].steps.Count == 3, "plugin round trip");
+        Check(Plugin.Parse(Encoding.UTF8.GetBytes(dev.EditableSource())).commands[1].steps[0].value ==
+            "https://github.com/powerless520/OrbitRing", "readable source preserves URL");
         var serialized = Encoding.UTF8.GetString(desk.Export());
         foreach (string bad in new[] {
             serialized.Replace("OrbitRingPlugin","OrbitRing"),
@@ -145,6 +147,7 @@ internal static class Tests
         try {
             PluginFlow.Run(model, reference, _ => true, s => { effects.Add(s.kind); throw new IOException(); },
                 System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+            throw new Exception("expected failure");
         } catch (InvalidOperationException) { Check(effects.Count == 1, "failed steps stop execution"); }
         model.Active.actions[0] = new Sector("plugin", "工作", reference);
         model.Active.actions[2] = new Sector("group");

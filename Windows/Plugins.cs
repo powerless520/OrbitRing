@@ -146,6 +146,30 @@ namespace OrbitRing
             if (bytes.Length > Limit) throw new InvalidDataException("导出内容超过 64 KB。");
             return bytes;
         }
+
+        public string EditableSource()
+        {
+            var json = Encoding.UTF8.GetString(Export());
+            var result = new StringBuilder();
+            bool quoted = false, escaped = false;
+            int indent = 0;
+            void NewLine() { result.AppendLine().Append(' ', indent * 2); }
+            foreach (char c in json) {
+                if (quoted) {
+                    result.Append(c);
+                    if (escaped) escaped = false;
+                    else if (c == '\\') escaped = true;
+                    else if (c == '"') quoted = false;
+                } else if (c == '"') { quoted = true; result.Append(c); }
+                else if (c == '{' || c == '[') { result.Append(c); indent++; NewLine(); }
+                else if (c == '}' || c == ']') { indent--; NewLine(); result.Append(c); }
+                else if (c == ',') { result.Append(c); NewLine(); }
+                else if (c == ':') result.Append(": ");
+                else result.Append(c);
+            }
+            string formatted = result.ToString();
+            return Encoding.UTF8.GetByteCount(formatted) <= Limit ? formatted : json;
+        }
     }
 
     [DataContract]
