@@ -33,7 +33,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func present(at point: NSPoint, config: Configuration, items: [RingAction], preview: Bool, plan: WindowPlan? = nil,
-                 quick: Bool = false, releasedAt: NSPoint? = nil,
+                 quick: Bool = false, releasedAt: NSPoint? = nil, holdingTrigger: Bool = false,
                  completion: @escaping (RingAction?) -> Void) {
         dismiss()
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main else {
@@ -61,7 +61,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         finish = completion
         aim = .init()
         highlight.clear()
-        held = false
+        held = preview && holdingTrigger
         gesture = state
         let center = state.center
         let half = state.span / 2 + 36

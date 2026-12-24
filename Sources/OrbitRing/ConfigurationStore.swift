@@ -16,6 +16,11 @@ struct ConfigurationStore {
         let recovery: Recovery?
     }
 
+    var hasSavedSettings: Bool {
+        defaults.object(forKey: Self.backup) != nil ||
+            (1...11).contains { defaults.object(forKey: "orbit.configuration.v\($0)") != nil }
+    }
+
     func read() -> Snapshot {
         // A missing primary with a backup is a recovery, not a fresh installation.
         var needsRecovery = false

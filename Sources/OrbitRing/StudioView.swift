@@ -37,8 +37,20 @@ struct StudioView: View {
         .foregroundStyle(Color.ink)
         .font(.system(size: 13))
         .tint(Color.accent)
-        .sheet(isPresented: $model.showsAccess) {
-            AccessHelp(model: model)
+        // Keep the native window controls available while explaining permissions.
+        .disabled(model.showsAccess)
+        .accessibilityHidden(model.showsAccess)
+        .overlay {
+            if model.showsAccess {
+                if model.guideStep == .practice {
+                    FirstPractice(model: model)
+                } else {
+                    Color.ink.opacity(0.20)
+                        .onTapGesture { model.showsAccess = false }
+                        .accessibilityHidden(true)
+                    AccessHelp(model: model)
+                }
+            }
         }
         .sheet(isPresented: $model.showsSounds) {
             SoundEditor(model: model)
@@ -118,7 +130,11 @@ private struct AccessButton: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        Button { model.changeListening() } label: {
+        let enable = model.access != .running
+        Button {
+            NSApp.keyWindow?.makeFirstResponder(nil)
+            model.setListening(enable)
+        } label: {
             HStack(spacing: 7) {
                 if model.access == .running || model.access == .paused {
                     Circle().fill(model.access == .running ? Color(hex: 0x16ad78) : Color.secondaryInk)
@@ -324,58 +340,5 @@ struct StudioButton: ButtonStyle {
             }
             .contentShape(box)
             .opacity(enabled ? (configuration.isPressed ? 0.68 : 1) : 0.45)
-    }
-}
-
-private struct AccessHelp: View {
-    @ObservedObject var model: AppModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 11) {
-                OrbitMark().frame(width: 30, height: 30)
-                Text("在任意应用中唤出轮盘").font(.system(size: 20, weight: .bold))
-            }
-            if model.access == .reconnecting {
-                Text("所需权限已开启，但监听尚未连接。请点「重新连接」。如果仍未恢复，请退出并重新打开 OrbitRing。")
-                    .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-            } else {
-                let mouse = model.config.trigger.button != nil
-                let accessibility = model.access == .needsAccessibility
-                let pane = accessibility ? "辅助功能" : "输入监控"
-                Text(accessibility
-                     ? "输入监控已开启。使用\(model.config.trigger.title)还需要「辅助功能」权限，才能避免原来的点击操作同时触发。"
-                     : mouse ? "使用\(model.config.trigger.title)需要「输入监控」和「辅助功能」权限。请先开启输入监控。"
-                     : "OrbitRing 需要「输入监控」权限来识别 \(model.config.trigger.title) 的按下和松开。按键内容不会被记录或上传。")
-                    .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                VStack(alignment: .leading, spacing: 11) {
-                    step("1", "点击下方按钮，打开系统的\(pane)设置。")
-                    step("2", "开启 OrbitRing 旁的开关。若未列出，用「+」添加此应用。")
-                    step("3", "返回 OrbitRing 检查连接。如果系统提示重新打开，请退出并重新启动。")
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            Button("在访达中显示 OrbitRing.app") {
-                NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-            }
-            .buttonStyle(.link)
-            HStack {
-                Spacer()
-                Button("稍后再说") { model.showsAccess = false }
-                    .buttonStyle(StudioButton())
-                    .keyboardShortcut(.cancelAction)
-                Button(model.access.helpButton) { model.requestAccess() }
-                    .buttonStyle(StudioButton(primary: true))
-            }
-        }
-        .padding(27).frame(width: 440).foregroundStyle(Color.ink)
-    }
-
-    private func step(_ number: String, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 9) {
-            Text(number).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.accent)
-                .frame(width: 21, height: 21).background(Color.accent.opacity(0.10), in: Circle())
-            Text(text).foregroundStyle(Color.secondaryInk)
-        }
     }
 }
