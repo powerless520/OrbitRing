@@ -1,4 +1,5 @@
-# OrbitRing
+<p align="center"><img src="Icon.png" width="88" alt="OrbitRing icon"></p>
+<h1 align="center">OrbitRing</h1>
 
 [简体中文](../README.md) · [macOS universal DMG](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/OrbitRing-2.5.3-macOS-universal.dmg) · [Windows portable ZIP](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/OrbitRing-2.5.3-Windows-portable.zip) · [v2.5.3 release notes and checksums](https://github.com/powerless520/OrbitRing/releases/tag/v2.5.3)
 
