@@ -149,6 +149,12 @@ final class PluginLibrary: ObservableObject {
         let steps: [InstalledPlugin.Operation]
         do { steps = try plan(for: reference) }
         catch { onError(error.localizedDescription); return }
+        start(steps, reference: reference, runner: runner, onError: onError)
+    }
+
+    func start(_ steps: [InstalledPlugin.Operation], reference: String, runner: ActionRunner,
+               onError: @escaping (String) -> Void) {
+        guard running == nil else { onError(PluginManifest.Issue.busy.localizedDescription); return }
         running = reference
         task = Task {
             defer { running = nil; task = nil }

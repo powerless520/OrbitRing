@@ -5,14 +5,21 @@ import XCTest
 final class ProfileArchiveTests: XCTestCase {
     func testPortableWheelPreview() throws {
         let profile = WheelProfile.original()
-        let link = try PortableWheel.link(for: profile)
-        let copy = try PortableWheel.preview(link, existing: [profile])
+        let link = try PortableImport.link(for: profile)
+        guard case .wheel(let copy) = try PortableImport.preview(link, config: Configuration()) else {
+            return XCTFail("Expected wheel preview")
+        }
         XCTAssertNotEqual(copy.id, profile.id)
         XCTAssertEqual(copy.name, profile.name + " (2)")
-        XCTAssertThrowsError(try PortableWheel.preview(link + "&data=abc", existing: []))
-        XCTAssertThrowsError(try PortableWheel.preview(link.replacingOccurrences(of: "import", with: "run"), existing: []))
+        XCTAssertThrowsError(try PortableImport.preview(link + "&data=abc", config: Configuration()))
+        XCTAssertThrowsError(try PortableImport.preview(link.replacingOccurrences(of: "import", with: "run"), config: Configuration()))
         let native = try ProfileArchive.encode(profile)
-        XCTAssertThrowsError(try PortableWheel.preview(String(decoding: native, as: UTF8.self), existing: []))
+        XCTAssertThrowsError(try PortableImport.preview(String(decoding: native, as: UTF8.self), config: Configuration()))
+        var local = profile
+        local.actions[0] = RingAction(kind: .application, target: "/Applications/Local.app")
+        let unsafe = ProfileArchive(format: "OrbitRing", version: 7, profile: local, platform: "macOS", portable: true)
+        let source = String(decoding: try JSONEncoder().encode(unsafe), as: UTF8.self)
+        XCTAssertThrowsError(try PortableImport.preview(source, config: Configuration()))
     }
 
     func testPortableLayoutRoundTripPreservesNestedActions() throws {

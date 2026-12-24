@@ -153,7 +153,8 @@ final class TriggerMonitor: NSObject {
     var interruptDelivery: () -> Void = {}
     var onConnection: (TriggerPermission) -> Void = { _ in }
     private var retry = ConnectionRetry()
-    private var suspended = false
+    var contextChanged: () -> Void = {}
+    private(set) var suspended = false
     var diameter: CGFloat = 330
     var layoutDiameter: (String?) -> CGFloat? = { _ in 330 }
     private var wheelSpan: CGFloat = 330
@@ -163,6 +164,7 @@ final class TriggerMonitor: NSObject {
         didSet {
             guard isEnabled != oldValue else { return }
             if isEnabled { recheck() } else { disconnect() }
+            contextChanged()
         }
     }
     var permission: TriggerPermission {
@@ -232,9 +234,10 @@ final class TriggerMonitor: NSObject {
         disconnect()
     }
 
-    @objc private func suspend(_ notification: Notification) { suspended = true; disconnect() }
-    @objc private func resume(_ notification: Notification) { suspended = false; recheck() }
+    @objc private func suspend(_ notification: Notification) { suspended = true; disconnect(); contextChanged() }
+    @objc private func resume(_ notification: Notification) { suspended = false; recheck(); contextChanged() }
     @objc private func frontAppChanged(_ notification: Notification) {
+        contextChanged()
         interruptDelivery()
         if gestureTimer != nil, NSWorkspace.shared.frontmostApplication?.processIdentifier != frontPID { cancel() }
     }

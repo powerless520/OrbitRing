@@ -201,7 +201,7 @@ struct ProfileArchive: Codable {
     }
 
     private static func normalized(_ item: RingAction, home: String) -> RingAction {
-        if item.kind == .plugin {
+        if item.kind == .plugin || item.kind == .scene {
             return RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol)
         }
         var result = item

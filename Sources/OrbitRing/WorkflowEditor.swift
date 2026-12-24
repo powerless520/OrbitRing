@@ -14,8 +14,6 @@ struct WorkflowEditor: View {
     @State private var confirmClose = false
     @State private var confirmRestore = false
     @State private var trial = false
-    @State private var session = UUID()
-    @State private var highlighted: Int?
 
     init(initial: WorkflowDraft, library: PluginLibrary, close: @escaping () -> Void, review: @escaping (PluginManifest) -> Void) {
         self.initial = initial
@@ -154,34 +152,67 @@ struct WorkflowEditor: View {
                 Button("删除动作") { confirmRemove = true }.buttonStyle(.link)
                     .disabled(draft.file.commands.count <= 1)
             }
+            StepEditor(steps: $draft.current.steps)
+        }.padding(.horizontal, 19).padding(.top, 17).padding(.bottom, 10)
+    }
+}
+
+struct StepEditor: View {
+    @Binding var steps: [PluginManifest.Step]
+    @State private var session = UUID()
+    @State private var highlighted: Int?
+
+    private func newStep(_ kind: PluginManifest.Step.Kind, previous: String = "") -> PluginManifest.Step {
+        var step = WorkflowDraft.make(kind, previous: previous)
+        if kind == .application {
+            let slots = Set(steps.filter { $0.kind == .application }.map(\.value))
+            var n = 1
+            while slots.contains(step.value) { step.value = "app\(n)"; n += 1 }
+        }
+        return step
+    }
+
+    @discardableResult private func move(_ from: Int, to: Int) -> Bool {
+        guard steps.indices.contains(from), steps.indices.contains(to), from != to else { return false }
+        var reordered = steps
+        let item = reordered.remove(at: from)
+        reordered.insert(item, at: to)
+        steps = reordered
+        return true
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
             ScrollViewReader { reader in
                 HStack {
-                    Text("执行顺序    \(draft.current.steps.count) / 8").fontWeight(.semibold)
+                    Text("执行顺序    \(steps.count) / 8").fontWeight(.semibold)
                     Spacer()
                     Menu {
                         ForEach(PluginManifest.Step.Kind.allCases, id: \.self) { kind in
                             let item = WorkflowDraft.make(kind)
-                            Button { draft.addStep(kind) } label: { Label(item.title, systemImage: item.icon) }
+                            Button { if steps.count < 8 { steps.append(newStep(kind)) } } label: {
+                                Label(item.title, systemImage: item.icon)
+                            }
                         }
                     } label: { Label("添加步骤", systemImage: "plus") }
-                    .fixedSize().disabled(draft.current.steps.count >= 8)
+                    .fixedSize().disabled(steps.count >= 8)
                 }
                 ScrollView {
                     VStack(spacing: 9) {
-                        ForEach(draft.current.steps.indices, id: \.self) { index in
-                            stepRow(index, step: draft.current.steps[index]).id(index)
+                        ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                            stepRow(index, step: step).id(index)
                         }
                     }
                 }
-                .onChange(of: draft.current.steps.count) { old, new in
+                .onChange(of: steps.count) { old, new in
                     if new > old { reader.scrollTo(new - 1, anchor: .bottom) }
                 }
             }
-        }.padding(.horizontal, 19).padding(.top, 17).padding(.bottom, 10)
+        }
     }
 
     private func stepRow(_ i: Int, step: PluginManifest.Step) -> some View {
-        let token = session.uuidString + "/" + draft.current.id + "/"
+        let token = session.uuidString + "/"
         return HStack(spacing: 10) {
             HStack(spacing: 5) {
                 VStack(spacing: 2) {
@@ -194,24 +225,26 @@ struct WorkflowEditor: View {
                 .contentShape(Rectangle()).help("拖到目标行重新排序").draggable(token + String(i))
             Image(systemName: step.icon).frame(width: 18).foregroundStyle(Color.accent)
             Picker("步骤类型", selection: Binding(get: { step.kind }, set: { next in
-                guard draft.current.steps.indices.contains(i) else { return }
-                draft.current.steps[i] = WorkflowDraft.make(next, previous: step.value)
+                guard steps.indices.contains(i), step.kind != next else { return }
+                steps[i] = newStep(next, previous: step.value)
             })) {
                 ForEach(PluginManifest.Step.Kind.allCases, id: \.self) { kind in
                     Text(WorkflowDraft.make(kind).title).tag(kind)
                 }
             }.labelsHidden().frame(width: 134)
             parameter(step, index: i).frame(maxWidth: .infinity, alignment: .leading)
-            tool("chevron.up", "上移", enabled: i > 0) { draft.move(i, to: i-1) }
-            tool("chevron.down", "下移", enabled: i+1 < draft.current.steps.count) { draft.move(i, to: i+1) }
-            tool("xmark", "删除步骤", enabled: draft.current.steps.count > 1) { draft.removeStep(i) }
+            tool("chevron.up", "上移", enabled: i > 0) { move(i, to: i-1) }
+            tool("chevron.down", "下移", enabled: i+1 < steps.count) { move(i, to: i+1) }
+            tool("xmark", "删除步骤", enabled: steps.count > 1) {
+                if steps.count > 1, steps.indices.contains(i) { steps.remove(at: i) }
+            }
         }
         .padding(.horizontal, 12).frame(height: 57)
         .background(highlighted == i ? Color.accent.opacity(0.13) : Color.faint, in: RoundedRectangle(cornerRadius: 11))
         .contentShape(Rectangle())
         .dropDestination(for: String.self) { items, _ in
             guard let value = items.first, value.hasPrefix(token), let from = Int(value.dropFirst(token.count)) else { return false }
-            return draft.move(from, to: i)
+            return move(from, to: i)
         } isTargeted: { active in
             if active { highlighted = i } else if highlighted == i { highlighted = nil }
         }
@@ -226,11 +259,11 @@ struct WorkflowEditor: View {
 
     @ViewBuilder private func parameter(_ step: PluginManifest.Step, index i: Int) -> some View {
         let value = Binding<String>(get: {
-            guard draft.current.steps.indices.contains(i) else { return "" }
-            return draft.current.steps[i].value
+            guard steps.indices.contains(i) else { return "" }
+            return steps[i].value
         }, set: { text in
-            guard draft.current.steps.indices.contains(i), draft.current.steps[i].kind == step.kind else { return }
-            draft.current.steps[i].value = text
+            guard steps.indices.contains(i), steps[i].kind == step.kind else { return }
+            steps[i].value = text
         })
         switch step.kind {
         case .folder, .terminal:
@@ -249,7 +282,7 @@ struct WorkflowEditor: View {
                 TextField(step.kind == .wait ? "1–3000" : "editor", text: value)
                     .textFieldStyle(.roundedBorder).accessibilityLabel(label)
                 Text(label).foregroundStyle(Color.secondaryInk).fixedSize()
-            }.help(step.kind == .wait ? "1–3000 毫秒" : "使用小写字母、数字、短横线或下划线，安装后再选择本机应用")
+            }.help(step.kind == .wait ? "1–3000 毫秒" : "使用小写字母、数字、短横线或下划线，保存后选择本机应用")
         }
     }
 }

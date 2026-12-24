@@ -10,7 +10,6 @@ struct ProfilesView: View {
     @State private var confirmDelete = false
     @State private var choosingApp = false
     @State private var error: String?
-    @State private var imported: WheelProfile?
     @State private var exportOptions = false
     @State private var candidates: [AppRule] = []
 
@@ -51,19 +50,24 @@ struct ProfilesView: View {
                     Button("粘贴并预览") {
                         do {
                             let text = NSPasteboard.general.string(forType: .string) ?? ""
-                            imported = try PortableWheel.preview(text, existing: model.config.profiles)
+                            model.pendingImport = try PortableImport.preview(text, config: model.config)
                         } catch { self.error = error.localizedDescription }
-                    }.help("粘贴跨平台轮盘 JSON 或 orbitring:// 导入链接")
+                    }.help("粘贴场景、跨平台轮盘 JSON 或 orbitring:// 导入链接")
                     Spacer()
                     Button("复制导入链接") {
                         do {
-                            let link = try PortableWheel.link(for: model.editingProfile)
+                            let link = try PortableImport.link(for: model.editingProfile)
                             NSPasteboard.general.clearContents()
                             if NSPasteboard.general.setString(link, forType: .string) {
                                 model.showToast("已复制跨平台轮盘链接，请勿分享敏感网址。")
                             } else { error = "无法写入剪贴板，请稍后重试。" }
                         } catch { self.error = error.localizedDescription }
                     }.help("链接会保留网址和名称，请勿分享敏感内容")
+                }.buttonStyle(.link)
+                UndoImportButton(model: model)
+                Button("用 AI 助手设计轮盘") {
+                    model.assistant.task = .wheel
+                    model.page = .assistant
                 }.buttonStyle(.link)
                 Text("选择要编辑的方案。未设置应用规则时，跨应用操作使用默认轮盘。")
                     .font(.system(size: 12)).foregroundStyle(Color.secondaryInk).lineSpacing(4)
@@ -112,13 +116,6 @@ struct ProfilesView: View {
             }.padding(28)
         }
         .sheet(isPresented: $editingName) { nameEditor }
-        .sheet(item: $imported) { profile in
-            ImportReview(profile: profile) {
-                model.config.profiles.append(profile)
-                model.edit(profile.id)
-                imported = nil
-            }
-        }
         .alert("删除「\(model.editingProfile.name)」？", isPresented: $confirmDelete) {
             Button("取消", role: .cancel) {}
             Button("删除", role: .destructive) { model.deleteProfile() }
@@ -135,7 +132,7 @@ struct ProfilesView: View {
         panel.allowsMultipleSelection = false
         panel.prompt = "预览方案"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { imported = try ProfileArchive.read(from: url, existing: model.config.profiles) }
+        do { model.pendingImport = .wheel(try ProfileArchive.read(from: url, existing: model.config.profiles)) }
         catch { self.error = error.localizedDescription }
     }
 
@@ -331,16 +328,19 @@ struct ProfilesView: View {
     }
 }
 
-private struct ImportReview: View {
+struct ImportReview: View {
     let profile: WheelProfile
-    let confirm: () -> Void
+    var agent = false
+    let confirm: () throws -> Void
+    @State private var problem: String?
     @Environment(\.dismiss) private var dismiss
     @State private var browsers = BrowserCatalog()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             Text("导入「\(profile.name)」").font(.system(size: 19, weight: .bold)).lineLimit(2)
-            Text("请核对目标地址、组合键和快捷指令。导入会新增独立方案，不会执行动作、绑定应用或替换默认轮盘。")
+            Text(agent ? "MCP 草稿 · 批准后，Agent 可在 5 分钟内保存此副本。不会执行动作或替换默认轮盘。" :
+                    "请核对目标地址、组合键和快捷指令。导入会新增独立方案，不会执行动作、绑定应用或替换默认轮盘。")
                 .foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
             let missing = profile.pending.count
             if missing > 0 {
@@ -358,8 +358,11 @@ private struct ImportReview: View {
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("导入新方案") { confirm() }.buttonStyle(StudioButton(primary: true))
+                Button(agent ? "批准草稿" : "导入新方案") {
+                    do { try confirm() } catch { problem = error.localizedDescription }
+                }.buttonStyle(StudioButton(primary: true))
             }
+            if let problem { Text(problem).foregroundStyle(.red) }
         }.padding(24).frame(width: 480)
             .onAppear { browsers = .discover() }
     }

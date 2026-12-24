@@ -1,0 +1,144 @@
+import Foundation
+
+/// Only the recipe crosses devices. Identity and application choices belong to the local copy.
+struct SceneRecipe: Codable, Equatable {
+    var format = "OrbitRingScene"
+    var version = 1
+    var name: String
+    var steps: [PluginManifest.Step]
+    var text: String
+
+    static let templates: [SceneRecipe] = [
+        SceneRecipe(name: "开始开发", steps: [
+            .init(kind: .folder, value: "~/Documents"), .init(kind: .terminal, value: "~/Documents"),
+            .init(kind: .website, value: "https://github.com/")
+        ], text: "请先梳理今天的开发目标，列出需要验证的功能和回归测试。"),
+        SceneRecipe(name: "专注学习", steps: [
+            .init(kind: .website, value: "https://learn.microsoft.com/zh-cn/"), .init(kind: .folder, value: "~/Documents")
+        ], text: "请根据今天的学习主题出三道由浅入深的问题，等我回答后再讲解。"),
+        SceneRecipe(name: "日常办公", steps: [
+            .init(kind: .website, value: "https://outlook.office.com/"),
+            .init(kind: .website, value: "https://calendar.google.com/"), .init(kind: .folder, value: "~/Documents")
+        ], text: "今日重点\n1. \n2. \n3. \n需要跟进的事项\n"),
+        SceneRecipe(name: "设计灵感", steps: [
+            .init(kind: .website, value: "https://www.figma.com/"), .init(kind: .website, value: "https://www.behance.net/")
+        ], text: "请从版式、配色和可读性三个角度分析这份设计。"),
+        SceneRecipe(name: "AI 工作台", steps: [
+            .init(kind: .website, value: "https://chatgpt.com/"), .init(kind: .website, value: "https://claude.ai/")
+        ], text: "请先问清楚我的目标、限制和交付形式，再给出两个可行方案。")
+    ]
+
+    enum Issue: LocalizedError {
+        case size, format, name, text, steps, step(Int), wait, binding(String), duplicateName, shortcut
+
+        var errorDescription: String? {
+            switch self {
+            case .size: return "场景 JSON 不能超过 64 KB。"
+            case .format: return "请使用 OrbitRingScene v1，移除本机绑定、快捷键和其他额外字段。"
+            case .name: return "场景名称需要 1–32 个字符。"
+            case .text: return "文本模板最多 4000 字，不能包含隐藏控制字符。"
+            case .steps: return "场景需要 1–8 个步骤。"
+            case .step(let index): return "第 \(index) 步的类型或参数无效。"
+            case .wait: return "等待总计不能超过 5 秒，末步不能是等待。"
+            case .binding(let slot): return "请先为「\(slot)」选择本机应用。"
+            case .duplicateName: return "已有同名场景，请换个名称。"
+            case .shortcut: return "此快捷键不可用，请选择其他数字。"
+            }
+        }
+    }
+
+    var slots: [String] {
+        var seen = Set<String>()
+        return steps.filter { $0.kind == .application && seen.insert($0.value).inserted }.map(\.value)
+    }
+
+    func validate() throws {
+        guard format == "OrbitRingScene", version == 1 else { throw Issue.format }
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              name.utf16.count <= 32, !PluginManifest.unsafe(name) else { throw Issue.name }
+        let plain = text.components(separatedBy: CharacterSet(charactersIn: "\n\r\t")).joined()
+        guard text.utf16.count <= 4000, !PluginManifest.unsafe(plain) else { throw Issue.text }
+        guard (1...8).contains(steps.count) else { throw Issue.steps }
+        var delay = 0
+        for (index, step) in steps.enumerated() {
+            do { delay += try step.validate() }
+            catch { throw Issue.step(index + 1) }
+        }
+        guard delay <= 5000, steps.last?.kind != .wait else { throw Issue.wait }
+    }
+
+    func encoded() throws -> Data {
+        try validate()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
+        let data = try encoder.encode(self)
+        guard data.count <= PluginManifest.limit else { throw Issue.size }
+        return data
+    }
+
+    static func decode(_ data: Data) throws -> Self {
+        typealias Object = [String: Any]
+        guard data.count <= PluginManifest.limit else { throw Issue.size }
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? Object,
+              Set(root.keys) == ["format", "version", "name", "steps", "text"],
+              let items = root["steps"] as? [Object],
+              items.allSatisfy({ Set($0.keys) == ["kind", "value"] }),
+              let recipe = try? JSONDecoder().decode(Self.self, from: data) else { throw Issue.format }
+        try recipe.validate()
+        return recipe
+    }
+
+    func copy(existing: [SavedScene]) -> SavedScene {
+        let base = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var recipe = self
+        recipe.name = base
+        var number = 2
+        while existing.contains(where: { ProfileArchive.sameName($0.recipe.name, recipe.name) }) {
+            let suffix = " (\(number))"
+            var prefix = base
+            while prefix.utf16.count + suffix.utf16.count > 32 { prefix.removeLast() }
+            recipe.name = prefix.trimmingCharacters(in: .whitespaces) + suffix
+            number += 1
+        }
+        return SavedScene(recipe: recipe)
+    }
+}
+
+struct SavedScene: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var recipe: SceneRecipe
+    var bindings: [String: String] = [:]
+    var shortcut: Int?
+
+    var shortcutTitle: String { shortcut.map { "⌃⌥\($0)" } ?? "未设置" }
+
+    func prepared(existing: [SavedScene]) throws -> Self {
+        var copy = self
+        copy.recipe.name = recipe.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        _ = try copy.recipe.encoded()
+        let others = existing.filter { $0.id != id }
+        guard !others.contains(where: { ProfileArchive.sameName($0.recipe.name, copy.recipe.name) })
+        else { throw SceneRecipe.Issue.duplicateName }
+        if let shortcut, !(1...9).contains(shortcut) || others.contains(where: { $0.shortcut == shortcut }) {
+            throw SceneRecipe.Issue.shortcut
+        }
+        copy.bindings = bindings.filter { recipe.slots.contains($0.key) }
+        guard copy.valid else { throw SceneRecipe.Issue.format }
+        return copy
+    }
+
+    var valid: Bool {
+        (shortcut.map { (1...9).contains($0) } ?? true) && (try? recipe.validate()) != nil && bindings.allSatisfy {
+            recipe.slots.contains($0.key) && $0.value.hasPrefix("/") && $0.value.hasSuffix(".app")
+        }
+    }
+
+    func plan(exists: (String) -> Bool) throws -> [InstalledPlugin.Operation] {
+        try recipe.validate()
+        do {
+            return try recipe.steps.map { try InstalledPlugin.resolve($0, bindings: bindings, exists: exists) }
+        } catch PluginManifest.Issue.unbound(let slot) {
+            throw SceneRecipe.Issue.binding(slot)
+        }
+    }
+}
