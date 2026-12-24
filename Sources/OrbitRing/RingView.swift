@@ -164,8 +164,7 @@ struct RingView: View {
                 SectorSurface(path: shape, paint: paint, selected: selected, outer: true)
                     .overlay {
                         VStack(spacing: 4) {
-                            Image(systemName: item.displaySymbol).font(.system(size: size * 0.061, weight: .medium))
-                                .foregroundStyle(paint.icon(selected))
+                            SectorIconView(action: item, size: size * 0.061, tint: paint.icon(selected))
                             Text(item.displayName).font(.system(size: max(11, size * 0.036), weight: .medium))
                                 .frame(width: size * 0.235).lineLimit(1).minimumScaleFactor(0.75)
                         }
@@ -194,11 +193,9 @@ struct RingView: View {
             .frame(width: size, height: size)
             .overlay {
                 VStack(spacing: size * 0.019) {
-                    Image(systemName: item.displaySymbol)
-                        .font(.system(size: size * 0.069, weight: .medium))
-                        .foregroundStyle(paint.icon(selected))
+                    SectorIconView(action: item, size: size * 0.069, tint: paint.icon(selected))
                         .shadow(color: paint.theme == .neon ? paint.light.opacity(0.75) : .clear, radius: 5)
-                        .frame(height: size * 0.078)
+                        .frame(height: size * (item.iconSource == nil ? 0.078 : 0.095))
                         .scaleEffect(!reduceMotion && (hot || (selected && mode != .editor)) ? 1.14 : 1)
                     Text(item.displayName)
                         .font(.system(size: max(11, size * 0.037), weight: .medium))

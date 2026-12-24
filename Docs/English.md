@@ -60,6 +60,12 @@ Select a sector under **轮盘编辑** (Wheel editor) and change **动作类型*
 
 For a submenu, choose **二级轮盘** and click **编辑二级轮盘**. Hover inside the parent sector continuously for about 250 ms. Once the outer ring appears, point to a child and release. The arc around the center follows the selected child.
 
+### Mac icon modes
+
+Select a sector and open **图标模式** (Icon mode). Window layout actions use **更改图标**. **原生** follows the app, browser or folder. **极简** uses a monochrome symbol. **自定义** lets you select or drop a PNG, ICNS or Mac app on the icon panel without changing what the sector opens.
+
+Dropping an app on the wheel itself changes the action after confirmation. Dropping it on the icon panel copies only the icon. Image files must be at most 8 MB and 4096 pixels per side. Imported artwork is stored as a 96 × 96 local thumbnail and omitted from profile and theme exports. [See the Mac editor](MacIconModes.png).
+
 ### Quick flicks and edge behavior
 
 Under **偏好设置** (Preferences), adjust the trigger, hold delay and wheel size. Turn on **快速划选** (Quick flicks) to choose a direction before the hold delay ends. It is off by default.

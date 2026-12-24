@@ -9,7 +9,7 @@ final class AppModel: ObservableObject {
     @Published var config: Configuration {
         didSet {
             guard oldValue != config else { return }
-            if persists { saver.schedule(config) }
+            if persists { saver.schedule(config, replacing: oldValue) }
             synchronize()
         }
     }
@@ -388,7 +388,7 @@ final class AppModel: ObservableObject {
 
     func applyDrop(_ proposal: PendingDrop) {
         guard let index = items.firstIndex(of: proposal.old) else { return }
-        items[index] = proposal.old.kind == .unassigned ? proposal.old.rebound(to: proposal.new) : proposal.new
+        items[index] = proposal.old.rebound(to: proposal.new)
         selected = index
         showToast("已添加「\(proposal.new.displayName)」")
     }
@@ -414,7 +414,7 @@ final class AppModel: ObservableObject {
         func updated(_ action: RingAction) -> RingAction {
             if action.kind == .plugin, let reference = PluginManifest.reference(action.target),
                reference.plugin == id, !commands.contains(reference.command) {
-                return RingAction(id: action.id, kind: .unassigned, name: action.name, symbol: action.symbol)
+                return action.rebound(to: RingAction(id: action.id, kind: .unassigned, name: action.name, symbol: action.symbol))
             }
             var copy = action
             copy.children = action.children?.map(updated)

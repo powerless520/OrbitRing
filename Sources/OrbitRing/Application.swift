@@ -359,6 +359,35 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             func settle() async { try? await Task.sleep(nanoseconds: 250_000_000) }
             await settle()
             render("Editor")
+            let originalWheel = model.items
+            model.items = [
+                RingAction(kind: .terminal, name: "终端"),
+                RingAction(kind: .application, name: "备忘录", target: "/System/Applications/Notes.app"),
+                RingAction(kind: .browser, name: "Safari", browserID: InstalledBrowser.safariID),
+                RingAction(kind: .website, name: "OrbitRing", target: "https://github.com/powerless520/OrbitRing"),
+                RingAction(kind: .application, name: "计算器", target: "/System/Applications/Calculator.app")
+            ]
+            model.items[0].iconMode = .native
+            model.selected = 1
+            await settle()
+            await settle()
+            render("IconsNative")
+            model.items[1].useMinimalIcon("pencil")
+            await settle()
+            render("IconsMinimal")
+            model.items[1].iconMode = .native
+            model.selected = 3
+            let demoURL = URL(fileURLWithPath: "Resources/OrbitRing.icns")
+            do {
+                let icon = try SectorIconLibrary.standard.store(demoURL)
+                model.items[3].useCustomIcon(icon)
+                await settle()
+                render("IconsCustom")
+                SectorIconLibrary.standard.remove(icon)
+            } catch { print("Icon demo failed: \(error)") }
+            model.selected = 0
+            model.items = originalWheel
+            await settle()
             if let data = try? Data(contentsOf: URL(fileURLWithPath: "Shared/Plugins/Desk.plugin.json")),
                let sample = try? PluginManifest.decode(data) {
                 try? model.installPlugin(sample)
