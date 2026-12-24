@@ -163,31 +163,19 @@ namespace OrbitRing
             right.Children.Add(Label("02    交给 AI 助手", 21, Paint.Dark, true));
             right.Children.Add(Gap(Body("把左侧提示词复制到常用的 AI 对话里。学习教程直接看回答即可，无需填写下方内容。", 13), 7));
             right.Children.Add(Gap(Label("导入场景或轮盘（可选）", 14, Paint.Dark, true), 18));
-            right.Children.Add(Gap(Body("复制 AI 返回的 JSON，点「粘贴并预览」，确认后再保存。"), 4));
+            right.Children.Add(Gap(Body("复制 JSON 或导入链接，点「粘贴并预览」，确认后再保存。"), 4));
             var result = CodeBox(answer, false);
-            result.Height = 184; result.AcceptsTab = false; result.MaxLength = Archive.Limit;
+            result.Height = 154; result.AcceptsTab = false; result.MaxLength = Archive.Limit;
             result.TextChanged += (s, e) => answer = result.Text;
             right.Children.Add(Gap(result, 16));
-            var message = Body("仅在本机校验，导入不会执行动作或启用快捷键。", 13);
+            var message = Body("仅在本机校验。导入不会执行动作，快捷键默认关闭。", 13);
             void Preview()
             {
                 try {
-                    string json = SceneRecipe.Unwrap(result.Text);
-                    if (string.IsNullOrWhiteSpace(json)) throw new InvalidDataException("请先粘贴 AI 返回的 JSON。");
-                    var data = Encoding.UTF8.GetBytes(json);
-                    if (data.Length > Archive.Limit) throw new InvalidDataException("配置超过 512 KB。");
-                    var header = Json.Read<ImportHeader>(data, Archive.Limit);
-                    if (header.format == "OrbitRingScene") {
-                        var draft = new Scene { recipe = SceneRecipe.Parse(json) };
-                        EditScene(draft);
-                    } else if (header.format == "OrbitRing") {
-                        modal = true;
-                        try { PreviewProfile(Archive.Import(data)); }
-                        finally { modal = false; }
-                    } else throw new InvalidDataException("仅支持 OrbitRingScene 场景和 OrbitRing 轮盘。");
-                    if (page != Page.Assistant) answer = "";
+                    if (PreviewImport(ImportDraft.Parse(ImportLink.UnwrapClipboard(result.Text), model))) answer = "";
+                    else { message.Text = "已取消，未保存。"; message.Foreground = Paint.Muted; }
                 } catch (Exception e) {
-                    message.Text = "校验未通过 · " + (e is InvalidDataException ? e.Message : "请只粘贴完整 JSON，检查引号、逗号和括号。");
+                    message.Text = e is InvalidDataException ? e.Message : "无法导入，请检查设置目录或保存权限。";
                     message.Foreground = Paint.Ink("#AC343D");
                 }
             }
@@ -206,14 +194,14 @@ namespace OrbitRing
                 result.Clear(); message.Text = ""; result.Focus();
             }), 0, 8)), 14));
             right.Children.Add(Gap(message, 11));
-            right.Children.Add(Gap(Card(Body("复制前请检查提示词。OrbitRing 不会连接 AI 服务，只有你主动粘贴并发送的内容才会交给外部助手。")), 14));
-            Note("无需 API 密钥    ·    本页不读取剪贴板历史，不会自动发送内容。");
-        }
-
-        [System.Runtime.Serialization.DataContract]
-        private sealed class ImportHeader
-        {
-            [System.Runtime.Serialization.DataMember] public string format = null;
+            var undo = Button("撤销上次导入", UndoImport);
+            EnableTool(undo, imports.CanUndo);
+            right.Children.Add(Gap(Line(Button("复制导入链接", () => {
+                try { CopyValue(ImportLink.Create(ImportLink.UnwrapClipboard(result.Text)), "已复制导入链接，请仅分享非敏感内容。"); }
+                catch (InvalidDataException e) { message.Text = e.Message; message.Foreground = Paint.Ink("#AC343D"); }
+            }), Gap(Button("连接设置", Connections), 0, 8), Gap(undo, 0, 8)), 16));
+            right.Children.Add(Gap(Card(Body("链接仅适合短且不敏感的配置。可在连接设置中注册链接或授权本机 MCP 客户端。")), 12));
+            Note("本机 MCP " + (model.mcpEnabled ? "已开启" : "已关闭") + "    ·    不读取剪贴板历史，不会主动连接 AI 服务。");
         }
     }
 }
