@@ -2,6 +2,11 @@ name: Test and package OrbitRing
 
 on:
   workflow_dispatch:
+    inputs:
+      intel:
+        description: Run macOS checks and benchmarks on Intel instead of Apple silicon
+        type: boolean
+        default: false
   pull_request:
     branches: [master]
     paths:
@@ -40,7 +45,7 @@ jobs:
   windows:
     uses: ./.github/workflows/windows.yml
   build:
-    runs-on: macos-latest
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.intel && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
