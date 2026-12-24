@@ -234,7 +234,11 @@ private struct ActionFields: View {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 5) {
                         fieldTitle(targetTitle)
-                        if action.kind == .website {
+                        if action.kind == .terminal {
+                            Spacer()
+                            TerminalPicker(overrideID: $action.terminalID)
+                                .frame(width: 176).controlSize(.small)
+                        } else if action.kind == .website {
                             Spacer()
                             BrowserPicker(action: $action, compact: true)
                         }

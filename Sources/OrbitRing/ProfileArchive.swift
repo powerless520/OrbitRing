@@ -205,6 +205,8 @@ struct ProfileArchive: Codable {
             return RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol)
         }
         var result = item
+        // A shared layout must never choose a local executable on the recipient's Mac.
+        result.terminalID = nil
         if !item.kind.needsTarget {
             result.target = ""
         } else if !home.isEmpty, [.application, .folder, .terminal].contains(item.kind),

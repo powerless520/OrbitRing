@@ -92,18 +92,21 @@ struct RingAction: Codable, Identifiable, Equatable {
     var target: String
     // nil follows the system. Store a bundle ID rather than a machine-specific app path.
     var browserID: String?
+    // nil inherits the local default, including for plugin and workflow actions.
+    var terminalID: String?
     var chord: KeyChord?
     var placement: WindowPlacement?
     var children: [RingAction]?
 
     init(id: UUID = UUID(), kind: ActionKind, name: String = "", symbol: String = "", target: String = "",
-         browserID: String? = nil, chord: KeyChord? = nil, placement: WindowPlacement? = nil) {
+         browserID: String? = nil, terminalID: String? = nil, chord: KeyChord? = nil, placement: WindowPlacement? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
         self.symbol = symbol
         self.target = target
         self.browserID = browserID
+        self.terminalID = terminalID
         self.chord = chord
         self.placement = kind == .window ? (placement ?? .left) : placement
         if kind == .group {
@@ -221,6 +224,21 @@ struct RingAction: Codable, Identifiable, Equatable {
         return symbol
     }
 
+    // Never hand a terminal a script, file or app bundle, even via a symlink.
+    func workingDirectory(defaults: UserDefaults = .standard) async throws -> URL? {
+        let useHome = kind == .terminal && value.isEmpty
+        if useHome && !defaults.bool(forKey: TerminalApp.openHomeKey) { return nil }
+        return try await Task.detached(priority: .userInitiated) {
+            let directory = useHome ? FileManager.default.homeDirectoryForCurrentUser : fileURL
+            let url = directory.resolvingSymlinksInPath()
+            let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+            guard values.isDirectory == true, values.isPackage != true else {
+                throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: "请选择普通文件夹。"])
+            }
+            return url
+        }.value
+    }
+
     // Keep validation cheap while editing. Only access the actual file on execution.
     var validationMessage: String? {
         if kind == .unassigned && !target.isEmpty { return "待配置分区不能包含操作目标。" }
@@ -231,6 +249,9 @@ struct RingAction: Codable, Identifiable, Equatable {
         if kind != .keyPress && chord != nil { return "快捷键与动作类型不匹配。" }
         if let browserID, !kind.usesBrowser || !InstalledBrowser.validID(browserID) {
             return "浏览器设置无效，请重新选择。"
+        }
+        if let terminalID, kind != .terminal || !InstalledBrowser.validID(terminalID) {
+            return "终端设置无效，请重新选择。"
         }
         guard kind.needsTarget else { return nil }
         if value.rangeOfCharacter(from: .controlCharacters) != nil { return "目标不能包含控制字符。" }
@@ -289,25 +310,17 @@ final class ActionRunner {
         let config = NSWorkspace.OpenConfiguration()
         switch action.kind {
         case .folder, .terminal:
-            let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app", isDirectory: true)
-            if action.kind == .terminal && action.value.isEmpty {
-                try await workspace.openApplication(at: terminal, configuration: config)
-                return
-            }
-            // Terminal can run script files. Send it only a verified directory.
-            let url = try await Task.detached(priority: .userInitiated) {
-                let url = action.fileURL.resolvingSymlinksInPath()
-                let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
-                guard values.isDirectory == true, values.isPackage != true else {
-                    throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: "请选择普通文件夹。"])
-                }
-                return url
-            }.value
+            let directory = try await action.workingDirectory()
             try Task.checkCancellation()
             if action.kind == .terminal {
-                try await workspace.open([url], withApplicationAt: terminal, configuration: config)
-            } else {
-                try await workspace.open(url, configuration: config)
+                let terminal = try TerminalApp.resolve(action)
+                if let directory {
+                    try await workspace.open([directory], withApplicationAt: terminal.url, configuration: config)
+                } else {
+                    try await workspace.openApplication(at: terminal.url, configuration: config)
+                }
+            } else if let directory {
+                try await workspace.open(directory, configuration: config)
             }
         case .application:
             try await workspace.openApplication(at: action.fileURL, configuration: config)
