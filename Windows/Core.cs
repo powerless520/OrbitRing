@@ -308,6 +308,7 @@ namespace OrbitRing
     [DataContract]
     internal sealed class Settings
     {
+        public const int MaxBytes = 8 * 1024 * 1024;
         [DataMember] public List<Profile> profiles = new List<Profile> { Profile.Default() };
         [DataMember] public int current = 0;
         [DataMember] public string defaultID;
@@ -404,7 +405,7 @@ namespace OrbitRing
 
         public static Settings Load(byte[] bytes)
         {
-            var data = Json.Read<Settings>(bytes, 8 * 1024 * 1024);
+            var data = Json.Read<Settings>(bytes, MaxBytes);
             if (data.profiles == null || data.profiles.Count == 0 || data.current < 0 || data.current >= data.profiles.Count)
                 throw new InvalidDataException("本机方案无效。");
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -436,10 +437,16 @@ namespace OrbitRing
 
     internal static class Json
     {
+        // Local settings contain all profiles and plugins. Keep the smaller quota for interchange.
+        private static DataContractJsonSerializer Serializer<T>() =>
+            new DataContractJsonSerializer(typeof(T), new DataContractJsonSerializerSettings {
+                MaxItemsInObjectGraph = typeof(T) == typeof(Settings) ? 1024 * 1024 : 40000
+            });
+
         public static byte[] Write<T>(T value)
         {
             using (var stream = new MemoryStream()) {
-                new DataContractJsonSerializer(typeof(T)).WriteObject(stream, value);
+                Serializer<T>().WriteObject(stream, value);
                 return stream.ToArray();
             }
         }
@@ -447,11 +454,8 @@ namespace OrbitRing
         public static T Read<T>(byte[] bytes, int maximum) where T : class
         {
             if (bytes == null || bytes.Length == 0 || bytes.Length > maximum) throw new InvalidDataException("文件大小无效。");
-            using (var stream = new MemoryStream(bytes)) {
-                var serializer = new DataContractJsonSerializer(typeof(T),
-                    new DataContractJsonSerializerSettings { MaxItemsInObjectGraph = 40000 });
-                return serializer.ReadObject(stream) as T ?? throw new InvalidDataException("无效 JSON。");
-            }
+            using (var stream = new MemoryStream(bytes))
+                return Serializer<T>().ReadObject(stream) as T ?? throw new InvalidDataException("无效 JSON。");
         }
     }
 
