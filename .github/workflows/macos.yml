@@ -64,6 +64,7 @@ jobs:
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           bash Scripts/rust-macos.sh test
+          bash Scripts/Benchmarks/macos.sh --trace
           ORBITRING_BUILD_RUST=1 ./Scripts/package-macos.sh
           mkdir -p .build/rust/package
           mv dist/*-macOS-rust-universal.dmg* .build/rust/package/

@@ -240,7 +240,9 @@ namespace OrbitRing
         public Overlay(List<Sector> items, Settings settings, bool preview, CuePlayer audio, Action<Sector> finish, System.Drawing.Point? flick = null)
         {
             this.preview = preview; this.finish = finish; this.audio = audio;
-            aim = new Aim(settings: settings);
+            // Keep rendering, hit testing and the selected action on the same layout.
+            items = items.Select(item => item.Snapshot()).ToList();
+            aim = new Aim(settings: settings, fixedItems: items);
             int size = settings.size;
             var point = flick ?? Forms.Cursor.Position;
             startX = point.X; startY = point.Y;

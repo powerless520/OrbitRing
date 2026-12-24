@@ -19,7 +19,7 @@ internal static class EngineComparison
                             new Sector(i == leaves - 1 ? "unassigned" : "terminal")).ToList()
                     };
                     var native = new Aim(false);
-                    var rust = new Aim(true);
+                    var rust = new Aim(true, fixedItems: items);
                     void Compare(double angle, double radius, long ms, bool bounded, bool shifted = false) {
                         double x = Math.Sin(angle) * radius / 330, y = -Math.Cos(angle) * radius / 330;
                         native.Track(items, x, y, radius, bounded, ms, 330, shifted);
@@ -43,6 +43,11 @@ internal static class EngineComparison
             }
         }
         var demo = Profile.Default().actions;
+        var fixedAim = new Aim(true, fixedItems: demo);
+        fixedAim.Track(demo, 0, -.35, 115, false, 0);
+        if (fixedAim.Index != 0) throw new Exception("Frozen layout did not select first sector");
+        fixedAim.Track(Profile.Default().actions, 0, -.35, 115, false, 1);
+        if (fixedAim.Selected(demo) != null) throw new Exception("Wrong layout kept a stale selection");
         var invalid = new Aim(true);
         foreach (long ms in new long[] { 100, 50, 150 }) {
             invalid.Track(demo, 0, -.35, 115, false, ms);

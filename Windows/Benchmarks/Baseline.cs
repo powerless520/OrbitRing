@@ -10,8 +10,9 @@ namespace OrbitRing
     internal sealed class Baseline : Application
     {
         [STAThread]
-        public static int Main()
+        public static int Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--trace") return TraceReplay.Run();
             var app = new Baseline { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             return app.Run();
         }

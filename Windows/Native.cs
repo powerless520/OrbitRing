@@ -408,7 +408,7 @@ namespace OrbitRing
             // No transient window, animation or hover sound when release beats the next draw.
             var aim = new Aim();
             aim.Track(heldProfile.actions, (p.X - origin.X) / (scale * settings.size),
-                      (p.Y - origin.Y) / (scale * settings.size), double.MaxValue, false, watch.ElapsedMilliseconds);
+                      (p.Y - origin.Y) / (scale * settings.size), double.MaxValue, false, watch.ElapsedMilliseconds, settings.size);
             var choice = aim.Selected(heldProfile.actions);
             audio.Play(choice == null ? SoundSlot.Cancel : SoundSlot.Confirm);
             if (choice != null) finished(choice, foreground);
