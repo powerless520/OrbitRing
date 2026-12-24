@@ -48,6 +48,19 @@
 
 Windows 本地运行通过 845 项检查，原生与 Rust 分别回放 57 和 75 个采样点。经典模式对照通过 52,569 个采样点。两个 Windows 包已生成，Rust 包的四种引擎加载场景自检通过。Rust 10 项测试与 Clippy 通过，两个 Mac 目标静态库交叉编译通过。Swift 编译、应用签名与权限、真实鼠标和多显示器仍待[真机检查](Development.md#第三阶段真机检查)。应用版本暂不变更。
 
+## 第四阶段开发与验收
+
+| 编号 | 实现与结果 |
+| --- | --- |
+| T27 | [共享配置模型](../Core/crates/orbit-core/src/profile.rs)和 [JSON Schema](OrbitRingProfile.schema.json) 沿用 v7 方案格式 |
+| T28 | Serde 读写及分层校验。[ABI v3](FFI.md) 提供有长度上限的 UTF-8 接口，校验失败不重试其他引擎 |
+| T29 | 名称按 NFC 标量计数，保留原文，按字素边界截断重名后缀前的文字 |
+| T30 | [Windows](../Windows/Core.cs) 与 [Mac](../Sources/OrbitRing/ProfileArchive.swift) 接入 Rust。导入时重建身份，剥离私有目标与平台绑定 |
+| T31 | [v1～v6 格式样本](../Shared/Fixtures/Profiles)和已有 v7 样例。Mac 完整方案仍由 Swift 校验，本机配置存储不变 |
+| T32 | Rust 16 项测试和 Clippy 通过，Windows 原生和 Rust 各 917 项检查通过。已加入 [C# 与 Swift 往返和 Schema 检查](Development.md#方案交换检查) |
+
+Windows 本地已验证原生与 Rust 互换文件、JSON Schema、打包和回退。Mac 两个目标的静态库已交叉编译，Swift 编译、原生与 Rust 双路径往返及真机验收仍待 Mac 环境执行。v2.8.0 是开发里程碑，未更改应用版本或创建标签。
+
 ## 切换默认构建前
 
 在 Mac 上验证 Swift 测试、探针、基准和通用包。记录执行架构，区分链接验证与真实硬件运行。任何未解释的手势差异都应先加入样本，再决定是否修改规则。普通构建继续使用原生算法，直到可选 Rust 版本完成验收。

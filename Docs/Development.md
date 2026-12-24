@@ -73,6 +73,28 @@ Rust 构建默认使用共享核心。启动前设置环境变量 `ORBITRING_ENG
 - [turns.json](../Shared/Fixtures/turns.json) 覆盖自定义停留时长、转弯、沿第二段改选、抖动、越界和回心。仅 Rust 路径执行 continuous 为 true 的轨迹。原生测试回放 57 个采样点，Rust 版回放 75 个。
 - dx、dy 是从圆心出发的逻辑位移，向右、向下为正。ms 是相对时间，允许静止时重复坐标。root 为 -1 表示回到空选，branch、leaf 缺省表示无展开或无子选项。高亮父项或待配置项时，选中动作应为空。预览只检查候选，不执行动作。
 
+## 方案交换检查
+
+[历史格式样本](../Shared/Fixtures/Profiles) 为手工构造的 Mac v1～v6 最小文件，覆盖原预设 Safari、指定浏览器、按键、剪贴板历史、划词和窗口布局。三个测试入口共用这些文件，验证本机保留与跨平台降级。v7 使用 Shared 下的五分区、Mac 和 Windows 文件。
+
+在 macOS 安装 .NET 8 后，可从仓库根目录运行下面的原生往返检查。Rust 版本由 CI 在独立 SwiftPM 构建中复用同一测试。
+
+```sh
+mkdir -p .build
+export ORBIT_INTERCHANGE_INPUT="$PWD/.build/windows.orbitring.json"
+export ORBIT_INTERCHANGE_OUTPUT="$PWD/.build/mac.orbitring.json"
+dotnet run --project Windows/Tests/Tests.csproj -- --exchange Shared/Example.orbitring.json "$ORBIT_INTERCHANGE_INPUT"
+swift test --filter CrossPlatformTests/testWindowsRunnerExportAndSwiftRoundTrip
+dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange "$ORBIT_INTERCHANGE_OUTPUT" .build/returned.json
+```
+
+通过 Node.js 22 与 Ajv 8 验证[导出格式](OrbitRingProfile.schema.json)。检查不需要访问个人设置。NFC 标量数、同层 ID 唯一性、目标地址有效性和实际字节数由导入器检查。
+
+```sh
+npm install --prefix .build/profile-schema --no-save --ignore-scripts --no-audit --no-fund ajv@8.20.0
+NODE_PATH="$PWD/.build/profile-schema/node_modules" node Scripts/check-profile-schema.cjs .build/returned.json
+```
+
 ## 第三阶段真机检查
 
 1. 在试用轮盘中建一个右侧含四个子项的分组。打开连续划选，先向右移动约 110 个逻辑单位，再向上移动 60。确认外圈上方高亮，回心无动作。关闭开关后同一轨迹应等待悬停。试用不得执行动作。

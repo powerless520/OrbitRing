@@ -1,0 +1,32 @@
+{
+  "format": "OrbitRing",
+  "version": 2,
+  "profile": {
+    "id": "85400000-4c50-4a02-b283-000000000020",
+    "name": "旧方案 2",
+    "actions": [
+      {
+        "id": "85400000-4c50-4a02-b283-000000000021",
+        "kind": "browser",
+        "name": "",
+        "symbol": "",
+        "target": "",
+        "browserID": "com.apple.Safari"
+      },
+      {
+        "id": "85400000-4c50-4a02-b283-000000000022",
+        "kind": "folder",
+        "name": "下载 👩‍💻",
+        "symbol": "",
+        "target": "~/Downloads"
+      },
+      {
+        "id": "85400000-4c50-4a02-b283-000000000023",
+        "kind": "folder",
+        "name": "Café",
+        "symbol": "",
+        "target": "~/Work Space/中文"
+      }
+    ]
+  }
+}

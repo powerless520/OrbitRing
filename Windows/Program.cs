@@ -170,6 +170,13 @@ namespace OrbitRing
                 if (!string.IsNullOrEmpty(expected) && expected != (RustCore.Enabled ? "rust" : "native"))
                     throw new InvalidDataException("Unexpected gesture engine");
                 var config = new Settings();
+                var sample = Profile.Default();
+                sample.name = "开发 👩‍💻";
+                sample.actions[0] = new Sector("application", "本机", @"C:\Program Files\Example.exe");
+                var restored = Archive.Import(Archive.Export(sample));
+                if (restored.name != sample.name || restored.id == sample.id ||
+                    restored.actions[0].kind != "unassigned" || restored.actions[0].target.Length != 0)
+                    throw new InvalidDataException("Portable profile smoke test failed");
                 var check = new Aim();
                 check.Track(config.Active.actions, 0, -.35, 115, false, 0);
                 if (check.Selected(config.Active.actions) != config.Active.actions[0])
