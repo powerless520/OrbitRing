@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PreferencesEditor: View {
     @ObservedObject var model: AppModel
+    @AppStorage(TerminalApp.openHomeKey) private var openHome = false
     @State private var confirmRestore = false
 
     var body: some View {
@@ -50,6 +51,14 @@ struct PreferencesEditor: View {
             }
             slider("轮盘直径", value: $model.config.size, range: 260...440, step: 10,
                    label: "\(Int(model.config.size)) pt")
+            HStack {
+                fieldTitle("默认终端")
+                Spacer()
+                TerminalPicker().frame(width: 188)
+            }
+            Toggle("未指定目录时打开主目录", isOn: $openHome).toggleStyle(.switch).controlSize(.small)
+            Text("轮盘、插件和工作流共用默认终端。打开目录时，新建窗口或标签页由终端决定。")
+                .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
             Button { model.page = .appearance } label: {
                 HStack {
                     Image(systemName: "paintpalette").foregroundStyle(Color.accent)
