@@ -16,19 +16,27 @@
 
 如果只想在本机运行，可以直接克隆仓库。准备提交改动时，请在自己的 Fork 中从最新的 `master` 创建分支。
 
+### 共享核心
+
+v2.6 的轮盘命中与手势状态机位于 [Core](Core)，详见[接口说明](Docs/RustCore.md)。需要 Rust stable 和 Cargo，核心没有第三方 crate。改动后运行 Rust 测试和两端客户端测试。[性能与复测方法](Docs/Performance-v2.6.md)
+
 ### macOS
 
 使用 Xcode 打开 `Package.swift`，或安装含 Swift 5.9 及以上版本的命令行工具。系统翻译需要包含 Translation 框架的 Swift 6 工具链。
 
 ```sh
-git clone https://github.com/powerless520/OrbitRing.git
+git clone --branch feature/v2.6-rust-core https://github.com/powerless520/OrbitRing.git
 cd OrbitRing
+cargo test --manifest-path Core/Cargo.toml --locked --offline
+./Scripts/build-core.sh
 swift test
 ./build.sh
 open OrbitRing.app
 ```
 
-`./build.sh` 在项目根目录生成适用于本机架构的 `OrbitRing.app`。需要同时支持 Apple 芯片和 Intel 时，运行 `./build.sh --universal`。运行 `./Scripts/package-macos.sh` 可在 `dist/` 生成通用 DMG 和 SHA-256 校验文件。
+使用 SwiftPM 或 Xcode 前，先运行 `./Scripts/build-core.sh` 准备本机静态库。更改 Rust 文件后需要重建库并让 Swift 重新链接，可用新的 `--scratch-path` 验证。构建通用包前用 `rustup target add aarch64-apple-darwin x86_64-apple-darwin` 安装两种目标库。
+
+`./build.sh` 自动编译 Rust 和 Swift，在项目根目录生成适用于本机架构的 `OrbitRing.app`。需要同时支持 Apple 芯片和 Intel 时，运行 `./build.sh --universal`。运行 `./Scripts/package-macos.sh` 可在 `dist/` 生成通用 DMG 和 SHA-256 校验文件。
 
 ### Windows
 
@@ -36,11 +44,11 @@ Windows 版使用 C#、WPF 和 .NET Framework 4.8。请按 [Windows 构建说明
 
 ### 代码导航
 
-Mac 代码位于 [Sources/OrbitRing](Sources/OrbitRing)，Windows 代码位于 [Windows](Windows)。以下是常用的入口文件。
+Mac 代码位于 [Sources/OrbitRing](Sources/OrbitRing)，Windows 代码位于 [Windows](Windows)。两端通过 [C 接口](Core/include/orbit_core.h) 调用 [Rust 实现](Core/src/lib.rs)。以下是常用的原生入口。
 
 | 功能 | macOS | Windows |
 | --- | --- | --- |
-| 触发键和划选 | `TriggerMonitor.swift`、`Geometry.swift`、`WheelGesture.swift` | `Native.cs`、`Core.cs`、`WheelMotion.cs` |
+| 触发键和划选 | `TriggerMonitor.swift`、`Geometry.swift`、`WheelGesture.swift` | `Native.cs`、`Core.cs`、`OrbitCore.cs`、`WheelMotion.cs` |
 | 轮盘和动作编辑 | `WheelOverlay.swift`、`RingView.swift`、`ActionEditor.swift`、`Actions.swift` | `Wheel.cs`、`Studio.cs`、`Snip.cs` |
 | 设置、应用规则与浏览器 | `Configuration.swift`、`ConfigurationSaver.swift`、`ProfilesView.swift`、`BrowserCatalog.swift` | `Core.cs`、`SettingsWriter.cs`、`RulesView.cs` |
 | 方案交换 | `ProfileArchive.swift` | `Core.cs` 中的 `Archive` |

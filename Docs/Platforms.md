@@ -7,9 +7,11 @@
 | Windows 10 / 11 | WPF 预览版，已在 Windows 构建机启动并检查渲染 | .NET Framework 4.8 AnyCPU 便携 ZIP |
 | Linux | 规划中 | 暂无安装包 |
 
+v2.6 从源码构建时需要 Rust stable 与 Cargo。运行应用无需安装 Rust。两端保留各自的原生界面、触发键监听和系统权限流程，详见[共享核心说明](RustCore.md)。
+
 ## macOS
 
-先退出旧版，打开 DMG 并将应用拖入「应用程序」。macOS 版使用临时签名，没有 Developer ID 签名或 Apple 公证。如果系统阻止启动，请先检查源码，再用 `./build.sh` 本地编译。运行 `./Scripts/package-macos.sh` 生成通用安装包。
+先退出旧版，打开 DMG 并将应用拖入「应用程序」。macOS 版使用临时签名，没有 Developer ID 签名或 Apple 公证。如果系统阻止启动，请先检查源码，再用 `./build.sh` 本地编译。运行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin` 准备双架构 Rust 目标，再运行 `./Scripts/package-macos.sh` 生成通用安装包。
 
 在同一目录下载 DMG 和校验文件后运行以下命令。
 
@@ -19,7 +21,7 @@ shasum -a 256 -c OrbitRing-*.dmg.sha256
 
 ## Windows
 
-完整解压 ZIP，保留同目录中的配置文件，启动 `OrbitRing.exe`。应用使用当前账户权限，配置保存到 `%LOCALAPPDATA%\OrbitRing\settings.json`。升级前从托盘退出旧版，再解压新版本。程序未做 Authenticode 签名。需要 [.NET Framework 4.8 或更新版本](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server)。
+完整解压 ZIP，保留同目录中的配置文件和 v2.6 包内的 `native` 文件夹，启动 `OrbitRing.exe`。应用使用当前账户权限，配置保存到 `%LOCALAPPDATA%\OrbitRing\settings.json`。升级前从托盘退出旧版，再解压新版本。程序未做 Authenticode 签名。需要 [.NET Framework 4.8 或更新版本](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server)。
 
 在 PowerShell 中核对下载的 ZIP。以下示例只检查一个安装包。
 
@@ -29,9 +31,11 @@ $expected = (Get-Content -Raw ($zip.FullName + '.sha256')).Split(' ')[0]
 if ((Get-FileHash -Algorithm SHA256 $zip.FullName).Hash -ne $expected) { throw "校验失败" }
 ```
 
-在 Windows 开发环境的项目根目录运行以下命令，需要 .NET 8 SDK 与 .NET Framework 4.8 编译引用。
+在 Windows 开发环境的项目根目录运行以下命令，需要 .NET 8 SDK、.NET Framework 4.8 编译引用和 MSVC C++ 构建工具。完整打包需要 x86、x64 和 ARM64 的链接工具与 Windows SDK。
 
 ```powershell
+rustup target add i686-pc-windows-msvc x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+cargo test --manifest-path Core/Cargo.toml --locked --offline
 dotnet run --project Windows/Tests/Tests.csproj
 dotnet build Windows/OrbitRing.csproj -c Release -o win-out
 ./Scripts/package-windows.ps1
