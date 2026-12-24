@@ -107,7 +107,10 @@ struct RingView: View {
     private var instruction: String {
         guard let item = pointedItem else { return "取消" }
         if item.kind == .unassigned { return "待配置" }
-        if item.kind == .group { return branch == nil ? "悬停展开" : "滑向外圈" }
+        if item.kind == .group {
+            if branch != nil { return "滑向外圈" }
+            return GestureEngine.rust && config.gestures.continuous ? "转弯或停留" : "悬停展开"
+        }
         if mode == .preview { return previewHeld ? "松开体验" : "点击体验" }
         if item.kind == .textTools { return "松开预览" }
         return "松开执行"
@@ -253,9 +256,10 @@ struct RingView: View {
             VStack(spacing: size * 0.009) {
                 if mode == .editor {
                     Text(config.trigger.glyph)
-                        .font(.system(size: size * (config.trigger == .optionCommand ? 0.061 : 0.082), weight: .medium))
+                        .font(.system(size: size * (config.trigger.glyph.count > 1 ? 0.061 : 0.082), weight: .medium))
                     Text(config.trigger.label.uppercased())
-                        .tracking(1.3)
+                        .tracking(config.trigger.glyph.count > 1 ? 0 : 1.3)
+                        .lineLimit(1).minimumScaleFactor(0.55).frame(width: size * 0.25)
                         .font(.system(size: size * 0.026, weight: .bold, design: .rounded))
                         .foregroundStyle(paint.centerDetail)
                 } else {

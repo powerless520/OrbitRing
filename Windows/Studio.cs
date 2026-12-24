@@ -21,7 +21,7 @@ namespace OrbitRing
         private readonly Action save;
         private readonly Grid workspace = new Grid();
         private readonly TextBlock status = Label("", 12, Paint.Muted);
-        private readonly string[] triggers = { "左 Alt", "左 Ctrl", "左 Shift" };
+        private readonly string[] triggers = TriggerBinding.Labels;
         private enum Page { Editor, Rules, Appearance, Audio, Preferences, Plugins }
         private Page page;
         private readonly CuePlayer audio;
@@ -213,7 +213,7 @@ namespace OrbitRing
                 default: Fields(editor); break;
             }
             Note(group == null ? "默认轮盘 · " + model.DefaultProfile.name + "     |     应用规则 " + model.rules.Count +
-                " 条    ·    设置自动保存，关闭窗口后常驻系统托盘" : "正在编辑二级轮盘   ·   停留 250 毫秒展开子分区");
+                " 条    ·    设置自动保存，关闭窗口后常驻系统托盘" : "正在编辑二级轮盘   ·   停留 " + model.dwellMs + " 毫秒展开子分区");
         }
 
         private void Fields(StackPanel right)
@@ -298,6 +298,10 @@ namespace OrbitRing
             right.Children.Add(Label("触发与反馈", 19, Paint.Dark, true));
             right.Children.Add(Gap(Label("触发键", 13, Paint.Muted), 28));
             right.Children.Add(Gap(Choice(triggers, model.trigger, i => { model.trigger = i; Changed(); Render(); }, 314), 8));
+            if (TriggerBinding.IsMouse(model.trigger))
+                right.Children.Add(Gap(Body("启用时独占此键，包括短按。按住修饰键再点击可透传，暂停监听可恢复原功能。"), 8));
+            else if (model.trigger >= 3)
+                right.Children.Add(Gap(Body("请使用左侧修饰键。组合键可能与系统输入法或应用快捷键冲突，建议先试用。"), 8));
             AddSlider(right, "按住时长", model.delay, 100, 600, 10, "ms", x => model.delay = x);
             AddSlider(right, "轮盘直径", model.size, 260, 440, 10, "DIP", x => {
                 model.size = x; dial.Diameter = Math.Min(410, x); dial.InvalidateVisual();
@@ -306,6 +310,24 @@ namespace OrbitRing
             quick.Click += (s, e) => { model.quickFlick = quick.IsChecked == true; Changed(); };
             right.Children.Add(Gap(quick, 18));
             right.Children.Add(Gap(Body("按下触发键后迅速划出并松开，可提前执行。靠近屏幕边缘时仍需长按。"), 6));
+            AddSlider(right, "子菜单停留", model.dwellMs, 100, 600, 10, "ms", x => model.dwellMs = x);
+            var continuous = new CheckBox { Content = "连续划选", IsChecked = RustCore.Enabled && model.continuous,
+                IsEnabled = RustCore.Enabled, FontSize = 13 };
+            var tuning = new StackPanel { Visibility = continuous.IsChecked == true ? Visibility.Visible : Visibility.Collapsed };
+            continuous.Click += (s, e) => {
+                model.continuous = continuous.IsChecked == true;
+                tuning.Visibility = model.continuous ? Visibility.Visible : Visibility.Collapsed;
+                Changed();
+            };
+            right.Children.Add(Gap(continuous, 18));
+            right.Children.Add(Gap(Body(RustCore.Enabled
+                ? "划向分组后转弯选择子项，松开执行。回到圆心取消。靠近屏幕边缘时请停留展开。"
+                : "连续划选需要 Rust 版本。当前使用停留展开。"), 6));
+            if (RustCore.Enabled) {
+                right.Children.Add(tuning);
+                AddSlider(tuning, "最小转角", model.turnAngle, 35, 90, 5, "°", x => model.turnAngle = x);
+                AddSlider(tuning, "转向距离", model.turnDistance, 24, 80, 2, "DIP", x => model.turnDistance = x);
+            }
             right.Children.Add(Gap(Button("外观动效  ·  " + ThemeSpec.Styles[model.look.theme], ShowAppearance), 24));
             right.Children.Add(Gap(Button("自定义音效  ·  " + (model.sound ? ThemeSpec.Sounds[model.look.soundTheme] : "已静音"), ShowAudio), 12));
             var help = Label("点击「试用轮盘」后移动鼠标并点击分区，不会实际运行。真实使用时按住触发键，松开执行。回到圆心或按 Esc 取消。", 13, Paint.Muted);

@@ -23,7 +23,7 @@ struct StudioView: View {
                         } else if model.page == .appearance {
                             AppearanceEditor(model: model)
                         } else {
-                            PreferencesEditor(model: model)
+                            ScrollView { PreferencesEditor(model: model).padding(.trailing, 6) }
                         }
                     }
                     .padding(.horizontal, 25)
@@ -344,6 +344,10 @@ private struct AccessHelp: View {
                 step("3", "如果系统提示重新打开，请退出并重新启动 OrbitRing。")
             }
             .fixedSize(horizontal: false, vertical: true)
+            if model.config.trigger.button != nil {
+                Button("允许 OrbitRing 独占所选鼠标键，打开辅助功能设置") { KeySender.openPrivacySettings() }
+                    .buttonStyle(.link)
+            }
             Button("在访达中显示 OrbitRing.app") {
                 NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
             }

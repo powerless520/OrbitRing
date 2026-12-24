@@ -5,8 +5,11 @@ namespace OrbitRing
     // Distances are in DIPs. A shifted ring always requires an actual hit inside its bounds.
     internal static class WheelMotion
     {
+        public static double SpanFactor(bool hasGroup) => hasGroup ? 1.64 : 1.08;
+
         public static double Fit(double size, double spanFactor, double width, double height, double clearance)
         {
+            if (RustCore.Enabled) return RustCore.Fit(size, spanFactor, Math.Min(width, height) - 10, clearance, 0);
             double normal = Math.Min(size, Math.Max(1, (Math.Min(width, height) - 10) / spanFactor));
             double margin = normal * spanFactor / 2;
             double blend = Math.Max(0, Math.Min(1, 1 - clearance / margin));
@@ -16,7 +19,9 @@ namespace OrbitRing
         public static bool Flick(long ms, double dx, double dy, double size, double spanFactor,
                                  double clearance, bool sameScreen)
         {
-            if (!sameScreen || clearance < size * spanFactor / 2 + 1 || ms < 55 || ms > 280) return false;
+            if (!sameScreen || clearance < size * spanFactor / 2 + 1) return false;
+            if (RustCore.Enabled) return RustCore.Flick(ms, dx, dy, size) == 1;
+            if (ms < 55 || ms > 280) return false;
             double threshold = Math.Max(80, size * .28);
             return dx * dx + dy * dy >= threshold * threshold;
         }

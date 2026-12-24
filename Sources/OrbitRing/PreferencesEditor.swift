@@ -15,6 +15,14 @@ struct PreferencesEditor: View {
                 }
                 .labelsHidden().frame(width: 188)
             }
+            if model.config.trigger.button != nil {
+                Text("启用时独占此键，包括短按。按住修饰键再点击可透传，暂停监听可恢复原功能。")
+                    .font(.caption).foregroundStyle(Color.secondaryInk)
+                Button("鼠标触发需要辅助功能权限…") { KeySender.openPrivacySettings() }.buttonStyle(.link)
+            } else if model.config.trigger.glyph.count > 1 {
+                Text("组合键可能与系统或应用快捷键冲突，建议先试用。")
+                    .font(.caption).foregroundStyle(Color.secondaryInk)
+            }
             slider("按住时长", value: $model.config.delay, range: 0.10...0.60, step: 0.02,
                    label: "\(Int((model.config.delay * 1000).rounded())) ms")
             HStack {
@@ -25,6 +33,21 @@ struct PreferencesEditor: View {
             Text("开启后，按住触发键迅速划出即可松键执行，无需等满按住时长。")
                 .font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
+            slider("分组停留", value: $model.config.gestures.dwellMs, range: 100...600, step: 10,
+                   label: "\(Int(model.config.gestures.dwellMs)) ms")
+            if GestureEngine.rust {
+                Toggle("连续划选", isOn: $model.config.gestures.continuous).toggleStyle(.switch).controlSize(.small)
+                if model.config.gestures.continuous {
+                    Text("划向分组后转弯选择子项，松开执行。回到圆心取消。靠近屏幕边缘时请停留展开。")
+                        .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                    slider("最小转角", value: $model.config.gestures.turnAngle, range: 35...90, step: 5,
+                           label: "\(Int(model.config.gestures.turnAngle))°")
+                    slider("转向距离", value: $model.config.gestures.turnDistance, range: 24...80, step: 2,
+                           label: "\(Int(model.config.gestures.turnDistance)) pt")
+                }
+            } else {
+                Text("连续划选需要 Rust 版本。当前使用停留展开。").font(.caption).foregroundStyle(Color.secondaryInk)
+            }
             slider("轮盘直径", value: $model.config.size, range: 260...440, step: 10,
                    label: "\(Int(model.config.size)) pt")
             Button { model.page = .appearance } label: {

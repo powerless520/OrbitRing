@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(OrbitCore)
+import OrbitCore
+#endif
 
 /// All offsets use a downward y axis. Index 0 points up, increasing clockwise.
 enum RingGeometry {
@@ -17,6 +20,12 @@ enum RingGeometry {
     static func selection(dx: CGFloat, dy: CGFloat, size: CGFloat, count: Int, previous: Int? = nil) -> Int? {
         let radius = hypot(dx, dy)
         guard count > 0, radius > size * neutralRatio else { return nil }
+        #if canImport(OrbitCore)
+        if GestureEngine.rust, (3...8).contains(count) {
+            let result = orbit_v1_direction(Double(dx), Double(dy), Int32(count), Int32(clamping: previous ?? -1))
+            return result < 0 ? nil : Int(result)
+        }
+        #endif
         let turns = (atan2(dy, dx) + .pi / 2) / (2 * .pi)
         let next = (Int(floor(turns * Double(count) + 0.5)) + count) % count
         guard let previous, previous != next, (0..<count).contains(previous) else { return next }
