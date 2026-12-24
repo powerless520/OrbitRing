@@ -27,7 +27,7 @@ private final class StudioWindow: NSWindow {
 @main
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
-    private var model = AppModel()
+    private var model: AppModel!
     private var studio: NSWindow?
     private var lastStudioFrame: NSRect?
     private var item: NSStatusItem?
@@ -61,11 +61,52 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         #endif
+        do {
+            let store = ConfigurationStore(defaults: .standard)
+            guard let config = try store.open(confirm: confirmRecovery) else {
+                NSApp.terminate(nil)
+                return
+            }
+            model = AppModel(config: config)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "无法安全恢复轮盘设置"
+            alert.informativeText = "请重新打开 OrbitRing 再试。"
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
         model.showTool = { [weak self] in self?.openPanel($0) }
         model.showTextPanel = { [weak self] in self?.openText($0) }
         installMenu()
         model.start()
         if !Self.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent) { showStudio() }
+    }
+
+    private func confirmRecovery(_ reason: ConfigurationStore.Recovery) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let action: String
+        switch reason {
+        case .backup, .olderVersion:
+            let source = reason == .backup ? "上次备份" : "旧版配置"
+            alert.messageText = "从\(source)恢复轮盘？"
+            alert.informativeText = "当前设置缺失或无法读取。恢复后可能缺少最近的修改。"
+            action = "恢复轮盘"
+        case .unknownTrigger:
+            alert.messageText = "当前版本不支持已保存的触发键"
+            alert.informativeText = "可以保留轮盘，暂时改用 ⌥ Option 并暂停监听。请在偏好设置中重新选择触发键。"
+            action = "保留轮盘并暂停监听"
+        case .reset:
+            alert.messageText = "没有找到可用的轮盘配置"
+            alert.informativeText = "重置后会使用默认轮盘和设置。"
+            action = "重置轮盘设置"
+        }
+        alert.informativeText += "\n原始数据会保留在本机。选择退出将不更改任何设置。"
+        alert.addButton(withTitle: "退出并保留原配置").keyEquivalent = "\r"
+        alert.addButton(withTitle: action)
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     static func isLoginLaunch(_ event: NSAppleEventDescriptor?) -> Bool {
@@ -80,11 +121,12 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !testingUI {
             textPanel?.dismissPanel()
             toolPanel?.dismissPanel()
-            model.stop()
+            model?.stop()
         }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard model != nil else { return false }
         showStudio()
         return true
     }
@@ -182,7 +224,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         switch model.access {
         case .running: pauseItem?.title = "暂停监听 \(model.config.trigger.title)"
         case .paused: pauseItem?.title = "恢复监听 \(model.config.trigger.title)"
-        case .needsPermission, .reconnecting: pauseItem?.title = "启用全局快捷键…"
+        case .needsPermission: pauseItem?.title = "启用全局快捷键…"
+        case .needsAccessibility: pauseItem?.title = "启用鼠标触发…"
+        case .reconnecting: pauseItem?.title = "重新连接…"
         }
     }
 
@@ -297,7 +341,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func toggle() {
-        if model.access == .needsPermission || model.access == .reconnecting { showStudio() }
+        if model.access != .running && model.access != .paused { showStudio() }
         model.changeListening()
         if model.showsAccess { showStudio() }
     }
@@ -362,7 +406,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        if !testingUI { model.checkAccessOnReturn() }
+        if !testingUI { model?.checkAccessOnReturn() }
     }
 
     #if DEBUG

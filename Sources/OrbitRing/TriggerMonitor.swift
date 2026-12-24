@@ -50,11 +50,31 @@ private extension CGEventFlags {
     }
 }
 
+enum TriggerPermission {
+    case ready, inputMonitoring, accessibility
+
+    static func check(_ trigger: TriggerKey, input: Bool, accessibility: @autoclosure () -> Bool) -> Self {
+        guard input else { return .inputMonitoring }
+        if trigger.button != nil && !accessibility() { return .accessibility }
+        return .ready
+    }
+}
+
 /// A cancelled shortcut must return to neutral before another hold can start.
 struct HoldGesture {
     enum Effect { case none, arm, show, disarm, cancel, release }
     private enum Phase { case idle, pending, visible, blocked }
     private var phase = Phase.idle
+    private(set) var captured = false
+
+    func stillHeld(trigger: TriggerKey, flags: CGEventFlags, buttons: Int,
+                   physicalButton: (Int) -> Bool) -> Bool {
+        if let button = trigger.button {
+            // The session tap consumes our down event. Check the physical button independently.
+            return captured && flags.isEmpty && buttons & ~(1 << button) == 0 && physicalButton(button)
+        }
+        return flags == trigger.flags && buttons == 0
+    }
 
     mutating func flagsChanged(_ flags: CGEventFlags, trigger: TriggerKey) -> Effect {
         guard trigger.button == nil else { return .none }
@@ -79,10 +99,11 @@ struct HoldGesture {
     mutating func buttonChanged(down: Bool) -> Effect {
         if down {
             guard phase == .idle else { return .none }
+            captured = true
             phase = .pending
             return .arm
         }
-        defer { phase = .idle }
+        defer { phase = .idle; captured = false }
         switch phase {
         case .pending: return .disarm
         case .visible: return .release
@@ -97,6 +118,7 @@ struct HoldGesture {
     }
 
     mutating func interrupt(block: Bool) -> Effect {
+        if !block { captured = false }
         defer { phase = block ? .blocked : .idle }
         switch phase {
         case .visible: return .cancel
@@ -129,7 +151,7 @@ final class TriggerMonitor: NSObject {
     var delay: Double = 0.2
     var quickFlick = false
     var interruptDelivery: () -> Void = {}
-    var onConnection: (Bool) -> Void = { _ in }
+    var onConnection: (TriggerPermission) -> Void = { _ in }
     private var retry = ConnectionRetry()
     private var suspended = false
     var diameter: CGFloat = 330
@@ -143,7 +165,9 @@ final class TriggerMonitor: NSObject {
             if isEnabled { recheck() } else { disconnect() }
         }
     }
-    var hasPermission: Bool { CGPreflightListenEventAccess() && (trigger.button == nil || KeySender.hasAccess) }
+    var permission: TriggerPermission {
+        .check(trigger, input: CGPreflightListenEventAccess(), accessibility: KeySender.hasAccess)
+    }
     var isListening: Bool {
         guard let tap, CFMachPortIsValid(tap) else { return false }
         return CGEvent.tapIsEnabled(tap: tap)
@@ -158,12 +182,11 @@ final class TriggerMonitor: NSObject {
     private var retryTimer: Timer?
     private var gestureTimer: Timer?
     private var gesture = HoldGesture()
-    private var captured = false
     private var stillHeld: Bool {
-        if let button = trigger.button {
-            return captured && currentFlags.isEmpty && NSEvent.pressedMouseButtons & ~(1 << button) == 0
+        gesture.stillHeld(trigger: trigger, flags: currentFlags, buttons: NSEvent.pressedMouseButtons) { number in
+            guard let button = CGMouseButton(rawValue: UInt32(number)) else { return false }
+            return CGEventSource.buttonState(.hidSystemState, button: button)
         }
-        return currentFlags == trigger.flags && NSEvent.pressedMouseButtons == 0
     }
     private var lastPoint = NSPoint.zero
     private var mismatchedFrames = 0
@@ -217,12 +240,12 @@ final class TriggerMonitor: NSObject {
     }
 
     func cancel() {
-        apply(gesture.interrupt(block: trigger.button == nil ? !currentFlags.isEmpty : captured))
+        apply(gesture.interrupt(block: trigger.button == nil ? !currentFlags.isEmpty : gesture.captured))
     }
 
-    func requestPermission() {
-        if !CGPreflightListenEventAccess() { _ = CGRequestListenEventAccess() }
-        recheck()
+    private func lostHold() {
+        if trigger.button != nil { apply(gesture.interrupt(block: false)) }
+        else { cancel() }
     }
 
     func recheck() {
@@ -242,16 +265,15 @@ final class TriggerMonitor: NSObject {
         retryTimer = nil
         if let tap { CFMachPortInvalidate(tap) }
         tap = nil
-        captured = false
         apply(gesture.interrupt(block: false))
     }
 
     private func connect() {
         guard started, isEnabled, !suspended, !isListening else { return }
         disconnect()
-        let permission = hasPermission
-        defer { onConnection(permission) }
-        guard permission else { retryLater(); return }
+        let access = permission
+        defer { onConnection(access) }
+        guard access == .ready else { retryLater(); return }
         var events: [CGEventType] = [.flagsChanged, .keyDown, .keyUp, .scrollWheel,
                                      .leftMouseDown, .rightMouseDown, .otherMouseDown]
         if trigger.button != nil { events += [.otherMouseUp, .otherMouseDragged] }
@@ -282,7 +304,7 @@ final class TriggerMonitor: NSObject {
             // A tap can become invalid without macOS delivering a disabled event.
             retry.reset()
             retryTimer = timer(after: 10, repeats: true) { monitor in
-                if !monitor.isListening || !monitor.hasPermission {
+                if !monitor.isListening || monitor.permission != .ready {
                     monitor.disconnect()
                     monitor.connect()
                 }
@@ -304,20 +326,19 @@ final class TriggerMonitor: NSObject {
             if type == .otherMouseDown || type == .otherMouseUp || type == .otherMouseDragged,
                event.getIntegerValueField(.mouseEventButtonNumber) == Int64(button) {
                 if type == .otherMouseDown {
-                    if captured { return true }
+                    // A new down before the previous up also means the previous release was lost.
+                    if gesture.captured { lostHold() }
                     guard event.flags.modifiers.isEmpty,
                           NSEvent.pressedMouseButtons & ~(1 << button) == 0 else { return false }
                     apply(gesture.buttonChanged(down: true))
-                    captured = gestureTimer != nil
-                } else if type == .otherMouseUp && captured {
-                    captured = false
+                } else if type == .otherMouseUp && gesture.captured {
                     if !event.flags.modifiers.isEmpty { cancel() }
                     finishInput(gesture.buttonChanged(down: false), event: event)
                     return true
                 }
-                return captured
+                return gesture.captured
             }
-            if captured { cancel() }
+            if gesture.captured { cancel() }
             return false
         }
         if type == .flagsChanged && NSEvent.pressedMouseButtons == 0 {
@@ -361,7 +382,7 @@ final class TriggerMonitor: NSObject {
         case .arm:
             interruptDelivery()
             let app = NSWorkspace.shared.frontmostApplication
-            guard let span = layoutDiameter(app?.bundleIdentifier) else { cancel(); return }
+            guard let span = layoutDiameter(app?.bundleIdentifier) else { lostHold(); return }
             wheelSpan = span
             frontPID = app?.processIdentifier
             let start = Flick(start: NSEvent.mouseLocation, time: ProcessInfo.processInfo.systemUptime)
@@ -371,7 +392,7 @@ final class TriggerMonitor: NSObject {
             }
             let inspecting = flick != nil
             gestureTimer = timer(after: inspecting ? 1.0 / 60 : delay, repeats: inspecting) { monitor in
-                guard monitor.stillHeld else { return monitor.cancel() }
+                guard monitor.stillHeld else { return monitor.lostHold() }
                 let elapsed = ProcessInfo.processInfo.systemUptime - start.time
                 let fast = inspecting && elapsed <= 0.28 && monitor.canFlick(start, to: NSEvent.mouseLocation)
                 if inspecting && !fast && elapsed < monitor.delay {
@@ -403,7 +424,7 @@ final class TriggerMonitor: NSObject {
         // Give the flagsChanged callback time to arrive. A lost release must never run an action.
         if !stillHeld || !isListening {
             mismatchedFrames += 1
-            if mismatchedFrames >= 5 { cancel() }
+            if mismatchedFrames >= 5 { lostHold() }
             return
         }
         mismatchedFrames = 0

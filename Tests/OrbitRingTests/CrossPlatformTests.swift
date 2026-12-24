@@ -185,4 +185,41 @@ final class CrossPlatformTests: XCTestCase {
         XCTAssertNil(ReleaseVersion.from(tag: URL(string: "https://github.com/another/OrbitRing/releases/tag/v9.0.0")!))
         XCTAssertNil(ReleaseVersion.from(tag: URL(string: "https://github.com.example.org/powerless520/OrbitRing/releases/tag/v9.0.0")!))
     }
+
+    func testPastedWebsiteTrimsOnlySurroundingSpacesInPortableProfiles() throws {
+        var value = WheelProfile.original()
+        let url = "https://example.org/a%20b?q=1"
+        let action = RingAction(kind: .website, target: "  " + url + "　")
+        XCTAssertNil(action.validationMessage)
+        value.actions[0] = action
+        value.actions[1] = RingAction(kind: .group)
+        value.actions[1].children?[0] = action.duplicate()
+        let exported = try ProfileArchive.encode(value, crossPlatform: true)
+        let windows = ProfileArchive(format: "OrbitRing", version: 7, profile: value, platform: "windows", portable: true)
+        for data in [exported, try JSONEncoder().encode(windows)] {
+            let result = try ProfileArchive.decode(data, existing: [])
+            XCTAssertEqual(result.actions[0].target, url)
+            XCTAssertEqual(result.actions[1].children?[0].target, url)
+        }
+        for invalid in [" file:///tmp/demo", "\thttps://example.org", "https://example.org\n"] {
+            value.actions[0].target = invalid
+            XCTAssertThrowsError(try ProfileArchive.encode(value, crossPlatform: true))
+            let incoming = ProfileArchive(format: "OrbitRing", version: 7, profile: value, platform: "windows", portable: true)
+            XCTAssertThrowsError(try ProfileArchive.decode(JSONEncoder().encode(incoming), existing: []))
+        }
+    }
+
+    func testImportedNamesRespectMacEditorComparisonAndExistingSuffixes() throws {
+        for (stored, requested) in [("Straße", "STRASSE"), ("Σ", "ς"), ("Cafe\u{301}", "CAFÉ"), ("工作", "工作")] {
+            var source = WheelProfile.original()
+            source.name = requested
+            let existing = [stored, stored + " (2)"].map { WheelProfile(name: $0, actions: RingAction.defaults) }
+            for portable in [false, true] {
+                let data = try ProfileArchive.encode(source, crossPlatform: portable)
+                let result = try ProfileArchive.decode(data, existing: existing)
+                XCTAssertEqual(result.name, requested + " (3)")
+                XCTAssertFalse(existing.contains { ProfileArchive.sameName($0.name, result.name) })
+            }
+        }
+    }
 }

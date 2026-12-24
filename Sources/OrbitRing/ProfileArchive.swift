@@ -104,19 +104,25 @@ struct ProfileArchive: Codable {
         return WheelProfile(name: name, actions: original.actions.map { normalized($0, home: "").duplicate() })
     }
 
+    static func sameName(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.localizedCaseInsensitiveCompare(rhs) == .orderedSame
+    }
+
     private static func importedName(_ requested: String, existing: [WheelProfile], sharedFormat: Bool) throws -> String {
+        func inUse(_ name: String) -> Bool { existing.contains { sameName($0.name, name) } }
         #if canImport(OrbitCore)
         if GestureEngine.rust && sharedFormat {
             let names = try JSONEncoder().encode([requested] + existing.map(\.name))
             let result = try CoreConfig.transform(.uniqueName, names)
             guard let name = String(data: result, encoding: .utf8) else { throw Issue.invalid }
-            return name
+            // Swift's localized comparison can also match full case folds such as ß and SS.
+            if !inUse(name) { return name }
         }
         #endif
         let base = requested.trimmingCharacters(in: .whitespacesAndNewlines)
         var name = base
         var n = 2
-        while existing.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+        while inUse(name) {
             let suffix = " (\(n))"
             var prefix = base
             while !prefix.isEmpty && !fits(prefix, limit: nameLimit - suffix.count) {
@@ -187,6 +193,9 @@ struct ProfileArchive: Codable {
             return RingAction(id: item.id, kind: .unassigned, name: label, symbol: item.symbol)
         }
         var copy = item
+        if copy.kind == .website {
+            copy.target = copy.target.trimmingCharacters(in: CharacterSet.whitespaces.subtracting(.controlCharacters))
+        }
         copy.children = item.children?.map(shared)
         return copy
     }

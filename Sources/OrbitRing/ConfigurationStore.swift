@@ -1,0 +1,110 @@
+import Foundation
+
+/// The launch decision is made before starting the monitor or enabling autosave.
+struct ConfigurationStore {
+    static let current = "orbit.configuration.v11"
+    static let backup = current + ".backup"
+    private static let previous = "orbit.configuration.v10"
+    let defaults: UserDefaults
+
+    enum Recovery: Equatable {
+        case backup, olderVersion, unknownTrigger, reset
+    }
+
+    struct Snapshot: Equatable {
+        let configuration: Configuration
+        let recovery: Recovery?
+    }
+
+    func read() -> Snapshot {
+        // A missing primary with a backup is a recovery, not a fresh installation.
+        var needsRecovery = false
+        let keys = [(Self.current, 11), (Self.backup, 11)] +
+            (1...10).reversed().map { ("orbit.configuration.v\($0)", $0) }
+        for (key, version) in keys {
+            guard let raw = defaults.object(forKey: key) else { continue }
+            if let data = raw as? Data {
+                if let value = Configuration.decodeStored(data, version: version) {
+                    let recovery: Recovery? = key == Self.backup ? .backup : needsRecovery ? .olderVersion : nil
+                    return Snapshot(configuration: value, recovery: recovery)
+                }
+                if let repaired = Self.recoverTrigger(data, version: version) {
+                    return Snapshot(configuration: repaired, recovery: .unknownTrigger)
+                }
+            }
+            needsRecovery = true
+        }
+        return Snapshot(configuration: Configuration(), recovery: needsRecovery ? .reset : nil)
+    }
+
+    // Preserve all wheel data. Never silently activate a different global shortcut.
+    private static func recoverTrigger(_ data: Data, version: Int) -> Configuration? {
+        guard var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let raw = object["trigger"] as? String, TriggerKey(rawValue: raw) == nil else { return nil }
+        object["trigger"] = TriggerKey.option.rawValue
+        object["enabled"] = false
+        guard let repaired = try? JSONSerialization.data(withJSONObject: object) else { return nil }
+        return Configuration.decodeStored(repaired, version: version)
+    }
+
+    // A short-lived master build stored newer triggers in the 2.5.3 domain. Move those
+    // bytes first, then leave a paused copy that the old decoder can actually read.
+    private func rollbackCopy(_ value: Configuration) -> Configuration {
+        var legacy = value
+        switch legacy.trigger {
+        case .option, .control, .shift, .optionCommand: break
+        default: legacy.trigger = .option; legacy.enabled = false
+        }
+        return legacy
+    }
+
+    /// Refusing recovery must leave every key unchanged, even across a restart.
+    func open(confirm: (Recovery) -> Bool) throws -> Configuration? {
+        let snapshot = read()
+        guard let recovery = snapshot.recovery else {
+            let value = snapshot.configuration
+            if defaults.object(forKey: Self.current) == nil, let bytes = defaults.data(forKey: Self.previous),
+               rollbackCopy(value).trigger != value.trigger {
+                let fallback = try JSONEncoder().encode(rollbackCopy(value))
+                defaults.set(bytes, forKey: Self.backup)
+                defaults.set(bytes, forKey: Self.current)
+                defaults.set(fallback, forKey: Self.previous)
+            }
+            return value
+        }
+        guard confirm(recovery) else { return nil }
+        guard read() == snapshot, let bytes = try? JSONEncoder().encode(snapshot.configuration) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        // Keep unreadable originals before replacing them. Recovery leaves legacy keys untouched.
+        for key in [Self.current, Self.backup] {
+            guard let original = defaults.object(forKey: key) else { continue }
+            if let data = original as? Data, Configuration.decodeStored(data, version: 11) != nil { continue }
+            defaults.set(original, forKey: key + ".damaged." + UUID().uuidString)
+        }
+        if recovery != .backup { defaults.set(bytes, forKey: Self.backup) }
+        defaults.set(bytes, forKey: Self.current)
+        return snapshot.configuration
+    }
+
+    /// Called on the serial save queue. Do not promote an unreadable snapshot into the backup.
+    func save(_ value: Configuration) -> Bool {
+        guard value.validLayout, let bytes = try? JSONEncoder().encode(value) else { return false }
+        if let raw = defaults.object(forKey: Self.current) {
+            guard let previous = raw as? Data, Configuration.decodeStored(previous, version: 11) != nil else {
+                return false
+            }
+            defaults.set(previous, forKey: Self.backup)
+        } else {
+            guard read().recovery == nil else { return false }
+            // On first save keep the prior Mac configuration available for downgrades.
+            let previous = defaults.data(forKey: Self.previous)
+            if previous == nil, let fallback = try? JSONEncoder().encode(rollbackCopy(value)) {
+                defaults.set(fallback, forKey: Self.previous)
+            }
+            defaults.set(previous ?? bytes, forKey: Self.backup)
+        }
+        defaults.set(bytes, forKey: Self.current)
+        return true
+    }
+}

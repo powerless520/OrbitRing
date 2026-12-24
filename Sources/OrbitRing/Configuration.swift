@@ -144,17 +144,18 @@ struct Configuration: Codable, Equatable {
         let enabled: Bool
     }
 
-    private static let storageKey = "orbit.configuration.v10"
-    static func load(from defaults: UserDefaults = .standard) -> Self {
-        var config = Self()
-        let keys = [storageKey, "orbit.configuration.v9", "orbit.configuration.v8", "orbit.configuration.v7", "orbit.configuration.v6",
-                    "orbit.configuration.v5", "orbit.configuration.v4", "orbit.configuration.v3"]
-        let current = keys.lazy.compactMap { defaults.data(forKey: $0) }.first
-        if let data = current ?? defaults.data(forKey: "orbit.configuration.v2") {
-            guard let stored = try? JSONDecoder().decode(Self.self, from: data) else { return config }
-            config = stored
-        } else if let data = defaults.data(forKey: "orbit.configuration.v1"),
-                  let old = try? JSONDecoder().decode(Legacy.self, from: data) {
+    var validLayout: Bool {
+        !profiles.isEmpty && profiles.allSatisfy(\.isValid) &&
+        Set(profiles.map(\.id)).count == profiles.count &&
+        profiles.contains(where: { $0.id == defaultID }) &&
+        Set(rules.map(\.id)).count == rules.count
+    }
+
+    static func decodeStored(_ data: Data, version: Int) -> Self? {
+        var config: Self
+        if version == 1 {
+            guard let old = try? JSONDecoder().decode(Legacy.self, from: data) else { return nil }
+            config = Self()
             config.actions = old.actions
             config.trigger = old.trigger
             config.delay = old.delay
@@ -164,12 +165,12 @@ struct Configuration: Codable, Equatable {
             config.theme = old.theme
             config.volume = old.volume
             config.enabled = old.enabled
+        } else {
+            guard let stored = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+            config = stored
         }
-        guard !config.profiles.isEmpty, config.profiles.allSatisfy(\.isValid),
-              Set(config.profiles.map(\.id)).count == config.profiles.count,
-              config.profiles.contains(where: { $0.id == config.defaultID }),
-              Set(config.rules.map(\.id)).count == config.rules.count else { return Self() }
-        if current == nil {
+        guard config.validLayout else { return nil }
+        if version <= 2 {
             for i in config.profiles.indices {
                 config.profiles[i].actions = config.profiles[i].actions.map { $0.upgradingLegacyBrowser() }
             }
@@ -182,10 +183,13 @@ struct Configuration: Codable, Equatable {
         return config
     }
 
-    func save(to defaults: UserDefaults = .standard) {
-        if let encoded = try? JSONEncoder().encode(self) {
-            defaults.set(encoded, forKey: Self.storageKey)
-        }
+    static func load(from defaults: UserDefaults = .standard) -> Self {
+        ConfigurationStore(defaults: defaults).read().configuration
+    }
+
+    @discardableResult
+    func save(to defaults: UserDefaults = .standard) -> Bool {
+        ConfigurationStore(defaults: defaults).save(self)
     }
 
     mutating func move(_ index: Int, by offset: Int) -> Int {

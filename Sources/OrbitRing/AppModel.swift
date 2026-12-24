@@ -1,7 +1,25 @@
 import AppKit
 import SwiftUI
 
-enum AccessState { case running, paused, needsPermission, reconnecting }
+enum AccessState: Equatable {
+    case running, paused, needsPermission, needsAccessibility, reconnecting
+
+    static func disconnected(_ permission: TriggerPermission) -> Self {
+        switch permission {
+        case .inputMonitoring: return .needsPermission
+        case .accessibility: return .needsAccessibility
+        case .ready: return .reconnecting
+        }
+    }
+
+    var helpButton: String {
+        switch self {
+        case .needsAccessibility: return "打开辅助功能设置"
+        case .needsPermission: return "打开输入监控设置"
+        default: return "重新连接"
+        }
+    }
+}
 enum Page { case wheel, profiles, tools, appearance, preferences }
 
 @MainActor
@@ -50,7 +68,7 @@ final class AppModel: ObservableObject {
     )
     private lazy var overlay = WheelOverlay(audio: audio)
 
-    init(config: Configuration = .load(), persists: Bool = true) {
+    init(config: Configuration, persists: Bool = true) {
         self.persists = persists
         self.plugins = PluginLibrary(defaults: persists ? .standard : nil)
         self.tools = Toolbox(defaults: persists ? .standard : nil)
@@ -112,12 +130,12 @@ final class AppModel: ObservableObject {
         else { refreshAccess() }
     }
 
-    func refreshAccess(knownPermission: Bool? = nil) {
+    func refreshAccess(knownPermission: TriggerPermission? = nil) {
         guard !overlay.isPreview, !localInputActive else { return }
         let next: AccessState
         if !config.enabled { next = .paused }
         else if monitor.isListening { next = .running }
-        else { next = (knownPermission ?? monitor.hasPermission) ? .reconnecting : .needsPermission }
+        else { next = .disconnected(knownPermission ?? monitor.permission) }
         if next != access { access = next }
         if next == .running && showsAccess { showsAccess = false }
     }
@@ -134,9 +152,19 @@ final class AppModel: ObservableObject {
     }
 
     func requestAccess() {
-        monitor.requestPermission()
+        // Recheck before opening a pane. Permissions may have changed while this sheet was open.
+        monitor.recheck()
         refreshAccess()
-        if access != .running { openPrivacy() }
+        switch access {
+        case .needsAccessibility:
+            KeySender.openPrivacySettings()
+        case .needsPermission:
+            _ = CGRequestListenEventAccess()
+            monitor.recheck()
+            refreshAccess()
+            if access == .needsPermission { openPrivacy() }
+        case .running, .reconnecting, .paused: break
+        }
     }
 
     func openPrivacy(screen: Bool = false) {
