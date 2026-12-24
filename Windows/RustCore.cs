@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 
 namespace OrbitRing
 {
-    // Gesture state travels by value. Config buffers are borrowed for a single call.
+    // The DLL borrows the gesture state and config buffers only for a single call.
     internal static class RustCore
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -36,6 +36,17 @@ namespace OrbitRing
         [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "orbit_v2_step")]
         internal static extern State Step(ulong layout, State state, Input input);
+
+        [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "orbit_v2_update")]
+        internal static extern void Update(ulong layout, ref State state, ref Input input);
+
+        internal static bool InPlace { get; private set; }
+
+#if NETFRAMEWORK && ORBIT_RUST
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr LoadLibraryExW(string path, IntPtr file, uint flags);
+#endif
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "orbit_v1_direction")]
@@ -103,9 +114,19 @@ namespace OrbitRing
         private static bool Probe()
         {
 #if ORBIT_RUST
-            if (Environment.GetEnvironmentVariable("ORBITRING_ENGINE") == "native" || IntPtr.Size != 8)
-                return false;
+            if (Environment.GetEnvironmentVariable("ORBITRING_ENGINE") == "native") return false;
             try {
+#if NETFRAMEWORK
+                // Multi-architecture packages use the process architecture, including WOW64.
+                // Developer builds and earlier x64 packages keep a sibling DLL.
+                string native = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "native");
+                if (Directory.Exists(native)) {
+                    string arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+                    string path = Path.Combine(native, arch, Library);
+                    const uint searchDllDirectoryAndSystem32 = 0x100 | 0x800;
+                    if (LoadLibraryExW(path, IntPtr.Zero, searchDllDirectoryAndSystem32) == IntPtr.Zero) return false;
+                }
+#endif
                 if (orbit_abi_version() != 4 || Marshal.SizeOf<Workflow>() != 16 || Marshal.SizeOf<State>() != 56 || Marshal.SizeOf<Input>() != 64)
                     return false;
                 var opening = Advance(new Workflow { Count = 1 }, Event.Begin, 0);
@@ -113,7 +134,18 @@ namespace OrbitRing
                     return false;
                 var name = Config(ConfigOp.UniqueName, Encoding.UTF8.GetBytes("[\"A\",\"a\"]"));
                 if (Encoding.UTF8.GetString(name) != "A (2)") return false;
-                var result = Step(0x010104, State.Empty, new Input { Dy = -100, Travel = 100, Diameter = 330, DwellMs = 250 });
+                var input = new Input { Dy = -100, Travel = 100, Diameter = 330, DwellMs = 250 };
+                var result = Step(0x010104, State.Empty, input);
+                if (Environment.GetEnvironmentVariable("ORBITRING_STEP") != "value") {
+                    try {
+                        var updated = State.Empty;
+                        Update(0x010104, ref updated, ref input);
+                        if (!updated.Equals(result)) return false;
+                        InPlace = true;
+                    } catch (EntryPointNotFoundException) {
+                        // Earlier ABI v4 builds only export Step.
+                    }
+                }
                 return result.Root == 0 && result.OpenMs == 250 && result.Branch == -1 && result.Leaf == -1 &&
                     Direction(100, 0, 4, -1) == 1 && Fit(330, 1, 720, 300, 0) == 330 &&
                     Flick(100, 110, 0, 330) == 1;

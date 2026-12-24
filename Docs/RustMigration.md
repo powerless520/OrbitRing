@@ -8,7 +8,7 @@
 4. 在调试构建中并行对照，保持唯一动作执行方。启动时检查原生库架构及接口版本。装载失败时选旧路径，手势中途失败时取消本次操作。在下一次唤起前才能切换实现。
 5. 双端回放、真实显示器操作、打包和性能验收后，逐个平台开放 Rust 默认路径。至少一个稳定版本后再考虑移除原生备份。保持旧 JSON 可读。配置、工作流和插件分开迁移。
 
-Windows 的 Rust 包提供 x64 DLL，AnyCPU 客户端在架构不匹配时保留原生路径。Mac 分别静态链接 Intel、Apple Silicon，再合成通用文件。构建脚本同时覆盖 SwiftPM 测试和 build.sh 直接调用 swiftc 的路径。当前仅完成两个 Rust 静态库的交叉编译，Swift 集成须在 Mac 验收。
+Windows 支持独立 x64 Rust 包和含 x86、x64、ARM64 DLL 的多架构包，AnyCPU 客户端在架构不匹配时保留原生路径。Mac 分别静态链接 Intel、Apple Silicon，再合成通用文件。构建脚本同时覆盖 SwiftPM 测试和 build.sh 直接调用 swiftc 的路径。当前仅完成两个 Rust 静态库的交叉编译，Swift 集成须在 Mac 验收。
 
 ## 同类实现观察
 

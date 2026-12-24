@@ -169,6 +169,10 @@ namespace OrbitRing
                 string expected = Environment.GetEnvironmentVariable("ORBITRING_EXPECT_ENGINE");
                 if (!string.IsNullOrEmpty(expected) && expected != (RustCore.Enabled ? "rust" : "native"))
                     throw new InvalidDataException("Unexpected gesture engine");
+                string expectedStep = Environment.GetEnvironmentVariable("ORBITRING_EXPECT_STEP");
+                if (RustCore.Enabled && !string.IsNullOrEmpty(expectedStep) &&
+                    (RustCore.InPlace ? "ref" : "value") != expectedStep)
+                    throw new InvalidDataException("Unexpected gesture ABI path");
                 var config = new Settings();
                 var sample = Profile.Default();
                 sample.name = "开发 👩‍💻";

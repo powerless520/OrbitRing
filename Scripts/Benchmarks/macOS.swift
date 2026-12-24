@@ -8,7 +8,49 @@ import SwiftUI
 struct Baseline {
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
+    // Same trace, advancing millisecond clock and digest as the Windows harness.
+    private static func traceReplay() {
+        let file = try! String(contentsOfFile: "Shared/Fixtures/benchmark.csv", encoding: .utf8)
+        let samples = file.split(whereSeparator: \.isNewline).dropFirst().map { line -> (Double, CGPoint) in
+            let fields = line.split(separator: ",").map { Double($0)! }
+            return (fields[0], CGPoint(x: 700 + fields[1], y: 500 - fields[2]))
+        }
+        var items = RingAction.defaults
+        items[0] = RingAction(kind: .group)
+        var wheel = WheelGesture(items: items, size: 320, origin: CGPoint(x: 700, y: 500),
+                                 frame: CGRect(x: 0, y: 0, width: 1400, height: 1000), preview: false)
+        var offset = 0.0
+        func replay(_ passes: Int) -> UInt32 {
+            var sum: UInt32 = 0
+            for _ in 0..<passes {
+                for (ms, point) in samples {
+                    wheel.track(point, time: (offset + ms) / 1000)
+                    let a = wheel.aim
+                    let state = ((a.root ?? -1) + 1) * 100 + ((a.branch ?? -1) + 1) * 10 + ((a.leaf ?? -1) + 1)
+                    sum = sum &* 31 &+ UInt32(state)
+                }
+                offset += 1200
+            }
+            return sum
+        }
+        let digest = replay(1)
+        _ = replay(200)
+        var checksum: UInt32 = 0
+        var times = [Double]()
+        for _ in 0..<31 {
+            let start = now
+            checksum &+= replay(2000)
+            times.append((now - start) * 1e9 / Double(samples.count * 2000))
+        }
+        precondition(digest == 166605165 && checksum == 1152260336)
+        times.sort()
+        let engine = GestureEngine.rust ? "rust" : "native"
+        precondition(engine == ProcessInfo.processInfo.environment["ORBITRING_ENGINE"])
+        print("\(engine),\(times[15]),\(times[29]),\(digest),\(checksum)")
+    }
+
     static func main() {
+        if CommandLine.arguments.contains("--trace") { traceReplay(); return }
         let start = now
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)

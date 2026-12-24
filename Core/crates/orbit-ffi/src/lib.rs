@@ -124,6 +124,53 @@ pub extern "C" fn orbit_v2_step(layout: u64, state: State, sample: Sample) -> St
         .unwrap_or(State::INVALID)
 }
 
+// Optional ABI v4 entry. Both borrows end synchronously. Keep the by-value
+// function as the single implementation for Swift and older Windows hosts.
+#[no_mangle]
+pub extern "C" fn orbit_v2_update(layout: u64, state: Option<&mut State>, sample: Option<&Sample>) {
+    if let Some(state) = state {
+        *state = match sample {
+            Some(input) => orbit_v2_step(layout, *state, *input),
+            None => State::INVALID,
+        };
+    }
+}
+
+#[test]
+fn update_matches_step() {
+    let mut state = State::default();
+    for ms in [0., 249., 250., 300., 5.] {
+        let input = Sample {
+            ms,
+            dx: 0.,
+            dy: -100.,
+            travel: 100.,
+            diameter: 330.,
+            bounded: 0,
+            shifted: 0,
+            dwell_ms: 250,
+            turn_angle: 0,
+            turn_distance: 44.,
+        };
+        let expected = orbit_v2_step(0x010104, state, input);
+        orbit_v2_update(0x010104, Some(&mut state), Some(&input));
+        assert_eq!(
+            (state.root, state.branch, state.leaf, state.open_ms),
+            (
+                expected.root,
+                expected.branch,
+                expected.leaf,
+                expected.open_ms
+            )
+        );
+    }
+    assert_eq!(state.root, -2);
+    orbit_v2_update(0, None, None);
+    let mut state = State::default();
+    orbit_v2_update(0, Some(&mut state), None);
+    assert_eq!(state.root, -2);
+}
+
 #[test]
 fn config_buffers() {
     let input = br#"["A","a"]"#;

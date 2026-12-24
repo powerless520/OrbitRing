@@ -50,10 +50,22 @@ jobs:
           name: OrbitRing-Windows-portable
           path: dist/
           if-no-files-found: error
-      - name: Test Rust engine, packaged x64 app and native fallback
+      - name: Install Windows Rust targets
+        if: github.ref_type != 'tag'
+        run: rustup target add i686-pc-windows-msvc aarch64-pc-windows-msvc
+      - name: Test Rust package, WOW64 and native fallback
         if: github.ref_type != 'tag'
         shell: pwsh
-        run: ./Scripts/check-rust-windows.ps1
+        run: ./Scripts/check-rust-windows.ps1 -MultiArch
+      - name: Verify both gesture ABI paths
+        if: github.ref_type != 'tag'
+        run: ./Scripts/Benchmarks/trace-windows.ps1 -Rounds 1
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: OrbitRing-Windows-rust-multi
+          path: dist/*-Windows-rust-multi.zip*
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:

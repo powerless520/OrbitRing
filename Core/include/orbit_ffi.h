@@ -35,3 +35,5 @@ int32_t orbit_v1_direction(double dx, double dy, int32_t count, int32_t previous
 double orbit_v1_fit(double size, double factor, double usable, double clearance, double padding);
 uint32_t orbit_v1_flick(double ms, double dx, double dy, double diameter);
 OrbitState orbit_v2_step(uint64_t layout, OrbitState state, OrbitInput input);
+// Optional v4 extension. Borrow non-overlapping, aligned state and input for one call.
+void orbit_v2_update(uint64_t layout, OrbitState *state, const OrbitInput *input);

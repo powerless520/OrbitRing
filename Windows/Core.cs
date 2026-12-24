@@ -574,12 +574,17 @@ namespace OrbitRing
     {
         private readonly bool useRust;
         private RustCore.State state = RustCore.State.Empty;
+        private readonly List<Sector> fixedItems;
+        private readonly ulong fixedLayout;
 
         private readonly int dwellMs, turnAngle, turnDistance;
 
-        public Aim(bool? rust = null, Settings settings = null)
+        public Aim(bool? rust = null, Settings settings = null, List<Sector> fixedItems = null)
         {
             useRust = rust ?? RustCore.Enabled;
+            // Only cache an explicitly frozen overlay. Editors can mutate a list in place.
+            this.fixedItems = fixedItems;
+            if (useRust && fixedItems != null) fixedLayout = RustCore.Layout(fixedItems);
             dwellMs = settings?.dwellMs ?? 250;
             turnAngle = settings?.continuous == true ? settings.turnAngle : 0;
             turnDistance = settings?.turnDistance ?? 44;
@@ -622,11 +627,14 @@ namespace OrbitRing
         {
             if (useRust) {
                 if (state.Root == -2) return;
-                state = RustCore.Step(RustCore.Layout(items), state, new RustCore.Input {
+                ulong encoded = fixedItems == null ? RustCore.Layout(items) : items == fixedItems ? fixedLayout : 0;
+                var input = new RustCore.Input {
                     Ms = ms, Dx = dx * diameter, Dy = dy * diameter, Travel = distanceFromStart,
                     DwellMs = (uint)dwellMs, TurnAngle = (uint)turnAngle, TurnDistance = turnDistance,
                     Diameter = diameter, Bounded = bounded ? 1u : 0u, Shifted = shifted ? 1u : 0u
-                });
+                };
+                if (RustCore.InPlace) RustCore.Update(encoded, ref state, ref input);
+                else state = RustCore.Step(encoded, state, input);
                 if (state.Root == -2) { Clear(); return; }
                 Index = state.Root;
                 Branch = state.Branch;

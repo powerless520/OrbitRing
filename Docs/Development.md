@@ -46,6 +46,8 @@ cargo test --locked --workspace
 
 Windows 从仓库根目录执行下列命令。验证脚本自动构建核心和 WPF，生成独立的 Windows-rust-x64.zip，并在新目录里检查默认 Rust、强制原生、缺少 DLL 和不兼容版本。测试使用演示数据。
 
+构建多架构包时需安装 MSVC x86、x64 和 ARM64 工具及对应 Windows SDK。执行 `rustup target add i686-pc-windows-msvc aarch64-pc-windows-msvc`，再运行 `./Scripts/check-rust-windows.ps1 -MultiArch`。脚本检查三份 DLL 的 PE 架构，在 x64 主机上额外以 32 位 WPF 进程验证 x86 包。ARM64 真机验证独立进行。
+
 ```powershell
 ./Scripts/check-rust-windows.ps1
 dotnet build Windows/Benchmarks/Baseline.csproj -c Release -p:OrbitRust=true

@@ -1,12 +1,12 @@
 # 原生客户端与 Rust 核心的边界
 
-常规构建继续使用平台原生算法。第二阶段的可选构建把方向、轮盘尺寸、划选资格与逐帧手势状态交给 [Rust 核心](../Core/crates/orbit-core/src/lib.rs)。[Windows 桥接](../Windows/RustCore.cs)与 [Swift 桥接](../Sources/OrbitRing/WheelGesture.swift)按值传递手势和工作流状态，在处理方案和插件时借用 UTF-8 缓冲区，详见[接口约定](FFI.md)和[迁移顺序](RustMigration.md)。
+常规构建继续使用平台原生算法。第二阶段的可选构建把方向、轮盘尺寸、划选资格与逐帧手势状态交给 [Rust 核心](../Core/crates/orbit-core/src/lib.rs)。[Windows 桥接](../Windows/RustCore.cs)与 [Swift 桥接](../Sources/OrbitRing/WheelGesture.swift)共享手势和工作流状态，Windows 优先原地更新手势，在处理方案和插件时借用 UTF-8 缓冲区，详见[接口约定](FFI.md)和[迁移顺序](RustMigration.md)。
 
 | 输入或职责 | Windows | macOS | 迁移方向 |
 | --- | --- | --- | --- |
 | 按键与前台状态 | Native.cs 中的 Monitor | TriggerMonitor.swift | 平台层处理组合键、失焦、中断、时间来源和权限 |
 | 轮盘位置、显示器、缩放 | Wheel.cs、Native.cs | WheelOverlay.swift、Geometry.swift | 平台层先算可用区域及留白，再向核心传逻辑坐标 |
-| 方向与防抖 | Core.cs 中的 Aim.Direction | RingGeometry.selection | Rust 纯函数，保留前一分区 |
+| 方向与防抖 | Core.cs 中的 Aim.Direction | RingGeometry.selection | Rust 按投影判断方向，边界附近用角度和前一分区处理防抖 |
 | 悬停与取消 | Aim.Track、Aim.Selected | WheelGesture.track、selection | 每次手势独立状态，平台层负责计时唤醒 |
 | 转向与二级划选 | Aim 在唤起时复制参数 | WheelGesture 在唤起时复制参数 | Rust 按转折点计算子项。原生引擎保留可调悬停 |
 | 快速划选 | WheelMotion.Flick、ReleaseFlick | Flick.qualifies、directSelection | 核心判断资格和目标，平台保留前台与屏幕检查 |

@@ -1,13 +1,19 @@
 # Rust 共享核心接口 v4
 
-[头文件](../Core/include/orbit_ffi.h)定义 C ABI。[Rust 导出层](../Core/crates/orbit-ffi/src/lib.rs)使用 cdecl、自然对齐的 repr(C) 结构体和固定宽度整数。手势和工作流状态按值传递，方案和插件接口在同步调用期间借用调用方的 UTF-8 缓冲区。这样 Swift 在松键前复制状态和直接划选时不会改变原始手势。第一阶段的 [Probe](../Scripts/BridgeProbe) 仍可单独运行，仅用于检查开发环境。
+[头文件](../Core/include/orbit_ffi.h)定义 C ABI。[Rust 导出层](../Core/crates/orbit-ffi/src/lib.rs)使用 cdecl、自然对齐的 repr(C) 结构体和固定宽度整数。Swift 手势和两端工作流状态按值传递，Windows 可借用手势状态并原地更新，方案和插件接口在同步调用期间借用调用方的 UTF-8 缓冲区。这样 Swift 在松键前复制状态和直接划选时不会改变原始手势。第一阶段的 [Probe](../Scripts/BridgeProbe) 仍可单独运行，仅用于检查开发环境。
 
 ## 调用顺序
 
 1. 构建时显式选择是否包含 Rust。启动 Rust 版本时校验 orbit_abi_version() 返回 4，OrbitState 占 56 字节，OrbitInput 占 64 字节，OrbitWorkflow 占 16 字节。Windows 还会调用每个入口验证 DLL。选择引擎后整个进程保持一致。
 2. 布局用一个 uint64_t 表示。每个分区占 8 位，低位是正上方的第 0 项，顺时针排列。直接动作及待配置项写 1，组写 3～8 个子项的数量，尾部空位为 0。布局必须有 3～8 个分区，不能有内部空位。四项轮盘且第一项含四个子项时编码为 0x01010104。
-3. 初始状态为 last_ms = 0，open_ms = -1，root、branch、leaf 均为 -1，returned、anchor_x、anchor_y、turned 均为 0。每次移动或计时唤醒调用一次 orbit_v2_step，把返回状态留给下一次。松键时仍由平台层验证选择是否有效。
+3. 初始状态为 last_ms = 0，open_ms = -1，root、branch、leaf 均为 -1，returned、anchor_x、anchor_y、turned 均为 0。每次移动或计时唤醒调用一次 orbit_v2_step 或 orbit_v2_update，把更新后的状态留给下一次。松键时仍由平台层验证选择是否有效。
 4. root = -2 表示状态或输入无效。双方清空选择，当前手势不再尝试执行，下一次唤起才初始化。首次装载失败、版本不匹配或指定 ORBITRING_ENGINE=native 时保留原生执行流程。
+
+## Windows 原地更新
+
+ABI v4 新增可选的 `orbit_v2_update(layout, state, input)`，调用方在同步调用期间独占可写的 OrbitState，并提供只读的 OrbitInput。两个对象必须按自然边界对齐且不重叠。空状态指针不写入，空输入会把状态标为无效。两个入口共用同一实现。Windows 启动时用同一个样本比对结果，旧版 v4 DLL 缺失该符号时沿用按值入口。可用 `ORBITRING_STEP=value` 强制按值复测。
+
+Windows 浮层创建时复制分区及子分区，整个手势使用同一份快照。仅显式传入固定布局时缓存编码，替换快照后停止当前手势。可变列表仍逐次编码。
 
 ## 字段
 
