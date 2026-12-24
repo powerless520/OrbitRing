@@ -4,9 +4,9 @@
 
 OrbitRing is an open-source radial launcher for macOS and Windows. Hold <kbd>Option</kbd> on Mac or <kbd>Left Alt</kbd> on Windows to bring up a wheel at your pointer. Point to an action and release the key to run it.
 
-Both apps use **Simplified Chinese**. This guide includes the labels you’ll see on screen.
+![Hold Option to open the wheel, point to Downloads at the upper left, then release to open the folder](OrbitRing.gif)
 
-![The five-sector wheel with Terminal at the top and Capture Selection at the upper right](Editor.png)
+The Mac demo opens **下载** (Downloads). Both apps use **Simplified Chinese**, so this guide includes the labels you’ll see on screen.
 
 [Install](#install) · [First gesture](#first-gesture) · [Customize](#customize-the-wheel) · [Workflows](#workflow-plugins) · [Mac tools](#mac-tools) · [Privacy](#privacy)
 
@@ -50,6 +50,13 @@ To change an existing sector, choose **截图到剪贴板** (Copy to clipboard) 
 ## Customize the wheel
 
 Select a sector under **轮盘编辑** (Wheel editor) and change **动作类型** (Action type), its label, icon or target. Each level holds 3–8 sectors. Use the arrow buttons to reorder them. On Mac you can also drag sectors to swap them or drop an app or folder from Finder onto a sector.
+
+<details>
+<summary>View the five-sector wheel editor on Mac</summary>
+
+![The wheel editor with five sectors and the controls for the selected action](Editor.png)
+
+</details>
 
 For a submenu, choose **二级轮盘** and click **编辑二级轮盘**. Hover inside the parent sector continuously for about 250 ms. Once the outer ring appears, point to a child and release. The arc around the center follows the selected child.
 
