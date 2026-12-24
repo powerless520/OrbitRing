@@ -54,6 +54,21 @@ Windows 工作流在独立机器上执行应用自检。测试渲染轮盘编辑
 - [五分区基础方案](../Shared/Five.orbitring.json)使用版本 7 格式，截图复制为 `captureClipboard`，手动选择保存到桌面仍使用 `screenshot`。已保存的动作保留原有含义。
 - 共享测试样例包括 [macOS 导出](../Shared/Example.orbitring.json) 和 [Windows 导出](../Shared/FromWindows.orbitring.json)。
 
+### 旧版方案兼容性
+
+导入旧版 Mac 方案时，可根据方案中的动作检查所需的最低客户端版本。包含多种动作时，以要求最高的一项为准。
+
+| 方案包含的内容 | 最低版本 |
+| --- | --- |
+| 指定浏览器 | v1.4 |
+| 发送快捷键 | v1.5 |
+| 收藏夹、最近文件、剪贴板历史入口 | v1.7 |
+| 划词工具入口 | v1.8 |
+| 窗口布局 | v1.9 |
+| 跨平台方案或待配置分区 | v2.0 |
+
+升级会保留旧版预设的 Safari 分区设置。Windows 从 v2.0 升级时，原来选中的方案会成为默认轮盘。
+
 ## 插件交换
 
 两端从 v2.3 开始支持 [OrbitRingPlugin v1](Plugins.md)。可对照 [Mac 导出的开发助手](../Shared/Plugins/Developer.plugin.json)和 [Windows 导出的日常工作台](../Shared/FromWindows.plugin.json)验证兼容性。启用状态和本机应用绑定仅保存在当前设备上。所有方案导出方式（包括 macOS 完整方案）都把插件动作转为待配置分区。换机时请单独导出插件，导入后重新核对并绑定。
@@ -78,7 +93,7 @@ Windows 工作流在独立机器上执行应用自检。测试渲染轮盘编辑
 
 手动运行 **Test and package OrbitRing** 可构建两个平台，但不会自动发布。正式发布步骤如下。
 
-1. 同步 `Resources/Info.plist`、`Windows/Core.cs`、`Windows/Program.cs` 和 `Windows/OrbitRing.manifest` 的版本。准备 `Docs/Releases/vX.Y.Z.md` 及中英文下载链接。
+1. 同步 `Resources/Info.plist`、`Windows/Core.cs`、`Windows/Program.cs` 和 `Windows/OrbitRing.manifest` 的版本。准备 `Docs/Releases/vX.Y.Z.md`，核对 `README.md`、`Docs/Guide.md` 和 `Docs/English.md` 中的安装包与示例下载链接。
 2. 运行两端测试和打包脚本，检查待发布提交后推送版本标签。
 3. GitHub Actions 校验版本、执行测试并构建两个平台。独立发布任务在两端成功后复核校验值，将 DMG、ZIP、两个 SHA-256 文件、五分区方案、两份示例主题和两份示例插件发布到 GitHub Releases。若该版本已发布，任务会保留原有附件。
 4. 从公开发布页重新下载，分别核对校验文件。磁盘映像和 ZIP 可能包含构建时间，请使用对应发布的校验文件。
