@@ -2,6 +2,11 @@ name: Test and package OrbitRing
 
 on:
   workflow_dispatch:
+    inputs:
+      intel:
+        description: Run macOS checks and benchmarks on Intel instead of Apple silicon
+        type: boolean
+        default: false
   pull_request:
     branches: [master]
     paths:
@@ -40,7 +45,7 @@ jobs:
   windows:
     uses: ./.github/workflows/windows.yml
   build:
-    runs-on: macos-latest
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.intel && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -59,15 +64,31 @@ jobs:
       - name: Compile isolated performance harness
         if: github.event_name != 'push'
         run: bash Scripts/Benchmarks/macos.sh --build-only
-      - name: Test Swift with Rust and link both Mac architectures
+      - name: Test Swift with Rust and native engines
         if: github.event_name != 'push'
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           bash Scripts/rust-macos.sh test
-          bash Scripts/Benchmarks/macos.sh --trace
+      - name: Benchmark macOS gesture engines
+        if: github.event_name != 'push'
+        run: |
+          bash Scripts/Benchmarks/macos.sh --report
+          cat .build/benchmarks/report/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'push'
+        with:
+          name: OrbitRing-macOS-benchmarks
+          include-hidden-files: true
+          path: |
+            .build/benchmarks/report/summary.md
+            .build/benchmarks/report/trace.csv
+          if-no-files-found: error
+      - name: Build universal Rust disk image
+        if: github.event_name != 'push'
+        run: |
           ORBITRING_BUILD_RUST=1 ./Scripts/package-macos.sh
-          mkdir -p .build/rust/package
-          mv dist/*-macOS-rust-universal.dmg* .build/rust/package/
+          mkdir -p "$RUNNER_TEMP/rust-package"
+          mv dist/*-macOS-rust-universal.dmg{,.sha256} "$RUNNER_TEMP/rust-package/"
       - uses: actions/setup-dotnet@v4
         if: github.event_name != 'push'
         with:
@@ -98,15 +119,33 @@ jobs:
             .build/windows.orbitring.json .build/mac-{native,rust}.orbitring.json .build/returned-{native,rust}.json
       - name: Build universal disk image
         run: ./Scripts/package-macos.sh
-      - name: Verify license in the app and installer
+      - name: Verify icons, licenses and signatures in disk images
         run: |
           set -euo pipefail
-          mountpoint=$(mktemp -d)
-          hdiutil attach -nobrowse -readonly -quiet -mountpoint "$mountpoint" dist/*.dmg
-          trap 'hdiutil detach -quiet "$mountpoint"' EXIT
-          cmp LICENSE "$mountpoint/LICENSE.txt"
-          cmp LICENSE "$mountpoint/OrbitRing.app/Contents/Resources/LICENSE.txt"
-          codesign --verify --strict --all-architectures "$mountpoint/OrbitRing.app"
+          images=(dist/*.dmg)
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+            images+=("$RUNNER_TEMP"/rust-package/*.dmg)
+          fi
+          for image in "${images[@]}"; do
+            (
+              mountpoint=$(mktemp -d)
+              hdiutil attach -nobrowse -readonly -quiet -mountpoint "$mountpoint" "$image"
+              trap 'hdiutil detach -quiet "$mountpoint"' EXIT
+              cmp LICENSE "$mountpoint/LICENSE.txt"
+              resources="$mountpoint/OrbitRing.app/Contents/Resources"
+              cmp LICENSE "$resources/LICENSE.txt"
+              for icon in OrbitRing.icns OrbitRingMark.png OrbitRingTemplate{,@2x}.png; do
+                cmp "Resources/$icon" "$resources/$icon"
+              done
+              codesign --verify --strict --all-architectures "$mountpoint/OrbitRing.app"
+            )
+          done
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'push'
+        with:
+          name: OrbitRing-macOS-rust-universal
+          path: ${{ runner.temp }}/rust-package/
+          if-no-files-found: error
       - name: Include release notes
         if: github.event_name == 'push'
         run: |

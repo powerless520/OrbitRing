@@ -115,7 +115,11 @@ namespace OrbitRing
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(33) });
             var header = new Grid { Margin = new Thickness(26, 0, 26, 0) };
             root.Children.Add(header);
-            var brand = Line(Label("◉", 26, Paint.Accent, true), Gap(Label("OrbitRing", 21, Paint.Dark, true), 0, 9));
+            var mark = new Image { Width = 30, Height = 30 };
+            using (var icon = Native.ApplicationIcon(48))
+                mark.Source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
+                    icon.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            var brand = Line(mark, Gap(Label("OrbitRing", 21, Paint.Dark, true), 0, 9));
             brand.HorizontalAlignment = HorizontalAlignment.Left;
             header.Children.Add(brand);
             var navigation = Line(Button("轮盘编辑", () => { page = Page.Editor; Render(); }),

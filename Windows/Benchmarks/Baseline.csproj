@@ -7,6 +7,7 @@
     <StartupObject>OrbitRing.Baseline</StartupObject>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <ApplicationManifest>../OrbitRing.manifest</ApplicationManifest>
+    <ApplicationIcon>../OrbitRing.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../*.cs" />
