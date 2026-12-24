@@ -26,4 +26,7 @@ double orbit_fit(double diameter, double factor, double shortest_side, double cl
 // bounds: bit 0 = cannot overshoot, bit 1 = hub shifted from trigger point.
 OrbitState orbit_track(OrbitState state, uint32_t groups, int32_t count, double dx, double dy,
                        double diameter, double travel, double now_ms, uint32_t bounds);
+// In-place equivalent for the managed client. State is borrowed for this call only.
+void orbit_update(OrbitState *state, uint32_t groups, int32_t count, double dx, double dy,
+                  double diameter, double travel, double now_ms, uint32_t bounds);
 #endif

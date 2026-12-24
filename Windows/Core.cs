@@ -552,7 +552,7 @@ namespace OrbitRing
                 layout = items;
             }
             uint bounds = (bounded ? 1u : 0u) | (shifted ? 2u : 0u);
-            state = OrbitCore.orbit_track(state, groups, items.Count, dx * diameter, dy * diameter,
+            OrbitCore.orbit_update(ref state, groups, items.Count, dx * diameter, dy * diameter,
                                           diameter, distanceFromStart, ms, bounds);
             if (state.Root < 0) layout = null;
         }
