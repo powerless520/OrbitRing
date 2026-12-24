@@ -393,17 +393,17 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 render("Trial", trial)
                 trial.removeFromSuperview()
             }
-            model.selected = 3
+            model.selected = model.items.firstIndex { $0.kind == .browser }!
             await settle()
             render("Browser")
-            let original = model.items[3]
-            model.items[3] = RingAction(kind: .website, name: "GitHub",
+            let original = model.items[model.selected]
+            model.items[model.selected] = RingAction(kind: .website, name: "GitHub",
                                         target: "https://github.com/powerless520/OrbitRing",
                                         browserID: InstalledBrowser.safariID)
             await settle()
             render("Website")
-            model.items[3] = original
-            model.selected = 1
+            model.items[model.selected] = original
+            model.selected = model.items.firstIndex { $0.target == "~/Downloads" }!
             await settle()
             render("Folder")
             model.page = .preferences

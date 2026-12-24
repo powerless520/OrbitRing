@@ -61,9 +61,10 @@ final class ConfigurationTests: XCTestCase {
         withDefaults { storage in
             var custom = Configuration()
             let first = custom.actions[0]
-            XCTAssertEqual(custom.move(0, by: -1), 5)
-            XCTAssertEqual(custom.actions[5], first)
-            XCTAssertEqual(custom.move(5, by: 1), 0)
+            let last = custom.actions.count - 1
+            XCTAssertEqual(custom.move(0, by: -1), last)
+            XCTAssertEqual(custom.actions[last], first)
+            XCTAssertEqual(custom.move(last, by: 1), 0)
             XCTAssertEqual(custom.actions, RingAction.defaults)
             custom.actions[2] = RingAction(kind: .shortcut, name: "工作", symbol: "star", target: "启动工作环境")
             custom.delay = 0.44

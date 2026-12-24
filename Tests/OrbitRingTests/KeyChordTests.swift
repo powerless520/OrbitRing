@@ -60,7 +60,7 @@ final class KeyChordTests: XCTestCase {
         let storage = UserDefaults(suiteName: suite)!
         defer { storage.removePersistentDomain(forName: suite) }
         var original = Configuration()
-        original.actions[3].browserID = "org.example.Test"
+        original.actions[2].browserID = "org.example.Test"
         original.rules = [AppRule(id: "org.demo", name: "Demo", profileID: nil)]
         let bytes = try JSONEncoder().encode(original)
         storage.set(bytes, forKey: "orbit.configuration.v3")

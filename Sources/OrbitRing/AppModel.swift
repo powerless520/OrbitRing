@@ -430,7 +430,7 @@ final class AppModel: ObservableObject {
 
 enum Preset: String, CaseIterable, Identifiable {
     case copy = "复制当前轮盘"
-    case original = "六项基础工具"
+    case original = "五项基础工具"
     case developer = "开发与文件"
     case editing = "文本编辑"
     case productivity = "日常效率"
@@ -444,16 +444,15 @@ enum Preset: String, CaseIterable, Identifiable {
         case .editing: return KeyChord.editorActions()
         case .windows: return WindowPlacement.preset()
         case .productivity:
-            return [RingAction(kind: .screenshot), RingAction(kind: .recentFiles),
+            return [RingAction.clipboardShot(), RingAction(kind: .recentFiles),
                     RingAction(kind: .favorites), RingAction(kind: .browser),
-                    RingAction(kind: .clipboardHistory), RingAction(kind: .captureClipboard)]
+                    RingAction(kind: .clipboardHistory)]
         case .developer:
-            return [RingAction(kind: .screenshot),
+            return [RingAction.clipboardShot(),
                     RingAction(kind: .group, name: "常用目录", symbol: "folder"),
                     RingAction(kind: .terminal, name: "终端"),
                     RingAction(kind: .browser),
-                    RingAction(kind: .folder, name: "应用程序", symbol: "app", target: "/Applications"),
-                    RingAction(kind: .captureClipboard)]
+                    RingAction(kind: .folder, name: "应用程序", symbol: "app", target: "/Applications")]
         }
     }
 }

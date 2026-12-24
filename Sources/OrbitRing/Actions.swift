@@ -1,7 +1,7 @@
 import AppKit
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
-    case screenshot, captureClipboard, window, clipboardHistory, recentFiles, favorites, textTools
+    case captureClipboard, screenshot, window, clipboardHistory, recentFiles, favorites, textTools
     case folder, terminal, application, browser, website, keyPress, shortcut, plugin, trash, group, unassigned
 
     var id: String { rawValue }
@@ -17,8 +17,8 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .screenshot: return "选区截图"
-        case .captureClipboard: return "截到剪贴板"
+        case .screenshot: return "截图存桌面"
+        case .captureClipboard: return "截图到剪贴板"
         case .window: return "窗口管理"
         case .favorites: return ToolSection.favorites.title
         case .recentFiles: return ToolSection.recent.title
@@ -40,8 +40,8 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .screenshot: return "camera.viewfinder"
-        case .captureClipboard: return "doc.on.clipboard"
+        case .screenshot: return "square.and.arrow.down"
+        case .captureClipboard: return "camera.viewfinder"
         case .window: return "macwindow"
         case .favorites: return ToolSection.favorites.icon
         case .recentFiles: return ToolSection.recent.icon
@@ -165,15 +165,19 @@ struct RingAction: Codable, Identifiable, Equatable {
         return RingAction(kind: .folder, target: url.path)
     }
 
+    // Keep the two serialized action kinds distinct so existing profiles retain their destination.
+    static func clipboardShot(id: UUID = UUID()) -> RingAction {
+        RingAction(id: id, kind: .captureClipboard, name: "选区截图", symbol: "camera.viewfinder")
+    }
+
     static let defaults: [RingAction] = [
-        RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB101")!, kind: .screenshot),
-        RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB102")!, kind: .folder,
-                   name: "下载", symbol: "tray.and.arrow.down", target: "~/Downloads"),
         RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB103")!, kind: .terminal, name: "终端"),
+        clipboardShot(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB106")!),
         RingAction(id: originalBrowserSlot, kind: .browser),
         RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB105")!, kind: .folder,
                    name: "访达", target: "~"),
-        RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB106")!, kind: .captureClipboard)
+        RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB102")!, kind: .folder,
+                   name: "下载", symbol: "tray.and.arrow.down", target: "~/Downloads")
     ]
 
     fileprivate var value: String { target.trimmingCharacters(in: .whitespacesAndNewlines) }

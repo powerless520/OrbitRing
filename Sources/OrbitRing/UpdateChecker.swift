@@ -38,7 +38,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
 @MainActor
 final class UpdateChecker: ObservableObject {
     @Published private(set) var checking = false
-    var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.5.2" }
+    var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.5.3" }
 
     func check() {
         guard !checking else { return }

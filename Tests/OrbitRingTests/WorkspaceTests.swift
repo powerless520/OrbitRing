@@ -154,7 +154,7 @@ final class WheelGestureTests: XCTestCase {
         wheel.track(point(-.pi/2, radius: 120), time: 0.1)
         wheel.track(point(-.pi/2, radius: 120), time: 1)
         XCTAssertNil(wheel.aim.branch)
-        XCTAssertEqual(wheel.selection?.kind, .screenshot)
+        XCTAssertEqual(wheel.selection?.kind, .captureClipboard)
         wheel.track(point(-.pi/2, radius: 290), time: 2)
         XCTAssertNil(wheel.selection)
     }

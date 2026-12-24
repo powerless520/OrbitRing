@@ -81,7 +81,7 @@ struct PreferencesEditor: View {
             HStack {
                 Button("恢复默认轮盘") { confirmRestore = true }
                     .buttonStyle(.plain).foregroundStyle(Color.secondaryInk)
-                    .alert("恢复六个默认分区？", isPresented: $confirmRestore) {
+                    .alert("恢复五个默认分区？", isPresented: $confirmRestore) {
                         Button("取消", role: .cancel) { }
                         Button("恢复", role: .destructive) { model.restoreWheel() }
                     } message: {

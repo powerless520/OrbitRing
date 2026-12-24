@@ -83,6 +83,7 @@ final class BrowserTests: XCTestCase {
         let storage = UserDefaults(suiteName: suite)!
         defer { storage.removePersistentDomain(forName: suite) }
         var old = Configuration()
+        old.actions.swapAt(2, 3) // In the legacy layout the browser occupied the fourth slot.
         let slot = RingAction.originalBrowserSlot
         old.actions[3] = RingAction(id: slot, kind: .application, name: "常用", symbol: "star", target: safari.url.path)
         old.actions[4] = RingAction(kind: .application, name: "自定义", target: safari.url.path)
@@ -103,6 +104,7 @@ final class BrowserTests: XCTestCase {
 
     func testArchiveKeepsExplicitBrowsersAndImportsOldNestedPresets() throws {
         var profile = WheelProfile.original()
+        profile.actions.swapAt(2, 3)
         profile.actions[3] = RingAction(kind: .group)
         profile.actions[3].children?[1] = RingAction(kind: .application, name: "浏览器", symbol: "safari",
                                                     target: safari.url.path)
