@@ -50,6 +50,7 @@ namespace OrbitRing
             var chooser = Choice(options, index + 1, i => {
                 if (i == 0) { Render(); return; }
                 var selectedAction = entries[i-1];
+                RecordEdit();
                 if (item.name == "" || (index >= 0 && item.name == entries[index].Label))
                     item.name = selectedAction.Label;
                 item.target = selectedAction.Key;
@@ -119,7 +120,7 @@ namespace OrbitRing
             Gap(Button("导出", () => ExportPlugin(plugin)), 0, 7),
             Gap(Button("卸载", () => {
                 if (!Confirm("卸载「" + plugin.name + "」？相关分区会保留位置并标记为待配置。")) return;
-                StopPlugin(); model.RemovePlugin(plugin.id); Changed(); Render();
+                StopPlugin(); history.Reset(); model.RemovePlugin(plugin.id); Changed(); Render();
             }), 0, 7)));
             info.Children.Add(Gap(Body(plugin.id + "    ·    修订 " + plugin.revision + "    ·    " + plugin.commands.Count + " 个动作"), 5));
             info.Children.Add(Gap(Body("当前目标 · " + model.Active.name + " / " + (group == null ? "" : group.Label + " / ") + Items[selected].Label), 11));
@@ -157,6 +158,7 @@ namespace OrbitRing
             var action = old.ChangeType("plugin");
             action.target = installed.manifest.id + "/" + command.id;
             if (action.name == "") action.name = command.name;
+            RecordEdit();
             Items[selected] = action;
             page = Page.Editor; Changed(); Render();
         }
@@ -190,7 +192,7 @@ namespace OrbitRing
             main.Children.Add(Gap(Line(Button(editor == null ? "取消" : "返回编辑", () => dialog.DialogResult = false),
                 Gap(Button(replacing ? "确认替换" : "安装插件", () => dialog.DialogResult = true, true), 0, 8)), 16));
             if (dialog.ShowDialog() != true) return false;
-            StopPlugin(); model.Install(plugin); pluginID = plugin.id;
+            StopPlugin(); history.Reset(); model.Install(plugin); pluginID = plugin.id;
             Changed(); Render(); Note("插件已安装。启用后即可绑定分区。");
             return true;
         }

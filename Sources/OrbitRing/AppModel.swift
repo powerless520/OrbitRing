@@ -13,7 +13,9 @@ final class AppModel: ObservableObject {
             synchronize()
         }
     }
-    @Published var selected = 0
+    @Published var selected = 0 {
+        didSet { if selected != oldValue { endTyping() } }
+    }
     @Published private(set) var editingID: UUID
     @Published private(set) var parentID: UUID?
     @Published var drop: PendingDrop?
@@ -275,9 +277,85 @@ final class AppModel: ObservableObject {
     var parentIndex: Int? { editingProfile.actions.firstIndex { $0.id == parentID && $0.kind == .group } }
     var parent: RingAction? { parentIndex.map { editingProfile.actions[$0] } }
 
+    // Restore only the wheel, leaving application rules, permissions and settings intact.
+    private struct WheelEdit {
+        let actions: [RingAction]
+        let parent: UUID?
+        let selection: Int
+    }
+    private var past: [WheelEdit] = []
+    private var future: [WheelEdit] = []
+    private var typing: String?
+    var acceptsWheelShortcuts: Bool {
+        page == .wheel && !localInputActive && !overlay.isPreview && drop == nil
+    }
+    var canUndoEdit: Bool { !past.isEmpty }
+    var canRedoEdit: Bool { !future.isEmpty }
+
+    private var snapshot: WheelEdit {
+        WheelEdit(actions: editingProfile.actions, parent: parentID, selection: selected)
+    }
+
+    func endTyping() { typing = nil }
+
+    func clearWheelHistory() {
+        if canUndoEdit || canRedoEdit { objectWillChange.send() }
+        past.removeAll()
+        future.removeAll()
+        endTyping()
+    }
+
+    private func recordEdit(field: String? = nil) {
+        if let field, field == typing { return }
+        typing = field
+        if past.count == 32 { past.removeFirst() }
+        past.append(snapshot)
+        future.removeAll()
+    }
+
+    func restoreEdit(redo: Bool) {
+        let current = snapshot
+        let target: WheelEdit
+        if redo {
+            guard let entry = future.popLast() else { return }
+            past.append(current)
+            target = entry
+        } else {
+            guard let entry = past.popLast() else { return }
+            future.append(current)
+            target = entry
+        }
+        endTyping()
+        drop = nil
+        selected = 0
+        parentID = nil
+        let index = profileIndex
+        config.profiles[index].actions = target.actions
+        parentID = target.parent
+        selected = target.selection
+        showToast(redo ? "已重做分区编辑" : "已撤销分区编辑")
+    }
+
+    // Consecutive keystrokes in one text field constitute one wheel edit.
+    private func typingField(for updated: [RingAction]) -> String? {
+        let old = items
+        guard old.indices.contains(selected), old.count == updated.count,
+              old[selected].id == updated[selected].id else { return nil }
+        var copy = old
+        let key = old[selected].id.uuidString
+        copy[selected].name = updated[selected].name
+        if copy == updated { return key + "/name" }
+        copy = old
+        copy[selected].target = updated[selected].target
+        return copy == updated ? key + "/target" : nil
+    }
+
     var items: [RingAction] {
         get { parent?.children ?? editingProfile.actions }
         set {
+            guard items != newValue else { return }
+            recordEdit(field: typingField(for: newValue))
+            if selected >= newValue.count { selected = max(0, newValue.count - 1) }
             let index = profileIndex
             if let group = parentIndex {
                 config.profiles[index].actions[group].children = newValue
@@ -287,6 +365,7 @@ final class AppModel: ObservableObject {
 
     func edit(_ id: UUID) {
         guard config.profiles.contains(where: { $0.id == id }) else { return }
+        if id != editingID { clearWheelHistory() }
         selected = 0
         parentID = nil
         editingID = id
@@ -353,10 +432,18 @@ final class AppModel: ObservableObject {
         selected = items.count - 1
     }
 
+    func duplicateAction() {
+        let index = selected
+        guard items.count < Configuration.capacity.upperBound, items.indices.contains(index) else { return }
+        let copy = items[index].duplicate()
+        items.insert(copy, at: index + 1)
+        selected = index + 1
+        showToast("已复制到第 \(selected + 1) 个分区，可独立修改")
+    }
+
     func removeAction() {
         let index = selected
         guard items.count > Configuration.capacity.lowerBound, items.indices.contains(index) else { return }
-        selected = min(index, items.count - 2)
         items.remove(at: index)
     }
 
@@ -394,9 +481,11 @@ final class AppModel: ObservableObject {
     }
 
     func restoreWheel() {
+        recordEdit()
         selected = 0
         parentID = nil
-        items = RingAction.defaults.map { $0.duplicate() }
+        let index = profileIndex
+        config.profiles[index].actions = RingAction.defaults.map { $0.duplicate() }
         showToast("当前轮盘已恢复默认分区")
     }
 
@@ -411,6 +500,7 @@ final class AppModel: ObservableObject {
     }
 
     private func detachMissing(id: String, keeping commands: Set<String>) {
+        clearWheelHistory()
         func updated(_ action: RingAction) -> RingAction {
             if action.kind == .plugin, let reference = PluginManifest.reference(action.target),
                reference.plugin == id, !commands.contains(reference.command) {

@@ -16,7 +16,10 @@ final class PluginTests: XCTestCase {
         let generated = try PluginManifest.read(from: shared.appendingPathComponent("FromWindows.plugin.json"))
         XCTAssertEqual(original, generated)
         XCTAssertEqual(try PluginManifest.decode(original.encoded()), original)
-        let developer = try plugin("Developer")
+        let input = ProcessInfo.processInfo.environment["ORBIT_PLUGIN_INPUT"]
+        let url = input.map { URL(fileURLWithPath: $0) } ?? shared.appendingPathComponent("Plugins/Developer.plugin.json")
+        let developer = try PluginManifest.read(from: url)
+        XCTAssertEqual(developer, try plugin("Developer"))
         XCTAssertEqual(developer.slots, ["editor"])
         var installed = InstalledPlugin(manifest: developer)
         installed.enabled = true
@@ -27,6 +30,43 @@ final class PluginTests: XCTestCase {
         }
         if let file = ProcessInfo.processInfo.environment["ORBIT_PLUGIN_OUTPUT"] {
             try bytes.write(to: URL(fileURLWithPath: file))
+        }
+    }
+
+    func testSharedPluginCases() throws {
+        typealias Object = [String: Any]
+        let data = try Data(contentsOf: shared.appendingPathComponent("Fixtures/plugins.json"))
+        let cases = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [Object])
+        let template = try plugin("Desk").encoded()
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: template) as? Object)
+        for row in cases {
+            let name = try XCTUnwrap(row["name"] as? String)
+            let steps = try XCTUnwrap(row["steps"] as? [Object])
+            let valid = try XCTUnwrap(row["valid"] as? Bool)
+            root["commands"] = [["id": "test", "name": "Test", "steps": steps] as Object]
+            let bytes = try JSONSerialization.data(withJSONObject: root)
+            if !valid {
+                XCTAssertThrowsError(try PluginManifest.decode(bytes), name)
+                continue
+            }
+            let file = try PluginManifest.decode(bytes)
+            XCTAssertEqual(try PluginManifest.decode(file.encoded()), file, name)
+            var entry = InstalledPlugin(manifest: file)
+            entry.enabled = true
+            let app = "/Applications/Local.app"
+            if file.slots.contains("editor") { entry.bindings["editor"] = app }
+            let plan = try entry.plan("test", exists: { _ in true })
+            XCTAssertEqual(plan.count, steps.count, name)
+            for (operation, step) in zip(plan, file.commands[0].steps) {
+                switch operation {
+                case .delay(let ms):
+                    XCTAssertEqual(step.kind, .wait, name)
+                    XCTAssertEqual(String(ms), step.value, name)
+                case .open(let kind, let target):
+                    XCTAssertEqual(kind.rawValue, step.kind.rawValue, name)
+                    XCTAssertEqual(target, step.kind == .application ? app : step.value, name)
+                }
+            }
         }
     }
 
@@ -129,6 +169,20 @@ final class PluginTests: XCTestCase {
         }
         do { try await task.value; XCTFail("expected cancellation") } catch is CancellationError {}
         XCTAssertEqual(log, [.folder])
+    }
+
+    @MainActor
+    func testCancellationDuringLastAction() async throws {
+        let task = Task { @MainActor in
+            try await PluginLibrary.execute([.open(.browser, "")]) { item in
+                XCTAssertEqual(item.kind, .browser)
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        do {
+            try await task.value
+            XCTFail("final action ignored cancellation")
+        } catch is CancellationError {}
     }
 
     func testReinstallationDisablesAndUninstallationUnbindsNestedMenus() async throws {

@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(OrbitCore)
-import OrbitCore
-#endif
 
 /// A single portable layout. Never import bindings, permission state, or default selection.
 struct ProfileArchive: Codable {
@@ -35,28 +32,6 @@ struct ProfileArchive: Codable {
         }
     }
 
-    #if canImport(OrbitCore)
-    private enum Operation: UInt32 { case importMac = 2, exportPortable, uniqueName }
-
-    private static func transform(_ operation: Operation, _ bytes: Data) throws -> Data {
-        guard bytes.count <= 4 * 1024 * 1024 else { throw Issue.tooLarge }
-        let capacity = operation == .uniqueName ? 512 : limit
-        var result = Data(count: capacity)
-        let length = bytes.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
-            result.withUnsafeMutableBytes { (destination: UnsafeMutableRawBufferPointer) in
-                orbit_v1_config(operation.rawValue, source.bindMemory(to: UInt8.self).baseAddress,
-                                UInt32(source.count), destination.bindMemory(to: UInt8.self).baseAddress,
-                                UInt32(destination.count))
-            }
-        }
-        if length == -2 { throw Issue.unsupported }
-        if length == -3 { throw Issue.tooLarge }
-        guard length > 0, Int(length) <= capacity else { throw Issue.invalid }
-        result.count = Int(length)
-        return result
-    }
-    #endif
-
     static func encode(_ source: WheelProfile, home: String = NSHomeDirectory(), crossPlatform: Bool = false) throws -> Data {
         try validate(source)
         var portable = source
@@ -65,7 +40,7 @@ struct ProfileArchive: Codable {
             #if canImport(OrbitCore)
             if GestureEngine.rust {
                 let archive = Self(format: "OrbitRing", version: 7, profile: portable, platform: "macOS", portable: true)
-                return try transform(.exportPortable, JSONEncoder().encode(archive))
+                return try CoreConfig.transform(.exportPortable, JSONEncoder().encode(archive))
             }
             #endif
             portable.actions = portable.actions.map(shared)
@@ -101,7 +76,7 @@ struct ProfileArchive: Codable {
         guard data.count <= limit else { throw Issue.tooLarge }
         var input = data
         #if canImport(OrbitCore)
-        if GestureEngine.rust { input = try transform(.importMac, data) }
+        if GestureEngine.rust { input = try CoreConfig.transform(.importMac, data) }
         #endif
         let decoded = try? JSONDecoder().decode(Self.self, from: input)
         guard let archive = decoded ?? (GestureEngine.rust ? nil : recoverForeignActions(input)),
@@ -133,7 +108,7 @@ struct ProfileArchive: Codable {
         #if canImport(OrbitCore)
         if GestureEngine.rust && sharedFormat {
             let names = try JSONEncoder().encode([requested] + existing.map(\.name))
-            let result = try transform(.uniqueName, names)
+            let result = try CoreConfig.transform(.uniqueName, names)
             guard let name = String(data: result, encoding: .utf8) else { throw Issue.invalid }
             return name
         }

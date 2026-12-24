@@ -61,7 +61,7 @@ fn valid_id(text: &str) -> bool {
         })
 }
 
-fn forbidden(c: char) -> bool {
+pub(crate) fn forbidden(c: char) -> bool {
     matches!(
         get_general_category(c),
         GeneralCategory::Control
@@ -78,7 +78,7 @@ fn label(text: &str, limit: usize) -> bool {
             .all(|c| matches!(c, '\u{200c}' | '\u{200d}') || !forbidden(c))
 }
 
-fn website(text: &str) -> bool {
+pub(crate) fn website(text: &str) -> bool {
     let Some((scheme, rest)) = text.split_once("://") else {
         return false;
     };

@@ -15,9 +15,18 @@ typedef struct {
     double turn_distance;
 } OrbitInput;
 
+typedef struct {
+    uint32_t count, index, phase, waited_ms;
+} OrbitWorkflow;
+
+// phase: 0 ready, 1 opening, 2 waiting, 3 complete, 4 failed, 5 cancelled, 6 invalid.
+// event: 0 begin (delay_ms > 0 for wait), 1 success, 2 failure, 3 cancel.
+OrbitWorkflow orbit_v1_workflow(OrbitWorkflow state, uint32_t event, uint32_t index, uint32_t delay_ms);
 uint32_t orbit_abi_version(void);
 // UTF-8 bytes, no terminator. Input and output are borrowed, non-overlapping.
 // 1 Windows import, 2 Mac import, 3 portable export, 4 unique name.
+// 5 read plugin file, 6 encode manifest, 7 plan command. Plugin errors
+// -10 metadata, -11 command, -12 step, -13 duration, -14 unavailable.
 // Returns length (capacity 0 queries it), or -1 invalid, -2 unsupported,
 // -3 too large, -4 insufficient space. Failures never write partial data.
 int32_t orbit_v1_config(uint32_t op, const uint8_t *input, uint32_t len,

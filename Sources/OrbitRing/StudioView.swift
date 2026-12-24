@@ -144,7 +144,7 @@ private struct AccessButton: View {
 
 private struct WheelCanvas: View {
     @ObservedObject var model: AppModel
-    @State private var dragTarget: Int?
+    @GestureState private var dragTarget: Int? = nil
     private var hint: Color {
         switch model.config.look.theme {
         case .glass: return Color.ink.opacity(0.82)
@@ -167,11 +167,10 @@ private struct WheelCanvas: View {
             model.audio.hover(index)
         }
         .simultaneousGesture(DragGesture(minimumDistance: 6)
-            .onChanged { event in
-                if hit(event.startLocation) != nil { dragTarget = hit(event.location) }
+            .updating($dragTarget) { event, target, _ in
+                if hit(event.startLocation) != nil { target = hit(event.location) }
             }
             .onEnded { event in
-                dragTarget = nil
                 if let from = hit(event.startLocation), let to = hit(event.location) { model.swap(from, to) }
             })
         .dropDestination(for: URL.self) { urls, point in

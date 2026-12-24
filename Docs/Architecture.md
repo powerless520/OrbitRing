@@ -1,6 +1,6 @@
 # 原生客户端与 Rust 核心的边界
 
-常规构建继续使用平台原生算法。第二阶段的可选构建把方向、轮盘尺寸、划选资格与逐帧手势状态交给 [Rust 核心](../Core/crates/orbit-core/src/lib.rs)。[Windows 桥接](../Windows/RustCore.cs)与 [Swift 桥接](../Sources/OrbitRing/WheelGesture.swift)按值传递手势数据，并在方案导入导出时借用 UTF-8 缓冲区，详见[接口约定](FFI.md)和[迁移顺序](RustMigration.md)。
+常规构建继续使用平台原生算法。第二阶段的可选构建把方向、轮盘尺寸、划选资格与逐帧手势状态交给 [Rust 核心](../Core/crates/orbit-core/src/lib.rs)。[Windows 桥接](../Windows/RustCore.cs)与 [Swift 桥接](../Sources/OrbitRing/WheelGesture.swift)按值传递手势和工作流状态，在处理方案和插件时借用 UTF-8 缓冲区，详见[接口约定](FFI.md)和[迁移顺序](RustMigration.md)。
 
 | 输入或职责 | Windows | macOS | 迁移方向 |
 | --- | --- | --- | --- |
@@ -11,8 +11,10 @@
 | 转向与二级划选 | Aim 在唤起时复制参数 | WheelGesture 在唤起时复制参数 | Rust 按转折点计算子项。原生引擎保留可调悬停 |
 | 快速划选 | WheelMotion.Flick、ReleaseFlick | Flick.qualifies、directSelection | 核心判断资格和目标，平台保留前台与屏幕检查 |
 | 方案交换 | Archive、ProfileText | ProfileArchive | Rust 处理共享 v7、历史方案转移、NFC 长度和重名。平台负责本地 ID、应用绑定及导入确认 |
+| 轮盘编辑 | Studio、WheelHistory、WheelMotion | ActionEditor、AppModel、WheelCanvas | 平台端保留最近 32 次分区编辑及选中位置，使用同一套方向计算。历史不进入方案或持久化设置 |
 | 保存与恢复 | SettingsWriter | ConfigurationSaver | 本地持久化继续独立，保留恢复提示与旧数据 |
-| 动作和插件 | Native.Run、Plugins | Actions、PluginManifest | 后续共享规则，动作授权、执行和取消留在平台端 |
+| 插件清单 | Plugin、InstalledPlugin | PluginManifest、InstalledPlugin | Rust 校验 v1 清单和选定动作。平台在第一步前解析全部本机绑定 |
+| 工作流 | PluginFlow、Native.Run | PluginLibrary、ActionRunner | Rust 推进步骤及等待、失败、取消状态。平台负责授权、计时、取消信号和实际执行 |
 
 ## 已确认的差异
 

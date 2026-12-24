@@ -44,6 +44,25 @@ namespace OrbitRing
             kind == "browser" ? "打开默认浏览器" : Sector.Titles[kind] + "   " + value;
     }
 
+    // Immutable after preflight. A wait never becomes a launchable wheel sector.
+    internal sealed class PluginOperation
+    {
+        public string Kind { get; }
+        public string Target { get; }
+        public int Delay { get; }
+
+        public PluginOperation(PluginStep step, Func<string, string> binding, Func<string, bool> exists)
+        {
+            Delay = step.Validate();
+            Kind = step.kind;
+            Target = step.value;
+            if (Kind != "application") return;
+            Target = LocalApp.Canonical(binding(step.value));
+            if (Target == null || !exists(Target))
+                throw new InvalidDataException("请先选择有效的本机应用 · " + step.value);
+        }
+    }
+
     [DataContract]
     internal sealed class PluginCommand
     {
@@ -63,9 +82,20 @@ namespace OrbitRing
         [DataMember] public int revision = 0;
         [DataMember] public List<PluginCommand> commands = null;
 
-        internal static bool Unsafe(string value) =>
-            value.Any(c => char.IsControl(c) || Char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format ||
-                c == '\u2028' || c == '\u2029');
+        internal static bool Unsafe(string value)
+        {
+            for (int i = 0; i < value.Length; i++) {
+                char c = value[i];
+                if (char.IsControl(c) || c == '\u2028' || c == '\u2029' ||
+                    System.Globalization.CharUnicodeInfo.GetUnicodeCategory(value, i) == System.Globalization.UnicodeCategory.Format)
+                    return true;
+                if (char.IsSurrogate(c)) {
+                    if (!char.IsSurrogatePair(value, i)) return true;
+                    i++;
+                }
+            }
+            return false;
+        }
 
         internal static bool Token(string value) => value != null && Regex.IsMatch(value, @"\A[a-z][a-z0-9_-]{0,31}\z");
         private static bool Caption(string value) =>
@@ -79,8 +109,32 @@ namespace OrbitRing
         public IEnumerable<string> Slots => commands.SelectMany(c => c.steps)
             .Where(s => s.kind == "application").Select(s => s.value).Distinct();
 
+        [DataContract]
+        private sealed class PlanRequest
+        {
+            [DataMember] public Plugin manifest;
+            [DataMember] public string command;
+        }
+
+        internal List<PluginStep> Steps(string commandID)
+        {
+            if (RustCore.Enabled) {
+                var request = new PlanRequest { manifest = this, command = commandID };
+                var bytes = RustCore.Config(RustCore.ConfigOp.PlanCommand, Json.Write(request));
+                return Json.Read<List<PluginStep>>(bytes, Limit);
+            }
+            Validate();
+            var command = commands.FirstOrDefault(c => c.id == commandID);
+            if (command == null) throw new InvalidDataException("找不到此插件动作，请重新绑定。");
+            return command.steps;
+        }
+
         public void Validate()
         {
+            if (RustCore.Enabled) {
+                RustCore.Config(RustCore.ConfigOp.EncodePlugin, Json.Write(this));
+                return;
+            }
             if (format != "OrbitRingPlugin" || version != 1 || !Identifier(id) || !Caption(name) ||
                 revision < 1 || revision > 999999 || commands == null || commands.Count < 1 || commands.Count > 12)
                 throw new InvalidDataException("插件格式、标识、名称、修订号或动作数量无效。");
@@ -113,8 +167,10 @@ namespace OrbitRing
         {
             if (source == null || source.Length == 0 || source.Length > Limit)
                 throw new InvalidDataException("插件文件应为 1 到 65536 字节。");
-            if (source.Take(3).SequenceEqual(new byte[] { 239, 187, 191 })) source = source.Skip(3).ToArray();
             try {
+                if (RustCore.Enabled)
+                    return Json.Read<Plugin>(RustCore.Config(RustCore.ConfigOp.ReadPlugin, source), Limit);
+                if (source.Take(3).SequenceEqual(new byte[] { 239, 187, 191 })) source = source.Skip(3).ToArray();
                 var document = new XmlDocument { XmlResolver = null };
                 using (var reader = JsonReaderWriterFactory.CreateJsonReader(source,
                     new XmlDictionaryReaderQuotas { MaxDepth = 10, MaxStringContentLength = Limit, MaxArrayLength = 128 }))
@@ -141,6 +197,7 @@ namespace OrbitRing
 
         public byte[] Export()
         {
+            if (RustCore.Enabled) return RustCore.Config(RustCore.ConfigOp.EncodePlugin, Json.Write(this));
             Validate();
             var bytes = Json.Write(this);
             if (bytes.Length > Limit) throw new InvalidDataException("导出内容超过 64 KB。");
@@ -184,23 +241,21 @@ namespace OrbitRing
                 if (manifest == null || bindings == null) return false;
                 try { manifest.Validate(); }
                 catch (InvalidDataException) { return false; }
-                return bindings.All(kv => manifest.Slots.Contains(kv.Key) && LocalApp.Canonical(kv.Value) != null);
+                return ValidBindings;
             }
         }
 
-        public List<Sector> Plan(string commandID, Func<string, bool> exists)
+        private bool ValidBindings => bindings != null &&
+            bindings.All(kv => manifest.Slots.Contains(kv.Key) && LocalApp.Canonical(kv.Value) != null);
+
+        public List<PluginOperation> Plan(string commandID, Func<string, bool> exists)
         {
-            if (!enabled || !Valid) throw new InvalidDataException("插件未启用或内容无效，请在插件管理中检查。");
-            var command = manifest.commands.FirstOrDefault(c => c.id == commandID);
-            if (command == null) throw new InvalidDataException("找不到此插件动作，请重新绑定。");
-            var plan = new List<Sector>();
-            foreach (var step in command.steps) {
-                string target = step.value;
-                if (step.kind == "application" && (!bindings.TryGetValue(step.value, out target) || !exists(target)))
-                    throw new InvalidDataException("请先在插件管理中绑定本机应用 · " + step.value);
-                plan.Add(new Sector(step.kind, "", target));
-            }
-            return plan;
+            if (!enabled || manifest == null) throw new InvalidDataException("插件未启用或内容无效，请在插件管理中检查。");
+            var steps = manifest.Steps(commandID);
+            if (!ValidBindings) throw new InvalidDataException("本机应用绑定无效，请重新选择。");
+            // Materialize every target now. No partial dispatch if a later slot is missing.
+            return steps.Select(step => new PluginOperation(step,
+                slot => bindings.TryGetValue(slot, out var path) ? path : null, exists)).ToList();
         }
     }
 
@@ -209,6 +264,7 @@ namespace OrbitRing
         public static async Task Run(Settings settings, string reference, Func<string, bool> exists,
             Action<Sector> dispatch, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             if (!Plugin.Reference(reference)) throw new InvalidDataException("请选择插件动作。");
             string[] ids = reference.Split('/');
             var installed = settings.plugins.FirstOrDefault(p => p.manifest.id == ids[0]);
@@ -216,17 +272,40 @@ namespace OrbitRing
             await Execute(installed.Plan(ids[1], exists), dispatch, token);
         }
 
-        internal static async Task Execute(IList<Sector> steps, Action<Sector> dispatch, CancellationToken token)
+        internal static async Task Execute(IReadOnlyList<PluginOperation> steps, Action<Sector> dispatch, CancellationToken token,
+                                           int startingAt = 0)
         {
-            for (int i = 0; i < steps.Count; ++i) {
-                token.ThrowIfCancellationRequested();
-                var item = steps[i];
-                if (item.kind == "wait") await Task.Delay(int.Parse(item.target), token);
-                else {
-                    try { dispatch(item); }
-                    catch (Exception ex) { throw new InvalidOperationException("第 " + (i+1) + " 步失败 · " + ex.Message, ex); }
-                    await Task.Yield();
+            if (steps.Count < 1 || steps.Count > 8) throw new InvalidDataException("工作流步骤数量无效。");
+            var state = new RustCore.Workflow { Count = (uint)steps.Count };
+            while (state.Index < state.Count) {
+                uint index = state.Index;
+                var item = steps[(int)index];
+                int delay = item.Delay;
+                try {
+                    token.ThrowIfCancellationRequested();
+                    if (RustCore.Enabled) {
+                        state = RustCore.Advance(state, RustCore.Event.Begin, index, (uint)delay);
+                        if (state.Phase != (delay > 0 ? RustCore.Phase.Waiting : RustCore.Phase.Opening))
+                            throw new InvalidDataException("工作流步骤状态无效。");
+                    }
+                    if (delay > 0) await Task.Delay(delay, token);
+                    else {
+                        dispatch(new Sector(item.Kind, "", item.Target));
+                        await Task.Yield();
+                    }
+                    token.ThrowIfCancellationRequested();
+                } catch (OperationCanceledException) {
+                    if (RustCore.Enabled) RustCore.Advance(state, RustCore.Event.Cancel, index);
+                    throw;
+                } catch (Exception ex) {
+                    if (RustCore.Enabled) state = RustCore.Advance(state, RustCore.Event.Failure, index);
+                    throw new InvalidOperationException("第 " + (startingAt + (int)state.Index + 1) + " 步失败 · " + ex.Message, ex);
                 }
+                if (!RustCore.Enabled) { state.Index++; continue; }
+                state = RustCore.Advance(state, RustCore.Event.Success, index);
+                if (state.Phase == RustCore.Phase.Complete && state.Index == state.Count) return;
+                if (state.Phase != RustCore.Phase.Ready || state.Index != index + 1)
+                    throw new InvalidDataException("工作流状态无效，已停止。");
             }
         }
     }

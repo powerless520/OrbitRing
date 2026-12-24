@@ -5,6 +5,15 @@ namespace OrbitRing
     // Distances are in DIPs. A shifted ring always requires an actual hit inside its bounds.
     internal static class WheelMotion
     {
+        // Editor coordinates are relative to the dial center. Unlike a global
+        // gesture, an editor drag may never select beyond the visible wheel.
+        public static int EditorHit(double x, double y, double diameter, int count)
+        {
+            double radius = Math.Sqrt(x * x + y * y);
+            return count >= 3 && count <= 8 && diameter > 0 && radius > diameter * .17 && radius <= diameter * .5
+                ? Aim.Direction(x / diameter, y / diameter, count, -1, diameter) : -1;
+        }
+
         public static double SpanFactor(bool hasGroup) => hasGroup ? 1.64 : 1.08;
 
         public static double Fit(double size, double spanFactor, double width, double height, double clearance)

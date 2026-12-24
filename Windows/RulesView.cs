@@ -64,6 +64,7 @@ namespace OrbitRing
                 if (i > browsers.Count) return;
                 var browser = i == 0 ? null : browsers[i - 1];
                 string previous = browsers.FirstOrDefault(b => LocalApp.Comparer.Equals(b.Path, current))?.Name;
+                RecordEdit();
                 item.ChooseBrowser(browser?.Path, browser?.Name, previous);
                 Changed(); Render();
             }, 245);

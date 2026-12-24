@@ -25,12 +25,14 @@ namespace OrbitRing
         private enum Page { Editor, Rules, Appearance, Audio, Preferences, Plugins }
         private Page page;
         private readonly CuePlayer audio;
+        private readonly WheelHistory history = new WheelHistory();
+        private Button undoButton, redoButton;
         private Sector group;
         private int selected;
         private Dial dial;
         private bool previewing;
         public bool Exiting;
-        public bool Busy => previewing || modal || (IsActive && (page != Page.Editor || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBoxItem));
+        public bool Busy => previewing || modal || dial?.IsMouseCaptured == true || (IsActive && (page != Page.Editor || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBoxItem));
         private bool modal;
         private bool shelved;
         internal bool HasWorkspace => workspace.Children.Count != 0;
@@ -62,7 +64,7 @@ namespace OrbitRing
             frame.AppendChild(content);
             button.Template = new ControlTemplate(typeof(Button)) { VisualTree = frame };
             button.MouseEnter += (s, e) => button.Opacity = .75;
-            button.MouseLeave += (s, e) => button.Opacity = 1;
+            button.MouseLeave += (s, e) => button.Opacity = button.IsEnabled ? 1 : .42;
             button.Click += (s, e) => click();
             return button;
         }
@@ -136,10 +138,14 @@ namespace OrbitRing
             workspace.ColumnDefinitions.Add(new ColumnDefinition());
             status.Margin = new Thickness(24, 0, 24, 0);
             Grid.SetRow(status, 2); root.Children.Add(status);
+            PreviewKeyDown += EditorKey;
+            Deactivated += (s, e) => dial?.CancelDrag();
             Closing += (s, e) => {
                 if (Exiting) return;
                 e.Cancel = true;
                 Hide();
+                history.Reset();
+                undoButton = redoButton = null;
                 shelved = true;
                 workspace.Children.Clear();
                 dial = null;
@@ -155,12 +161,15 @@ namespace OrbitRing
         private readonly Action refreshStatus;
         public void Note(string text) { status.Text = text; }
         private void Changed() { save(); refreshStatus(); }
-        private void Reset() { group = null; selected = 0; Changed(); Render(); }
+        private void Reset() { history.SwitchTo(model.Active); group = null; selected = 0; Changed(); Render(); }
         public void RefreshStatus() { refreshStatus(); }
 
         public void Render()
         {
             if (shelved) return;
+            history.EndTyping();
+            dial?.CancelDrag();
+            undoButton = redoButton = null;
             workspace.Children.Clear(); dial = null; refreshStatus();
             if (page == Page.Rules) { RenderRules(); return; }
             if (page == Page.Plugins) { RenderPlugins(); return; }
@@ -181,6 +190,7 @@ namespace OrbitRing
                 audio.Play(SoundSlot.Hover);
                 Render();
             };
+            if (page == Page.Editor) dial.Exchange = Swap;
             left.Children.Add(dial);
             var profile = Choice(model.profiles.Select(p => p.name), model.current, i => { model.current = i; Reset(); }, 165);
             var tools = Line(group == null ? (FrameworkElement)profile : Button("‹ 返回主轮盘", () => {
@@ -192,9 +202,12 @@ namespace OrbitRing
             var test = Button("试用轮盘", Preview, true);
             test.HorizontalAlignment = HorizontalAlignment.Right; test.VerticalAlignment = VerticalAlignment.Top;
             left.Children.Add(test);
-            var hint = Label("按住  " + triggers[model.trigger] + "    →    移动选择    →    松开执行",
+            var hint = Label(page == Page.Editor ? "拖动分区交换位置   ·   移出轮盘取消" :
+                "按住  " + triggers[model.trigger] + "    →    移动选择    →    松开执行",
                 14, model.look.IsDark ? Paint.Light : Paint.Muted, true);
-            hint.HorizontalAlignment = HorizontalAlignment.Center; hint.VerticalAlignment = VerticalAlignment.Bottom;
+            hint.HorizontalAlignment = page == Page.Editor && model.Active.PendingCount > 0
+                ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+            hint.VerticalAlignment = VerticalAlignment.Bottom;
             left.Children.Add(hint);
             int pending = model.Active.PendingCount;
             if (pending > 0 && page == Page.Editor) {
@@ -219,14 +232,24 @@ namespace OrbitRing
         private void Fields(StackPanel right)
         {
             var item = Items[selected];
-            right.Children.Add(Line(Label("编辑分区", 19, Paint.Dark, true), Gap(Label((selected+1).ToString("00"), 16, Paint.Accent, true), 0, 10),
-                Gap(Button("↶", () => Move(-1), false, 45), 0, 84), Gap(Button("↷", () => Move(1), false, 45), 0, 5)));
+            undoButton = Button("撤销", () => RestoreEdit(false), false, 50, 5);
+            redoButton = Button("重做", () => RestoreEdit(true), false, 50, 5);
+            undoButton.ToolTip = "撤销上一次分区编辑 (Ctrl+Z)";
+            redoButton.ToolTip = "重做分区编辑 (Ctrl+Y)";
+            RefreshHistory();
+            var previous = Button("←", () => Move(-1), false, 34, 4);
+            var next = Button("→", () => Move(1), false, 34, 4);
+            previous.ToolTip = "逆时针移动一个分区";
+            next.ToolTip = "顺时针移动一个分区";
+            right.Children.Add(Line(Label("编辑分区", 19, Paint.Dark, true), Gap(Label((selected+1).ToString("00"), 16, Paint.Accent, true), 0, 8),
+                Gap(undoButton, 0, 20), Gap(redoButton, 0, 4), Gap(previous, 0, 12), Gap(next, 0, 4)));
             right.Children.Add(Gap(Label("动作类型", 13, Paint.Muted), 15));
             var choices = Sector.Titles.Keys.Where(k => k != "group" || group == null).ToList();
             right.Children.Add(Gap(Choice(choices.Select(k => Sector.Titles[k]), choices.IndexOf(item.kind), i => {
                 string kind = choices[i];
                 if (kind == item.kind) return;
                 if (item.children != null && !Confirm("更换动作将移除所有子分区。继续吗？")) { Render(); return; }
+                RecordEdit();
                 Items[selected] = item.ChangeType(kind);
                 Changed(); Render();
             }, 314), 8));
@@ -239,15 +262,18 @@ namespace OrbitRing
                 right.Children.Add(Gap(Label(prompt, 13, Paint.Muted), 12));
                 bool browse = item.kind != "website";
                 var path = Input(item.target, text => {
+                    if (item.target == text.Trim()) return;
+                    RecordEdit("target");
                     item.target = text.Trim(); Changed(); Note(item.InvalidReason ?? "设置自动保存");
                 }, browse ? 240 : 314);
+                path.LostKeyboardFocus += (s, e) => history.EndTyping();
                 var line = Line(path);
                 if (browse) line.Children.Add(Gap(Button("选择…", () => Browse(item)), 0, 5));
                 right.Children.Add(Gap(line, 7));
             } else if (item.kind == "window") {
                 var options = Sector.Placements.Keys.ToList();
                 right.Children.Add(Gap(Choice(options.Select(k => Sector.Placements[k]), options.IndexOf(item.placement),
-                    i => { item.placement = options[i]; Changed(); Render(); }, 314), 13));
+                    i => { RecordEdit(); item.placement = options[i]; Changed(); Render(); }, 314), 13));
             } else if (!item.UsesBrowser) {
                 string help = item.kind == "screenshot" ? "拖动选择屏幕区域，截图将保存到桌面。" :
                     item.kind == "captureClipboard" ? "框选后按 Ctrl+V 粘贴，桌面不留文件。" :
@@ -256,17 +282,22 @@ namespace OrbitRing
                 right.Children.Add(Gap(Label(help, 12, Paint.Muted), 11));
             }
             right.Children.Add(Gap(Label("显示名称", 13, Paint.Muted), 12));
-            var field = Input(item.name, text => { item.name = text; dial.InvalidateVisual(); Changed(); }, 314);
+            var field = Input(item.name, text => {
+                if (text == item.name) return;
+                RecordEdit("name");
+                item.name = text; dial.InvalidateVisual(); Changed();
+            }, 314);
+            field.LostKeyboardFocus += (s, e) => history.EndTyping();
             field.MaxLength = 48;
             right.Children.Add(Gap(field, 8));
             if (item.children != null)
                 right.Children.Add(Gap(Button("编辑二级轮盘", () => { group = item; selected = 0; Render(); }, true), 16));
-            var reset = Button("默认图标", () => { item.symbol = ""; Changed(); Render(); });
+            var reset = Button("默认图标", () => { if (item.symbol == "") return; RecordEdit(); item.symbol = ""; Changed(); Render(); });
             right.Children.Add(Gap(Line(Label("图标", 13, Paint.Muted), Gap(reset, 0, 195)), 11));
             var icons = new UniformGrid { Rows = 2, Columns = 6 };
             foreach (var entry in Paint.Symbols) {
                 var key = entry.Key;
-                var icon = Button(entry.Value, () => { item.symbol = key; Changed(); Render(); },
+                var icon = Button(entry.Value, () => { if (item.symbol == key) return; RecordEdit(); item.symbol = key; Changed(); Render(); },
                     item.symbol == key, 47);
                 icon.FontFamily = new FontFamily("Segoe MDL2 Assets");
                 icon.FontSize = 16;
@@ -277,14 +308,23 @@ namespace OrbitRing
             right.Children.Add(icons);
 
             right.Children.Add(Gap(Label("调整布局  ·  " + Items.Count + " / 8", 13, Paint.Muted), 16));
-            right.Children.Add(Gap(Line(Button("＋ 添加分区", () => {
-                if (Items.Count >= 8) { Note("每层最多 8 个分区"); return; }
+            var add = Button("＋ 添加分区", () => {
+                if (Items.Count >= 8) return;
+                RecordEdit();
                 Items.Add(new Sector("unassigned")); selected = Items.Count - 1; Changed(); Render();
-            }), Gap(Button("移除此分区", () => {
-                if (Items.Count <= 3) { Note("每层至少保留 3 个分区"); return; }
-                if (!Confirm("从轮盘中移除「" + item.Label + "」？")) return;
+            }, false, 100, 6);
+            var duplicate = Button("复制分区", DuplicateSector, false, 100, 6);
+            duplicate.ToolTip = "沿顺时针方向插入副本，包含所有子分区 (Ctrl+D)";
+            var remove = Button("移除分区", () => {
+                if (Items.Count <= 3) return;
+                if (!Confirm("从轮盘中移除「" + item.Label + "」" + (item.children == null ? "" : "和全部子分区") + "？")) return;
+                RecordEdit();
                 Items.RemoveAt(selected); selected = Math.Min(selected, Items.Count-1); Changed(); Render();
-            }), 0, 9)), 8));
+            }, false, 100, 6);
+            EnableTool(add, Items.Count < 8);
+            EnableTool(duplicate, Items.Count < 8);
+            EnableTool(remove, Items.Count > 3);
+            right.Children.Add(Gap(Line(add, Gap(duplicate, 0, 7), Gap(remove, 0, 7)), 8));
             var last = Line(Button("重命名", Rename), Gap(Button("应用规则", ShowRules), 0, 7));
             if (model.Active != model.DefaultProfile)
                 last.Children.Add(Gap(Button("设为默认", () => SetDefault(model.Active), true), 0, 7));
@@ -347,11 +387,63 @@ namespace OrbitRing
             right.Children.Add(Gap(label, 26)); right.Children.Add(Gap(slider, 10));
         }
 
-        private void Move(int delta)
+        private static void EnableTool(Button button, bool enabled)
         {
-            int other = (selected + delta + Items.Count) % Items.Count;
-            var value = Items[selected]; Items[selected] = Items[other]; Items[other] = value;
-            selected = other; Changed(); Render();
+            button.IsEnabled = enabled;
+            button.Opacity = enabled ? 1 : .42;
+        }
+
+        private void RefreshHistory()
+        {
+            if (undoButton == null) return;
+            EnableTool(undoButton, history.CanUndo);
+            EnableTool(redoButton, history.CanRedo);
+        }
+
+        private void RecordEdit(string field = null)
+        {
+            history.Record(model.Active, group, selected, field);
+            RefreshHistory();
+        }
+
+        private void EditorKey(object sender, KeyEventArgs e)
+        {
+            if (page != Page.Editor || modal || previewing || !IsActive) return;
+            if (dial?.IsMouseCaptured == true) {
+                if (e.Key == Key.Escape) { dial.CancelDrag(); e.Handled = true; }
+                return;
+            }
+            if (Keyboard.Modifiers != ModifierKeys.Control || Keyboard.FocusedElement is TextBox ||
+                Keyboard.FocusedElement is ComboBox || Keyboard.FocusedElement is ComboBoxItem) return;
+            switch (e.Key) {
+                case Key.Z: RestoreEdit(false); break;
+                case Key.Y: RestoreEdit(true); break;
+                case Key.D: if (!e.IsRepeat) DuplicateSector(); break;
+                default: return;
+            }
+            e.Handled = true;
+        }
+
+        private void RestoreEdit(bool redo)
+        {
+            if (!history.Restore(model.Active, ref group, ref selected, redo)) return;
+            Changed(); Render();
+            Note(redo ? "已重做分区编辑" : "已撤销分区编辑");
+        }
+
+        private void DuplicateSector()
+        {
+            if (!history.Duplicate(model.Active, group, ref selected)) { Note("每层最多 8 个分区"); return; }
+            Changed(); Render();
+            Note("已复制到第 " + (selected + 1) + " 个分区，可独立修改名称和动作");
+        }
+
+        private void Move(int delta) => Swap(selected, (selected + delta + Items.Count) % Items.Count);
+
+        private void Swap(int from, int to)
+        {
+            if (!history.Swap(model.Active, group, ref selected, from, to)) return;
+            Changed(); Render();
         }
 
         private bool Confirm(string text)
@@ -363,15 +455,19 @@ namespace OrbitRing
 
         private void Browse(Sector item)
         {
+            string path = null;
             modal = true;
             try {
                 if (item.kind == "application") {
                     var file = new OpenFileDialog { Filter = "可执行程序|*.exe" };
-                    if (file.ShowDialog(this) == true) item.target = file.FileName;
+                    if (file.ShowDialog(this) == true) path = file.FileName;
                 } else using (var folder = new Forms.FolderBrowserDialog()) {
-                    if (folder.ShowDialog() == Forms.DialogResult.OK) item.target = folder.SelectedPath;
+                    if (folder.ShowDialog() == Forms.DialogResult.OK) path = folder.SelectedPath;
                 }
             } finally { modal = false; }
+            if (path == null || path == item.target) return;
+            RecordEdit();
+            item.target = path;
             Changed(); Render();
         }
 

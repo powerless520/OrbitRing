@@ -49,7 +49,24 @@ namespace OrbitRing
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "orbit_v1_flick")]
         internal static extern uint Flick(double ms, double dx, double dy, double diameter);
 
-        internal enum ConfigOp : uint { ImportWindows = 1, ExportPortable = 3, UniqueName = 4 }
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct Workflow
+        {
+            public uint Count, Index;
+            public Phase Phase;
+            public uint WaitedMs;
+        }
+
+        internal enum Phase : uint { Ready, Opening, Waiting, Complete, Failed, Cancelled, Invalid }
+        internal enum Event : uint { Begin, Success, Failure, Cancel }
+
+        [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "orbit_v1_workflow")]
+        internal static extern Workflow Advance(Workflow state, Event signal, uint index, uint delayMs = 0);
+
+        internal enum ConfigOp : uint {
+            ImportWindows = 1, ExportPortable = 3, UniqueName = 4, ReadPlugin = 5, EncodePlugin = 6, PlanCommand = 7
+        }
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "orbit_v1_config")]
@@ -59,8 +76,20 @@ namespace OrbitRing
         internal static byte[] Config(ConfigOp op, byte[] input)
         {
             if (input == null || input.Length == 0) throw new InvalidDataException("方案内容为空。");
-            var output = new byte[op == ConfigOp.UniqueName ? 512 : Archive.Limit];
+            bool plugin = op == ConfigOp.ReadPlugin || op == ConfigOp.EncodePlugin || op == ConfigOp.PlanCommand;
+            var output = new byte[op == ConfigOp.UniqueName ? 512 : plugin ? Plugin.Limit : Archive.Limit];
             int count = Transform(op, input, (uint)input.Length, output, (uint)output.Length);
+            if (plugin && (count <= 0 || count > output.Length)) {
+                switch (count) {
+                    case -3: throw new InvalidDataException("插件文件不能超过 64 KB。");
+                    case -10: throw new InvalidDataException("请检查插件标识、名称、版本和修订号。");
+                    case -11: throw new InvalidDataException("动作标识须唯一，每个插件支持 1–12 个动作，每个动作支持 1–8 步。");
+                    case -12: throw new InvalidDataException("步骤类型或参数无效。");
+                    case -13: throw new InvalidDataException("单次等待 1–3000 毫秒，总计最多 5 秒，不能以等待结束。");
+                    case -14: throw new InvalidDataException("找不到此插件动作，请重新绑定。");
+                    default: throw new InvalidDataException("请检查插件 JSON 格式及字段。");
+                }
+            }
             if (count == -2) throw new InvalidDataException("不支持这个方案版本。");
             if (count == -3) throw new InvalidDataException("方案文件过大。");
             if (count <= 0 || count > output.Length) throw new InvalidDataException("请检查方案格式、分区层级、名称与网址。");
@@ -77,7 +106,10 @@ namespace OrbitRing
             if (Environment.GetEnvironmentVariable("ORBITRING_ENGINE") == "native" || IntPtr.Size != 8)
                 return false;
             try {
-                if (orbit_abi_version() != 3 || Marshal.SizeOf<State>() != 56 || Marshal.SizeOf<Input>() != 64)
+                if (orbit_abi_version() != 4 || Marshal.SizeOf<Workflow>() != 16 || Marshal.SizeOf<State>() != 56 || Marshal.SizeOf<Input>() != 64)
+                    return false;
+                var opening = Advance(new Workflow { Count = 1 }, Event.Begin, 0);
+                if (opening.Phase != Phase.Opening || Advance(opening, Event.Success, 0).Phase != Phase.Complete)
                     return false;
                 var name = Config(ConfigOp.UniqueName, Encoding.UTF8.GetBytes("[\"A\",\"a\"]"));
                 if (Encoding.UTF8.GetString(name) != "A (2)") return false;

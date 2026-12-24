@@ -8,6 +8,7 @@
     <Compile Include="../RustCore.cs" />
     <Compile Include="../SettingsWriter.cs" />
     <Compile Include="../WheelMotion.cs" />
+    <Compile Include="../WheelHistory.cs" />
     <Compile Include="../TriggerBinding.cs" />
     <Compile Include="../Theme.cs" />
     <Compile Include="../Plugins.cs" />
