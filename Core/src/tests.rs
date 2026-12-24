@@ -99,3 +99,37 @@ fn replay_matches_253() {
     }
     assert_eq!(digest, 166605165);
 }
+
+#[test]
+fn projected_sectors_match_the_angle_reference() {
+    for count in 3..=8 {
+        for step in 0..3600 {
+            let a = TAU * (step as f64) / 3600.;
+            let (s, c) = a.sin_cos();
+            for radius in [45., 60., 120., 240., 3600.] {
+                for previous in -1..count {
+                    let dx = c * radius;
+                    let dy = s * radius;
+                    assert_eq!(
+                        direction(dx, dy, count, previous, radius),
+                        exact_direction(dx, dy, count, previous, radius)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn in_place_and_value_apis_agree() {
+    let mut state = OrbitState::clear(false);
+    for (i, (dx, dy)) in [(0., -120.), (0., -120.), (210., 0.), (0., 0.)]
+        .into_iter()
+        .enumerate()
+    {
+        let ms = i as f64 * 300.;
+        let expected = sample(state, dx, dy, ms);
+        orbit_update(Some(&mut state), 4, 5, dx, dy, 320., dx.hypot(dy), ms, 0);
+        assert_eq!(state, expected);
+    }
+}

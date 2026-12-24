@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace OrbitRing
 {
-    // Blittable, passed by value. The struct and Cdecl exports match Core/include/orbit_core.h.
+    // Blittable, passed by reference for one sample. The struct and Cdecl exports match Core/include/orbit_core.h.
     [StructLayout(LayoutKind.Sequential)]
     internal struct OrbitState
     {
@@ -30,7 +30,7 @@ namespace OrbitRing
         internal static extern double orbit_fit(double diameter, double factor, double shorterSide,
                                                 double clearance, double reserved, double padding);
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
-        internal static extern OrbitState orbit_track(OrbitState state, uint groups, int count, double dx, double dy,
+        internal static extern void orbit_update(ref OrbitState state, uint groups, int count, double dx, double dy,
                                                       double diameter, double travel, double ms, uint bounds);
 
 #if NETFRAMEWORK

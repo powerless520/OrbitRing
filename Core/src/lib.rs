@@ -1,6 +1,6 @@
 //! Pure, allocation-free wheel decisions. Both native clients own their input and state.
-//! Values cross the ABI by copy. No pointers, callbacks, window handles or strings are retained.
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+//! No pointers, callbacks, window handles or strings are retained.
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 
 const HUB: f64 = 0.17;
 const DWELL_MS: f64 = 250.0;
@@ -69,6 +69,46 @@ pub extern "C" fn orbit_bearing(index: i32, count: i32, child: i32, children: i3
 // The previous sector wins only inside the 4-point / 3-degree hysteresis band.
 #[inline]
 fn direction(dx: f64, dy: f64, count: i32, previous: i32, radius: f64) -> i32 {
+    // Fold the wheel at its vertical axis and compare the Y projection with the
+    // bisectors cos((2k+1) * pi / count). A 4-point arc projects to at most
+    // 4 points on either axis, so only that narrow band needs the exact angle.
+    let edges: &[f64] = match count {
+        3 => &[0.5],
+        4 => &[FRAC_1_SQRT_2, -FRAC_1_SQRT_2],
+        5 => &[0.8090169943749475, -0.30901699437494734],
+        6 => &[0.8660254037844387, 0., -0.8660254037844387],
+        7 => &[0.9009688679024191, 0.22252093395631445, -0.6234898018587335],
+        8 => &[
+            0.9238795325112867,
+            0.38268343236508984,
+            -0.38268343236508984,
+            -0.9238795325112867,
+        ],
+        _ => return -1,
+    };
+    // Odd-sized wheels have a bisector pointing straight down.
+    if count % 2 == 1 && dy > 0. && dx.abs() <= 4. {
+        return exact_direction(dx, dy, count, previous, radius);
+    }
+    let mut sector = 0;
+    for &edge in edges {
+        let separation = dy + edge * radius;
+        if separation.abs() <= 4. {
+            return exact_direction(dx, dy, count, previous, radius);
+        }
+        if separation < 0. {
+            break;
+        }
+        sector += 1;
+    }
+    if dx < 0. && sector > 0 {
+        count - sector
+    } else {
+        sector
+    }
+}
+
+fn exact_direction(dx: f64, dy: f64, count: i32, previous: i32, radius: f64) -> i32 {
     let turns = (dy.atan2(dx) + FRAC_PI_2) / TAU;
     let rounded = (turns * count as f64 + 0.5).floor() as i32;
     let next = if rounded < 0 {
@@ -175,6 +215,8 @@ pub extern "C" fn orbit_track(
         }
         state.leaf = if radius < diameter * 0.51 {
             -1
+        } else if state.branch == 0 {
+            direction(dx, dy, n, state.leaf, radius)
         } else {
             let (s, c) = (state.branch as f64 * TAU / count as f64).sin_cos();
             direction(dx * c + dy * s, dy * c - dx * s, n, state.leaf, radius)
@@ -200,6 +242,24 @@ pub extern "C" fn orbit_track(
         }
     }
     state
+}
+
+// Blittable ref on .NET avoids passing and returning two copies of the whole state.
+#[no_mangle]
+pub extern "C" fn orbit_update(
+    state: Option<&mut OrbitState>,
+    groups: u32,
+    count: i32,
+    dx: f64,
+    dy: f64,
+    diameter: f64,
+    travel: f64,
+    now_ms: f64,
+    bounds: u32,
+) {
+    if let Some(s) = state {
+        *s = orbit_track(*s, groups, count, dx, dy, diameter, travel, now_ms, bounds);
+    }
 }
 
 #[cfg(test)]
