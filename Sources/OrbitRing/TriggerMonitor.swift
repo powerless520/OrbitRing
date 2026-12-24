@@ -250,6 +250,8 @@ final class TriggerMonitor: NSObject {
 
     func recheck() {
         retry.reset()
+        // A tap may remain enabled briefly after the user revokes access in Settings.
+        if isListening && permission != .ready { disconnect() }
         connect()
     }
 

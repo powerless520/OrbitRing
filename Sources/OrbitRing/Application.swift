@@ -5,6 +5,16 @@ import SwiftUI
 private final class StudioWindow: NSWindow {
     weak var wheelModel: AppModel?
 
+    override func sendEvent(_ event: NSEvent) {
+        // Only the frontmost welcome window sees this local event. Never install an extra event tap.
+        if event.type == .flagsChanged, isKeyWindow, attachedSheet == nil,
+           let model = wheelModel, model.canPracticeLocally(with: event.modifierFlags) {
+            model.preview(holdingTrigger: true)
+            return
+        }
+        super.sendEvent(event)
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard isKeyWindow, attachedSheet == nil, !(firstResponder is NSTextView),
               let editor = wheelModel, editor.acceptsWheelShortcuts, event.type == .keyDown else {
@@ -168,7 +178,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         frontRules = appRules
         menu.addItem(appRules)
         menu.addItem(.separator())
-        let pause = entry("启用全局快捷键…", #selector(toggle))
+        let pause = entry("启用全局快捷键…", #selector(toggle(_:)))
         pauseItem = pause
         menu.addItem(pause)
         menu.addItem(.separator())
@@ -221,6 +231,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         profilesItem?.submenu = profiles
         updateFrontRules()
         pluginStop?.isHidden = model.plugins.running == nil
+        pauseItem?.representedObject = model.access != .running
         switch model.access {
         case .running: pauseItem?.title = "暂停监听 \(model.config.trigger.title)"
         case .paused: pauseItem?.title = "恢复监听 \(model.config.trigger.title)"
@@ -340,9 +351,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    @objc private func toggle() {
-        if model.access != .running && model.access != .paused { showStudio() }
-        model.changeListening()
+    @objc private func toggle(_ sender: NSMenuItem) {
+        model.setListening(sender.representedObject as? Bool ?? (model.access != .running))
         if model.showsAccess { showStudio() }
     }
 
@@ -384,8 +394,12 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func showStudio() {
         textPanel?.dismissPanel()
         toolPanel?.dismissPanel()
-        if studio == nil { makeStudio() }
+        let firstPresentation = studio == nil
         model.checkAccessOnReturn()
+        if firstPresentation {
+            model.offerFirstPractice(in: .standard)
+            makeStudio()
+        }
         NSApp.setActivationPolicy(.regular)
         studio?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -393,6 +407,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func windowWillClose(_ notification: Notification) {
         if let closing = notification.object as? NSWindow, closing === studio {
+            model.showsAccess = false
             model.tools.showingText = false
             // Retain the model, not the entire SwiftUI tree and its refresh subscription.
             lastStudioFrame = closing.frame
@@ -406,7 +421,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        if !testingUI { model?.checkAccessOnReturn() }
+        if !testingUI { model?.returnedToStudio() }
     }
 
     #if DEBUG

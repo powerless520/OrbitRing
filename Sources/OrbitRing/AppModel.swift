@@ -41,7 +41,12 @@ final class AppModel: ObservableObject {
     private lazy var saver = ConfigurationSaver()
     @Published var page = Page.wheel
     @Published var access = AccessState.needsPermission
+    enum GuideStep: Equatable {
+        case practice, enable, selected(String)
+    }
+    @Published var guideStep: GuideStep = .enable
     @Published var showsAccess = false
+    private var waitingForSettings: AccessState?
     @Published var showsSounds = false
     @Published var showsPlugins = false
     let plugins: PluginLibrary
@@ -124,10 +129,42 @@ final class AppModel: ObservableObject {
         if !active { refreshAccess() }
     }
 
+    func offerFirstPractice(in defaults: UserDefaults) {
+        let key = "orbit.didOfferPractice"
+        guard !defaults.bool(forKey: key) else { return }
+        defaults.set(true, forKey: key)
+        guard access == .needsPermission, config == Configuration(),
+              !ConfigurationStore(defaults: defaults).hasSavedSettings else { return }
+        guideStep = .practice
+        showsAccess = true
+    }
+
+    func canPracticeLocally(with flags: NSEvent.ModifierFlags) -> Bool {
+        showsAccess && guideStep == .practice && access == .needsPermission &&
+        config.trigger == .option && !localInputActive && !overlay.isPreview &&
+        flags.intersection([.option, .command, .control, .shift, .function]) == .option
+    }
+
+    func finishPractice(_ action: RingAction?) {
+        if let action { guideStep = .selected(action.displayName) }
+    }
+
+    func returnedToStudio() {
+        checkAccessOnReturn()
+        guard let previous = waitingForSettings else { return }
+        waitingForSettings = nil
+        if previous == .needsPermission && access == .needsAccessibility {
+            guideStep = .enable
+            showsAccess = true
+        } else if access != .running && access != .paused {
+            showToast("快捷键还未开启，可以继续试用轮盘")
+        }
+    }
+
     func checkAccessOnReturn() {
         guard !overlay.isPreview, !localInputActive else { return }
-        if config.enabled && !monitor.isListening { monitor.recheck() }
-        else { refreshAccess() }
+        if config.enabled { monitor.recheck() }
+        refreshAccess()
     }
 
     func refreshAccess(knownPermission: TriggerPermission? = nil) {
@@ -137,31 +174,35 @@ final class AppModel: ObservableObject {
         else if monitor.isListening { next = .running }
         else { next = .disconnected(knownPermission ?? monitor.permission) }
         if next != access { access = next }
-        if next == .running && showsAccess { showsAccess = false }
+        if next == .running || next == .paused {
+            if next == .running && (showsAccess || waitingForSettings != nil) {
+                showToast("已开启，按住 \(config.trigger.title) 就能唤出轮盘")
+            }
+            waitingForSettings = nil
+            if showsAccess { showsAccess = false }
+        }
     }
 
-    func changeListening() {
-        switch access {
-        case .running, .paused:
-            config.enabled.toggle()
-            refreshAccess()
-            if access == .running || access == .paused { return }
-        default: break
-        }
-        showsAccess = true
+    func setListening(_ enabled: Bool) {
+        // Honour the action the user saw, even if a retry connected while the menu was open.
+        if config.enabled != enabled { config.enabled = enabled }
+        checkAccessOnReturn()
+        guideStep = .enable
+        showsAccess = enabled && access != .running && access != .paused
     }
 
     func requestAccess() {
-        // Recheck before opening a pane. Permissions may have changed while this sheet was open.
-        monitor.recheck()
-        refreshAccess()
+        checkAccessOnReturn()
         switch access {
         case .needsAccessibility:
+            waitingForSettings = access
+            showsAccess = false
             KeySender.openPrivacySettings()
         case .needsPermission:
+            waitingForSettings = access
+            showsAccess = false
             _ = CGRequestListenEventAccess()
-            monitor.recheck()
-            refreshAccess()
+            checkAccessOnReturn()
             if access == .needsPermission { openPrivacy() }
         case .running, .reconnecting, .paused: break
         }
@@ -174,8 +215,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func preview() {
-        begin(at: NSEvent.mouseLocation, preview: true)
+    func preview(holdingTrigger: Bool = false) {
+        begin(at: NSEvent.mouseLocation, preview: true, holdingTrigger: holdingTrigger)
     }
 
     private func previewText(_ completion: @escaping (TextOperation) -> Void) {
@@ -194,7 +235,8 @@ final class AppModel: ObservableObject {
         replayID += 1
     }
 
-    private func begin(at point: NSPoint, preview: Bool, quick: Bool = false, releasedAt: NSPoint? = nil) {
+    private func begin(at point: NSPoint, preview: Bool, quick: Bool = false,
+                       releasedAt: NSPoint? = nil, holdingTrigger: Bool = false) {
         guard !overlay.isPreview && !localInputActive else { return }
         sender.cancel()
         if preview {
@@ -218,12 +260,16 @@ final class AppModel: ObservableObject {
         let target = !preview && profile.hasKeyPress ? KeySender.capture(front) : .unavailable
         let plan = profile.hasWindowPlacement ? windows.prepare(app: front, preview: preview, point: point) : nil
         overlay.present(at: point, config: config, items: profile.actions, preview: preview, plan: plan,
-                        quick: quick, releasedAt: releasedAt) { [weak self] action in
+                        quick: quick, releasedAt: releasedAt, holdingTrigger: holdingTrigger) { [weak self] action in
             guard let self else { return }
             defer { windows.clearTarget() }
             if preview {
                 monitor.isEnabled = config.enabled
                 refreshAccess()
+                if showsAccess {
+                    finishPractice(action)
+                    return
+                }
                 if let action {
                     if let chord = action.chord {
                         showToast("试用「\(action.displayName)」 · \(chord.title) 未发送")
@@ -315,7 +361,7 @@ final class AppModel: ObservableObject {
     private var future: [WheelEdit] = []
     private var typing: String?
     var acceptsWheelShortcuts: Bool {
-        page == .wheel && !localInputActive && !overlay.isPreview && drop == nil
+        page == .wheel && !showsAccess && !localInputActive && !overlay.isPreview && drop == nil
     }
     var canUndoEdit: Bool { !past.isEmpty }
     var canRedoEdit: Bool { !future.isEmpty }

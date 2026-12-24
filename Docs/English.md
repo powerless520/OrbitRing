@@ -18,7 +18,7 @@ Quit any older copy from the menu bar or system tray before updating. Existing p
 
 On macOS 14 or later, open the DMG, drag OrbitRing into Applications and launch it from there. The universal app supports Apple silicon and Intel. It is ad hoc signed and has not been notarized by Apple. See [Build and run](#build-and-run) for a local build.
 
-Click **启用全局快捷键** (Enable global shortcuts). Allow OrbitRing under **System Settings → Privacy & Security → Input Monitoring**. Return to OrbitRing and look for **监听中** (Listening). If the status doesn’t change, quit from the menu bar and reopen the copy you authorized. You may need to grant access again after an update.
+Click **启用全局快捷键** (Enable global shortcuts). Allow OrbitRing under **System Settings → Privacy & Security → Input Monitoring**. Return to OrbitRing and look for **监听中** (Listening). If the status doesn’t change, expand **开关已打开，仍然没反应？** and click **重新检测** (Check again). Press Esc to dismiss the prompt, or choose **退出 OrbitRing** (Quit OrbitRing) to stop the app completely. The path in the prompt points to the running copy. If restarting that copy doesn't help after an update, remove the old OrbitRing entry from Input Monitoring, add the current app and enable it again.
 
 Mouse triggers also need **Accessibility**. Click **启用鼠标触发** and follow the prompt for the missing permission. If both permissions are already granted, click **重新连接** to retry.
 
@@ -36,6 +36,8 @@ On Windows 10 or 11, extract the entire ZIP into a writable folder. Keep `OrbitR
 </details>
 
 ## First gesture
+
+On a fresh Mac installation of the development build, the [practice screen](FirstPractice.png) lets you try the wheel before granting permissions. Hold Option, move toward **下载** (Downloads) at the upper left and release. You can also click **用鼠标点击练习** and pick a sector. The app shows your selection without running it. Close the [setup prompt](FirstPermission.png) to keep exploring.
 
 1. Click **试用轮盘** (Try the wheel) to practice. Preview mode never runs the selected action.
 2. Exit the preview, switch to another app and hold the trigger for about 220 ms. Point to **下载** at the upper left and release. Your Downloads folder opens.

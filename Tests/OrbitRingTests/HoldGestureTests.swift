@@ -139,4 +139,30 @@ final class HoldGestureTests: XCTestCase {
             XCTAssertEqual(AccessState.disconnected(ready).helpButton, "重新连接")
         }
     }
+
+    @MainActor
+    func testEnablingFromAnOlderMenuDoesNotPauseAReconnectedMonitor() {
+        let model = AppModel(config: Configuration(), persists: false)
+        // The menu offered Enable, but a retry connected before the click was delivered.
+        model.access = .running
+        model.setListening(true)
+        XCTAssertTrue(model.config.enabled)
+        model.setListening(false)
+        XCTAssertFalse(model.config.enabled)
+        XCTAssertEqual(model.access, .paused)
+        XCTAssertFalse(model.showsAccess)
+    }
+
+    @MainActor
+    func testAccessHelpDoesNotModifyTheLayoutOrEnableWheelShortcuts() {
+        let config = Configuration()
+        let model = AppModel(config: config, persists: false)
+        model.showsAccess = true
+        XCTAssertFalse(model.acceptsWheelShortcuts)
+        model.refreshAccess(knownPermission: .inputMonitoring)
+        XCTAssertEqual(model.access, .needsPermission)
+        model.showsAccess = false
+        XCTAssertTrue(model.acceptsWheelShortcuts)
+        XCTAssertEqual(model.config, config)
+    }
 }
