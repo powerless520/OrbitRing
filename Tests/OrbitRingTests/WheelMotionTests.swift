@@ -17,9 +17,10 @@ final class WheelMotionTests: XCTestCase {
                 for sign in [-1, 1] {
                     var wheel = WheelGesture(items: items, size: 330, origin: origin, frame: screen, preview: false)
                     let angle = RingGeometry.angle(i, count: count) + CGFloat(sign) * .pi / CGFloat(count)
+                    var sampleTime: TimeInterval = 0
                     func sample(_ offset: CGFloat) -> Int? {
                         let cursor = at(angle + CGFloat(sign) * offset / 120, 120)
-                        wheel.track(cursor, time: 0)
+                        wheel.track(cursor, time: sampleTime)
                         return RingGeometry.selection(dx: cursor.x - origin.x, dy: origin.y - cursor.y,
                                                       size: 330, count: count)
                     }
@@ -35,6 +36,7 @@ final class WheelMotionTests: XCTestCase {
                     _ = sample(6)
                     XCTAssertEqual(wheel.aim.root, (i + sign + count) % count)
                     wheel.track(origin, time: 0.2)
+                    sampleTime = 0.21
                     XCTAssertNil(wheel.selection)
                     _ = sample(-1)
                     XCTAssertEqual(wheel.aim.root, i, "Re-entering from the hub takes a fresh bearing")

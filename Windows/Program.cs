@@ -166,7 +166,14 @@ namespace OrbitRing
         {
             int code = 1;
             try {
+                string expected = Environment.GetEnvironmentVariable("ORBITRING_EXPECT_ENGINE");
+                if (!string.IsNullOrEmpty(expected) && expected != (RustCore.Enabled ? "rust" : "native"))
+                    throw new InvalidDataException("Unexpected gesture engine");
                 var config = new Settings();
+                var check = new Aim();
+                check.Track(config.Active.actions, 0, -.35, 115, false, 0);
+                if (check.Selected(config.Active.actions) != config.Active.actions[0])
+                    throw new InvalidDataException("Gesture smoke test failed");
                 var silent = new CuePlayer(config, null);
                 var test = new Studio(config, silent, () => {}, () => {});
                 test.Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(() => {
@@ -182,6 +189,12 @@ namespace OrbitRing
                         Snapshot(test, "windows-restored.png");
                         test.ShowPreferences();
                         Snapshot(test, "windows-preferences.png");
+                        config.trigger = 8;
+                        config.continuous = true;
+                        test.ShowPreferences();
+                        Snapshot(test, "windows-gestures.png");
+                        config.trigger = 0;
+                        config.continuous = false;
                         var work = Profile.Default(); work.name = "开发工具";
                         config.profiles.Add(work);
                         config.Bind(@"C:\SampleApps\Code.exe", work.id);

@@ -1,0 +1,18 @@
+[
+  {"ms":54, "dx":100, "dy":0, "expected":false},
+  {"ms":55, "dx":100, "dy":0, "expected":true},
+  {"ms":280, "dx":0, "dy":-100, "expected":true},
+  {"ms":281, "dx":100, "dy":0, "expected":false},
+  {"ms":120, "dx":92, "dy":0, "expected":false},
+  {"ms":120, "dx":93, "dy":0, "expected":true},
+  {"ms":120, "dx":65, "dy":-65, "expected":false},
+  {"ms":120, "dx":66, "dy":-66, "expected":true},
+  {"ms":120, "dx":601, "dy":0, "expected":false},
+  {"ms":120, "dx":100, "dy":0, "startX":50, "expected":false},
+  {"ms":120, "dx":100, "dy":0, "startX":170, "expected":false},
+  {"ms":120, "dx":100, "dy":0, "startX":180, "expected":true, "macExpected":false},
+  {"ms":120, "dx":100, "dy":0, "startX":181, "expected":true},
+  {"ms":120, "dx":100, "dy":0, "startX":270, "hasGroup":true, "expected":false},
+  {"ms":120, "dx":100, "dy":0, "startX":275, "hasGroup":true, "expected":true, "macExpected":false},
+  {"ms":120, "dx":100, "dy":0, "startX":277, "hasGroup":true, "expected":true}
+]

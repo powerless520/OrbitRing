@@ -1,0 +1,53 @@
+# 共享核心迭代路线
+
+当前应用仍为 2.5.3。下列版本是开发里程碑，标签需等验收通过后再创建。
+
+| 阶段 | 计划周期 | 交付 |
+| --- | --- | --- |
+| v2.5.4 | 第 1 周 | 工具链、原生基线、跨平台回放与独立 ABI 探针 |
+| v2.6.0 | 第 2～3 周 | Cargo workspace、方向计算、手势状态机、双端桥接与可选回退 |
+| v2.7.0 | 第 4 周 | 连续划选、鼠标触发和误触验证 |
+| v2.8.0 | 第 5 周 | 公共配置、Unicode、方案交换和历史样本 |
+| v2.9.0 | 第 6 周 | 插件校验、工作流状态及平台动作适配 |
+| v3.0.0 beta | 第 7 周 | 编辑器与交互优化 |
+| v3.0.0 | 第 8 周 | 双端真实设备、压力测试、兼容与发布检查 |
+
+## 第一阶段验收
+
+| 编号 | 证据 | 状态 |
+| --- | --- | --- |
+| T01 | [开发命令](Development.md) | Windows x64 本地 .NET、Cargo、MSVC 链接可用。Mac 由独立构建机验证 |
+| T02 | [三份竞品实现对照](RustMigration.md) | 已记录转向、停顿、鼠标透传及取消处理 |
+| T03 | [平台差异表](Architecture.md) | 已明确坐标、边界和时间约定 |
+| T04 | [性能记录](Performance.md) | Windows 已采样，Mac 需在登录桌面运行 |
+| T05 | [共享样本](../Shared/Fixtures) | Windows 通过，Swift 测试已接入，待执行 |
+| T06 | [ABI 约定](FFI.md) | Windows x64 已验证，Mac 双架构链接待验 |
+| T07 | [双端 CI](../.github/workflows/macos.yml) | 工作流已配置，待远端执行。Windows 本地构建、自检和打包通过 |
+
+## 第二阶段验收
+
+| 编号 | 实现与结果 |
+| --- | --- |
+| T08～T09 | [Cargo workspace](../Core/Cargo.toml)、无指针的输入与状态结构、锁定的依赖 |
+| T10～T13 | [方向、防抖、缩放、快速划选](../Core/crates/orbit-core/src/geometry.rs)和[二级轮盘状态机](../Core/crates/orbit-core/src/gesture.rs) |
+| T14～T15 | [共享轨迹](../Core/crates/orbit-core/tests/replay.rs)和 [C ABI](FFI.md)，8 项 Rust 测试通过 |
+| T16 | Windows x64 DLL 与 .NET Framework、.NET 8 调用均已验证 |
+| T17～T18 | Windows 可选 ZIP 已自检。Mac 两个目标的 Rust 静态库已交叉编译，SwiftPM 测试、通用应用和 DMG 待 Mac 验证 |
+| T19 | [Windows 对照](../Windows/Tests/EngineComparison.cs)通过 52,569 个采样点。见[性能记录](Performance.md) |
+| T20 | Windows 原生、Rust、缺库和版本不符四种场景均已自检。独立审查、远端 CI 和双端真机操作仍待验收 |
+
+## 第三阶段开发与验收
+
+| 编号 | 实现与结果 |
+| --- | --- |
+| T21 | [连续划选](../Core/crates/orbit-core/src/gesture.rs)使用转折点确定第二段方向，支持松开选中、回心取消和回到转折点重新选。仅 Rust 构建可启用，默认关闭 |
+| T22 | 防抖、最小转角、转向距离和折返过滤。3～8 个分区的各个父项均测试了两种起始半径和三种采样间隔，包含非正交轴上的阈值 |
+| T23～T24 | [Windows](../Windows/Native.cs) 和 [Mac](../Sources/OrbitRing/TriggerMonitor.swift) 接入鼠标中键、侧键 1 和侧键 2。独占所选裸键，暂停、停用应用和带修饰键点击可透传。需要真机验证 |
+| T25 | 可选两键、三键修饰键组合。额外输入中断，部分松开后须回到中立态。提供冲突提示，未做系统级快捷键占用检测 |
+| T26 | [偏好设置](Guide.md#快速划选与取消)提供停留、角度、距离调节。旧设置默认保持原行为。[共享回放](../Shared/Fixtures/turns.json)已接入三个测试入口 |
+
+Windows 本地运行通过 845 项检查，原生与 Rust 分别回放 57 和 75 个采样点。经典模式对照通过 52,569 个采样点。两个 Windows 包已生成，Rust 包的四种引擎加载场景自检通过。Rust 10 项测试与 Clippy 通过，两个 Mac 目标静态库交叉编译通过。Swift 编译、应用签名与权限、真实鼠标和多显示器仍待[真机检查](Development.md#第三阶段真机检查)。应用版本暂不变更。
+
+## 切换默认构建前
+
+在 Mac 上验证 Swift 测试、探针、基准和通用包。记录执行架构，区分链接验证与真实硬件运行。任何未解释的手势差异都应先加入样本，再决定是否修改规则。普通构建继续使用原生算法，直到可选 Rust 版本完成验收。

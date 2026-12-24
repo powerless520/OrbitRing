@@ -60,6 +60,10 @@ Select a sector under **轮盘编辑** (Wheel editor) and change **动作类型*
 
 For a submenu, choose **二级轮盘** and click **编辑二级轮盘**. Hover inside the parent sector continuously for about 250 ms. Once the outer ring appears, point to a child and release. The arc around the center follows the selected child.
 
+Development builds support modifier combinations and the middle or either side mouse button. The selected mouse button is reserved even for short clicks in enabled apps. Pause listening to restore its original action. Mouse triggers on Mac also require Accessibility access.
+
+In Rust development builds, enable **连续划选** to turn into a submenu before the dwell timer expires. Move toward a group, turn toward the desired child and release when highlighted. The defaults are 60° and 44 logical units. Dwell time defaults to 250 ms on both engines. A wheel shifted away from the screen edge uses dwell only.
+
 ### Quick flicks and edge behavior
 
 Under **偏好设置** (Preferences), adjust the trigger, hold delay and wheel size. Turn on **快速划选** (Quick flicks) to choose a direction before the hold delay ends. It is off by default.

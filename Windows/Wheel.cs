@@ -51,7 +51,7 @@ namespace OrbitRing
     {
         public List<Sector> Items;
         public int Selected = -1, Branch = -1, Leaf = -1;
-        public bool Editor;
+        public bool Editor, Continuous;
         public string Trigger;
         public double Diameter;
         public ThemeSpec Look;
@@ -60,7 +60,7 @@ namespace OrbitRing
         public Dial(List<Sector> items, double size, bool editor, string trigger, ThemeSpec look)
         {
             Items = items; Diameter = size; Editor = editor; Trigger = trigger; Look = look;
-            Width = Height = size * (editor ? 1.12 : items.Any(a => a.kind == "group") ? 1.64 : 1.08);
+            Width = Height = size * (editor ? 1.12 : WheelMotion.SpanFactor(items.Any(a => a.kind == "group")));
             SnapsToDevicePixels = true;
             if (editor) {
                 Cursor = Cursors.Hand;
@@ -160,15 +160,15 @@ namespace OrbitRing
             style.Hub(dc, s * .151, Items.Count, Selected, Leaf, children);
             if (Leaf >= 0 && Leaf < children) target = target.children[Leaf];
             string center = Editor ? Trigger : target == null ? "取消" : target.kind == "unassigned" ? "待配置" :
-                target.kind == "group" ? (Branch < 0 ? "停留展开" : "滑向外圈") : Trigger;
-            if (s > 88) Text(dc, center, new Point(), s * (Editor ? .053 : .036), style.Text, s * .265);
+                target.kind == "group" ? (Branch < 0 ? (Continuous ? "转弯或停留" : "停留展开") : "滑向外圈") : Trigger;
+            if (s > 88) Text(dc, center, new Point(), s * (Editor ? (Trigger.Length > 6 ? .029 : .053) : .036), style.Text, s * .265);
             dc.Pop();
         }
     }
 
     internal sealed class Overlay : Window
     {
-        private readonly Aim aim = new Aim();
+        private readonly Aim aim;
         private readonly Dial dial;
         private readonly bool preview, bounded, shifted;
         private readonly double scale;
@@ -184,6 +184,7 @@ namespace OrbitRing
         public Overlay(List<Sector> items, Settings settings, bool preview, CuePlayer audio, Action<Sector> finish, System.Drawing.Point? flick = null)
         {
             this.preview = preview; this.finish = finish; this.audio = audio;
+            aim = new Aim(settings: settings);
             int size = settings.size;
             var point = flick ?? Forms.Cursor.Position;
             startX = point.X; startY = point.Y;
@@ -191,7 +192,7 @@ namespace OrbitRing
             screen = display.Bounds;
             var work = display.WorkingArea;
             scale = Native.Scale(point.X, point.Y);
-            double factor = items.Any(a => a.kind == "group") ? 1.64 : 1.08;
+            double factor = WheelMotion.SpanFactor(items.Any(a => a.kind == "group"));
             double room = Math.Min(Math.Min(point.X - work.Left, work.Right - point.X),
                                    Math.Min(point.Y - work.Top, work.Bottom - point.Y)) / scale;
             double diameter = WheelMotion.Fit(size, factor, work.Width / scale, work.Height / scale, room);
@@ -205,6 +206,7 @@ namespace OrbitRing
             int y = Math.Min(work.Bottom - px, Math.Max(work.Top, point.Y - px/2));
             shifted = Math.Abs(x + px/2 - startX) > 1 || Math.Abs(y + px/2 - startY) > 1;
             bounded = preview || shifted;
+            dial.Continuous = RustCore.Enabled && settings.continuous && !shifted;
             SourceInitialized += (s, e) => {
                 var handle = new WindowInteropHelper(this).Handle;
                 if (!preview) Native.MakePassive(handle);

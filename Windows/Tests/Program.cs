@@ -18,13 +18,59 @@ internal static class Tests
         try { task(); } catch (InvalidDataException) { count++; return; }
         throw new Exception("Invalid input was accepted");
     }
+    private static void CheckTriggers()
+    {
+        var old = new Settings { dwellMs = 0, turnAngle = 0, turnDistance = 0, trigger = 99 };
+        var migrated = Settings.Load(Json.Write(old));
+        Check(migrated.trigger == 0 && !migrated.continuous && migrated.dwellMs == 250 &&
+            migrated.turnAngle == 60 && migrated.turnDistance == 44, "legacy and invalid gesture values");
+        Check(TriggerBinding.Mask(0) == 1 && TriggerBinding.Mask(1) == 2 && TriggerBinding.Mask(2) == 4,
+              "legacy trigger indices");
+        for (int i = 0; i < TriggerBinding.Labels.Length; i++) {
+            int mask = TriggerBinding.Mask(i);
+            var gate = new TriggerGate();
+            var stored = Settings.Load(Json.Write(new Settings {
+                trigger = i, continuous = true, dwellMs = 370, turnAngle = 80, turnDistance = 56
+            }));
+            Check(stored.trigger == i && stored.continuous && stored.dwellMs == 370 &&
+                  stored.turnAngle == 80 && stored.turnDistance == 56, "trigger and tuning persistence");
+            gate.Reset(true);
+            Check(!gate.Down(mask, mask, false, out _), "resume disarmed");
+            gate.Down(mask, 0, false, out _);
+            int partial = mask & (mask - 1);
+            Check(!gate.Down(mask, partial, false, out _), "partial hold");
+            Check(gate.Down(mask, mask, false, out _), "exact hold");
+            Check(!gate.Down(mask, partial, true, out bool conflict) && !conflict, "single release");
+            if (partial != 0) Check(!gate.Down(mask, mask, false, out _), "partial release blocks rearming");
+            gate.Down(mask, 0, false, out _);
+            Check(!gate.Down(mask, mask | 64, true, out conflict) && conflict, "cancel on extra input");
+            Check(!gate.Down(mask, mask, false, out _), "no rearm after conflict");
+            gate.Down(mask, 0, false, out _);
+            Check(gate.Down(mask, mask, false, out _), "new gesture after neutral");
+        }
+        foreach (int message in new[] {0x207, 0x208})
+            Check(TriggerBinding.MouseMask(message, 0) == TriggerBinding.Mask(7), "middle button pair");
+        foreach (int message in new[] {0x20B, 0x20C}) {
+            Check(TriggerBinding.MouseMask(message, 1 << 16) == TriggerBinding.Mask(8), "X1 button pair");
+            Check(TriggerBinding.MouseMask(message, 2 << 16) == TriggerBinding.Mask(9), "X2 button pair");
+            Check(TriggerBinding.MouseMask(message, 3 << 16) == 0, "unrecognized button");
+        }
+        Check(TriggerBinding.MouseMask(0x20A, 1 << 16) == 0, "wheel not side button");
+    }
+
     public static int Main(string[] args)
     {
+        string engine = RustCore.Enabled ? "rust" : "native";
+        Console.WriteLine($"Gesture engine: {engine}");
+        string expected = Environment.GetEnvironmentVariable("ORBITRING_EXPECT_ENGINE");
+        if (!string.IsNullOrEmpty(expected) && expected != engine)
+            throw new Exception($"Expected {expected} engine, got {engine}");
         var url = Product.Releases + "tag/v";
         Check(Product.ReleaseVersion(new Uri(url + "2.0.0")).Equals(new Version(2,0,0)), "valid release");
         Check(Product.ReleaseVersion(new Uri(url + "99.0.0")) > Version.Parse(Product.Version), "new release");
         foreach (string input in new[] { url+"1.2",url+"3.0.1-beta",url+"2.1.2?param=x", "https://example.org/tag/v9.0.0" })
             Check(Product.ReleaseVersion(new Uri(input)) == null, "reject unexpected release " + input);
+        CheckTriggers();
         var defaults = new Settings();
         var decoded = Settings.Load(Json.Write(defaults));
         Check(decoded.Active.actions.Count == 5 && decoded.delay == 220, "default settings");
@@ -91,6 +137,8 @@ internal static class Tests
             Check(!Sector.ValidWeb(link), "unsafe link");
         Check(Sector.ValidWeb("https://example.org/?a=2&b=3"), "web");
         UnicodeTests();
+        GestureReplay.Run();
+        EngineComparison.Run();
         PollingTests();
         ContextTests();
         ThemeTests();
@@ -364,10 +412,11 @@ internal static class Tests
                 foreach (var sign in new[] { -1, 1 }) {
                     double edge = (2*i + sign) * Math.PI / count - Math.PI / 2;
                     var aim = new Aim();
+                    long sampleTime = 0;
                     int Sample(double offset) {
                         var a = edge + sign * offset/120;
                         double x = 120*Math.Cos(a)/330, y = 120*Math.Sin(a)/330;
-                        aim.Track(items, x, y, 120, false, 0);
+                        aim.Track(items, x, y, 120, false, sampleTime++);
                         return Aim.Direction(x, y, count);
                     }
                     int last = Sample(-12);

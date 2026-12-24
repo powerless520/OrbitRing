@@ -2,6 +2,19 @@ name: Test and package OrbitRing
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'Windows/**'
+      - 'Shared/**'
+      - 'Core/**'
+      - 'Scripts/**'
+      - 'Resources/**'
+      - 'Package.swift'
+      - 'build.sh'
+      - '.github/workflows/**'
   push:
     tags:
       - 'v*.*.*'
@@ -10,6 +23,19 @@ permissions:
   contents: read
 
 jobs:
+  core:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Core
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
   windows:
     uses: ./.github/workflows/windows.yml
   build:
@@ -29,6 +55,17 @@ jobs:
           test -s "Docs/Releases/$GITHUB_REF_NAME.md"
       - name: Run unit tests
         run: swift test
+      - name: Compile isolated performance harness
+        if: github.event_name != 'push'
+        run: bash Scripts/Benchmarks/macos.sh --build-only
+      - name: Test Swift with Rust and link both Mac architectures
+        if: github.event_name != 'push'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          bash Scripts/rust-macos.sh test
+          ORBITRING_BUILD_RUST=1 ./Scripts/package-macos.sh
+          mkdir -p .build/rust/package
+          mv dist/*-macOS-rust-universal.dmg* .build/rust/package/
       - name: Build universal disk image
         run: ./Scripts/package-macos.sh
       - name: Verify license in the app and installer

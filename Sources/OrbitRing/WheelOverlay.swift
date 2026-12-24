@@ -41,7 +41,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
             return
         }
         let frame = screen.frame
-        let state = WheelGesture(items: items, size: config.size, origin: point, frame: screen.visibleFrame, preview: preview)
+        let state = WheelGesture(items: items, size: config.size, origin: point, frame: screen.visibleFrame, preview: preview, settings: config.gestures)
         if let releasedAt {
             // A completed flick needs no window, animation, hover sound or dwell timer.
             let choice = state.directSelection(at: releasedAt)
@@ -51,6 +51,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         }
         var active = config
         active.size = state.size
+        if state.center != point { active.gestures.continuous = false }
         self.config = active
         tracksHighlight = config.look.theme != .graphite && config.look.motion != .off &&
             !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -108,13 +109,8 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
             release(at: NSEvent.mouseLocation, previewClick: true)
         case .flagsChanged:
             let modifiers = event.modifierFlags.intersection([.option, .control, .shift, .command])
-            let wanted: NSEvent.ModifierFlags
-            switch config.trigger {
-            case .option: wanted = .option
-            case .control: wanted = .control
-            case .shift: wanted = .shift
-            case .optionCommand: wanted = [.option, .command]
-            }
+            guard config.trigger.button == nil else { dismiss(); return true }
+            let wanted = NSEvent.ModifierFlags(rawValue: UInt(config.trigger.flags.rawValue))
             if !modifiers.isSubset(of: wanted) { dismiss() }
             else if modifiers == wanted { held = true }
             else if held { release(at: NSEvent.mouseLocation) }
@@ -148,7 +144,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
                 self?.move(to: NSEvent.mouseLocation)
             }
             dwell = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + WheelGesture.dwell + 0.01, execute: item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + state.dwellInterval + 0.01, execute: item)
         }
         if tracksHighlight && aim.root != nil {
             highlight.update(point, center: state.center, size: state.size)
@@ -157,13 +153,13 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
 
     func release(at point: NSPoint, previewClick: Bool = false) {
         // Resolve the final pointer position without drawing a frame or playing a second hover cue.
-        guard var final = gesture else { return }
-        final.track(point, time: ProcessInfo.processInfo.systemUptime)
-        if previewClick, final.aim.target(in: final.items)?.kind == .group {
+        guard var released = gesture else { return }
+        released.track(point, time: ProcessInfo.processInfo.systemUptime)
+        if previewClick, released.aim.target(in: released.items)?.kind == .group {
             move(to: point)
             return
         }
-        close(with: final.selection)
+        close(with: released.selection)
     }
 
     func dismiss() { close(with: nil) }
@@ -205,6 +201,7 @@ private struct Stage: View {
 
     private var instruction: String {
         if overlay.held { return "试用中   ·   移动选择，松键体验   ·   Esc 退出" }
+        if config.trigger.button != nil { return "试用中   ·   移动选择，左键体验   ·   Esc 退出" }
         return "试用中   ·   按住 \(config.trigger.title) 或点击选择   ·   Esc 退出"
     }
 
