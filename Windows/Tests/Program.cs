@@ -84,7 +84,9 @@ internal static class Tests
         var sample = File.ReadAllText("Windows/Examples/Scenes/08-learn.json");
         string link = ImportLink.Create(sample);
         var pasted = ImportDraft.Parse("```json\n" + sample + "\n```", settings);
-        var linked = ImportDraft.Parse(ImportLink.Decode(link), settings);
+        var linked = ImportDraft.Preview(link, settings);
+        Check(ImportDraft.Preview("```text\n" + link + "\n```", settings).Scene.recipe.Export() == pasted.Scene.recipe.Export(),
+            "fenced link matches JSON");
         Check(pasted.Scene.recipe.Export() == linked.Scene.recipe.Export() && pasted.Summary == linked.Summary &&
             settings.scenes.Count == 0 && linked.Scene.shortcut == 0, "same detached preview");
         foreach (string bad in new[] { link + "&data=A", link + "#x", link + "=", link.Replace("import", "run"),
@@ -109,6 +111,9 @@ internal static class Tests
         string stale = history.Approve(linked);
         settings.delay++;
         Invalid(() => history.Apply(stale));
+        history.SettingsChanged();
+        settings.delay--;
+        Invalid(() => history.Apply(stale));
         var ticket = history.Approve(pasted);
         Invalid(() => history.Apply("another"));
         Check(saves == 0 && settings.scenes.Count == 0, "approval has no side effects");
@@ -122,14 +127,46 @@ internal static class Tests
         history.Commit(imported);
         Check(settings.DefaultProfile.id == original && settings.profiles.Count == 2, "wheel does not replace default");
         settings.paused = true;
+        history.SettingsChanged();
+        settings.paused = false;
         Invalid(history.Undo);
         var failing = new ImportHistory(settings, next => throw new InvalidDataException());
         Invalid(() => failing.Commit(linked));
         Check(settings.scenes.Count == 0, "failed write leaves model untouched");
     }
 
+    private static void CheckSceneExamples()
+    {
+        var files = Directory.GetFiles("Windows/Examples/Scenes", "*.json");
+        Check(files.Length >= 10, "shipped example scenes");
+        foreach (string file in files) {
+            var model = new Settings();
+            string source = File.ReadAllText(file);
+            var linked = ImportDraft.Preview(ImportLink.Create(source), model);
+            var scene = linked.Scene;
+            Check(scene.recipe.Export() == ImportDraft.Preview(source, model).Scene.recipe.Export(), "same scene via link " + file);
+            var history = new ImportHistory(model, _ => {});
+            history.Apply(history.Approve(linked));
+            Check(model.scenes.Count == 1 && model.scenes[0].id == scene.id, "approved scene " + file);
+            var duplicate = ImportDraft.Preview(source, model);
+            Check(duplicate.Scene.recipe.name.EndsWith(" (2)") && duplicate.Scene.id != scene.id, "repeat " + file);
+            var local = scene.Snapshot();
+            if (local.recipe.Slots.Any()) Invalid(() => local.Plan(_ => true));
+            foreach (var slot in local.recipe.Slots) local.bindings[slot] = @"C:\Applications\Example.exe";
+            var steps = local.Plan(_ => true);
+            var actual = new List<string>();
+            PluginFlow.Execute(steps, s => actual.Add(s.kind + "|" + s.target),
+                System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+            Check(actual.SequenceEqual(local.recipe.steps.Where(s => s.kind != "wait").Select(s =>
+                s.kind + "|" + (s.kind == "application" ? local.bindings[s.value] : s.value))), "dispatch sequence " + file);
+            history.Undo();
+            Check(!model.scenes.Any(), "undo " + file);
+        }
+    }
+
     private static void CheckScenes()
     {
+        CheckSceneExamples();
         var templates = SceneRecipe.Templates();
         Check(templates.Length == 5, "starter scenes");
         foreach (var template in templates) {
@@ -160,6 +197,10 @@ internal static class Tests
         var portable = Archive.Import(Archive.Export(settings.Active));
         Check(portable.actions[0].kind == "unassigned" && portable.actions[0].target == "", "scene binding stays local");
         string json = scene.recipe.Export();
+        Check(ImportLink.Decode(ImportLink.ForScene(scene.recipe)) == json, "direct scene link shares only the recipe");
+        var shared = ImportDraft.Parse(ImportLink.Decode(ImportLink.ForWheel(settings.Active)), settings);
+        Check(shared.Wheel.actions[0].kind == "unassigned" && shared.Wheel.actions[0].target == "",
+            "direct wheel link strips device scene reference");
         Check(!json.Contains("Local Tools") && !json.Contains("shortcut") && !json.Contains("copyText") &&
               !json.Contains("prefill"), "private fields stripped");
         Invalid(() => SceneRecipe.Parse("{\"prefill\":true," + json.Substring(1)));

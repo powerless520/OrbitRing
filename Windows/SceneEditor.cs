@@ -9,6 +9,23 @@ namespace OrbitRing
 {
     internal sealed partial class Studio
     {
+        private void NewScene(SceneRecipe source)
+        {
+            // The template stays pristine if the dialog is cancelled.
+            var draft = new Scene { recipe = SceneRecipe.Parse(source.Export()) };
+            draft.recipe.name = ImportDraft.SceneName(draft.recipe.name, model);
+            EditScene(draft);
+        }
+
+        private static string PickSceneApp(Window owner, string slot)
+        {
+            var picker = new OpenFileDialog { Filter = "本机应用|*.exe", Title = "选择本机应用 · " + slot };
+            if (picker.ShowDialog(owner) != true) return null;
+            string path = LocalApp.Canonical(picker.FileName);
+            if (path == null) MessageBox.Show(owner, "请选择本机的 .exe 应用。", "无法绑定");
+            return path;
+        }
+
         private void EditScene(Scene draft)
         {
             modal = true;
@@ -17,6 +34,7 @@ namespace OrbitRing
                 var old = model.scenes.FirstOrDefault(s => s.id == draft.id);
                 if (old == null) model.scenes.Add(draft);
                 else {
+                    if (old.recipe.name != draft.recipe.name) history.Reset();
                     model.scenes[model.scenes.IndexOf(old)] = draft;
                     foreach (var item in model.profiles.SelectMany(p => p.All))
                         if (item.kind == "scene" && item.target == draft.id && item.name == old.recipe.name)
@@ -75,7 +93,7 @@ namespace OrbitRing
                         throw new InvalidDataException("已有同名场景，请换个名称。");
                     if (draft.shortcut != 0 && model.scenes.Any(s => s.id != draft.id && s.shortcut == draft.shortcut))
                         throw new InvalidDataException("快捷键已绑定其他场景，请选择另一个。");
-                    if (import != null && Hotkeys?.Available(draft.shortcut) == false)
+                    if (Hotkeys != null && !Hotkeys.Active(draft) && !Hotkeys.Available(draft.shortcut))
                         throw new InvalidDataException("快捷键已被其他程序占用，请选择另一个。");
                     foreach (var unused in draft.bindings.Keys.Except(recipe.Slots).ToList()) draft.bindings.Remove(unused);
                     draft.Validate();
@@ -86,7 +104,9 @@ namespace OrbitRing
                     dialog.DialogResult = true;
                 } catch (InvalidDataException e) { message.Text = e.Message; message.ToolTip = e.Message; }
             }
-            footer.Children.Add(Gap(Line(message, Button("取消", () => dialog.DialogResult = false),
+            var cancel = Button("取消", () => dialog.DialogResult = false);
+            cancel.IsCancel = true;
+            footer.Children.Add(Gap(Line(message, cancel,
                 Gap(Button(agent ? "批准草稿" : "保存场景", SaveDraft, true, 127), 0, 10)), 14));
             Action draw = null;
             var count = FixedLabel("", 514, 14, Paint.Dark, true);
@@ -125,10 +145,8 @@ namespace OrbitRing
                         var caption = FixedLabel(bound == null ? "待绑定 · " + step.value : Path.GetFileName(bound), 190);
                         caption.ToolTip = bound ?? step.value;
                         value = Line(caption, Button("选择应用", () => {
-                            var picker = new OpenFileDialog { Filter = "本机应用|*.exe", Title = "选择本机应用 · " + step.value };
-                            if (picker.ShowDialog(dialog) != true) return;
-                            string path = LocalApp.Canonical(picker.FileName);
-                            if (path == null) { message.Text = "请选择本机应用。"; return; }
+                            string path = PickSceneApp(dialog, step.value);
+                            if (path == null) return;
                             draft.bindings[step.value] = path; draw();
                         }, false, 93, 6));
                     } else value = WorkflowValue(step, () => { });

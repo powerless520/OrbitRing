@@ -125,9 +125,7 @@ namespace OrbitRing
             studio.Hotkeys = sceneKeys;
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("打开 OrbitRing", null, (s, e) => ShowEditor());
-            var pause = menu.Items.Add("暂停", null, (s, e) => {
-                settings.paused = !settings.paused; Save(); studio.RefreshStatus();
-            });
+            var pause = menu.Items.Add("暂停", null, (s, e) => studio.TogglePause());
             var profiles = new Forms.ToolStripMenuItem("默认轮盘");
             menu.Items.Add(profiles);
             menu.Opening += (s, e) => {
@@ -247,7 +245,7 @@ namespace OrbitRing
                     throw new InvalidDataException("Gesture smoke test failed");
                 var silent = new CuePlayer(config, null);
                 var test = new Studio(config, silent, () => {}, () => {});
-                test.Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(() => {
+                test.Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(async () => {
                     try {
                         test.UpdateLayout();
                         Snapshot(test, "windows-preview.png");
@@ -368,7 +366,7 @@ namespace OrbitRing
                         if (config.scenes.Count != 1 || config.profiles.Count != 2)
                             throw new InvalidDataException("Rejected AI configuration changed the model");
                         input.Text = SceneRecipe.Templates()[1].Export();
-                        Dispatcher.BeginInvoke(new Action(() => {
+                        _ = Dispatcher.BeginInvoke(new Action(() => {
                             var preview = test.OwnedWindows.Cast<Window>().FirstOrDefault(w => w.Title == "场景预览与编辑");
                             if (preview == null) return;
                             ClickEditorButton(preview, "保存场景");
@@ -378,6 +376,23 @@ namespace OrbitRing
                         if (config.scenes.Count != 2 || config.scenes[1].shortcut != 0 || config.scenes[1].copyText)
                             throw new InvalidDataException("Imported scene did not save with safe defaults");
                         Snapshot(test, "windows-scene-detail.png");
+                        config.mcpEnabled = true;
+                        _ = Dispatcher.BeginInvoke(new Action(() => {
+                            var dialog = test.OwnedWindows.Cast<Window>().FirstOrDefault(w => w.Title == "场景预览与编辑");
+                            if (dialog == null) return;
+                            ClickEditorButton(dialog, "批准草稿");
+                            if (dialog.IsVisible) dialog.Close();
+                        }), DispatcherPriority.ApplicationIdle);
+                        string approval = test.ReceiveImport("preview_config", ImportLink.ForScene(SceneRecipe.Templates()[1]));
+                        if (!approval.StartsWith("+") || config.scenes.Count != 2)
+                            throw new InvalidDataException("Agent preview unexpectedly saved or failed");
+                        string ticket = new System.Web.Script.Serialization.JavaScriptSerializer()
+                            .Deserialize<System.Collections.Generic.Dictionary<string, object>>(approval.Substring(1))["draft_id"] as string;
+                        if (!test.ReceiveImport("apply_config", ticket).StartsWith("+") || config.scenes.Count != 3 ||
+                            !test.ReceiveImport("apply_config", ticket).StartsWith("-") || config.scenes.Count != 3)
+                            throw new InvalidDataException("Agent link approval was not single use");
+                        config.mcpEnabled = false;
+                        await CheckSceneInteractions(test, config);
                         var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
                         var nested = Profile.Default().actions;
@@ -397,6 +412,92 @@ namespace OrbitRing
                 }));
                 test.Show(); Run(); return code;
             } catch (Exception ex) { File.WriteAllText("smoke-error.txt", ex.ToString()); return 1; }
+        }
+
+        private async Task CheckSceneInteractions(Studio test, Settings config)
+        {
+            // Exercise the real editor and workflow scheduler without launching other apps.
+            var calls = new System.Collections.Generic.List<string>();
+            test.DispatchSceneStep = (step, _, __) => calls.Add(step.kind);
+            async Task Finish()
+            {
+                for (int i = 0; i < 100 && test.PluginRunning; i++) await Task.Delay(10);
+                if (test.PluginRunning) throw new InvalidDataException("Scene did not stop");
+            }
+            void Edit(string button, Action<Window> action)
+            {
+                Exception failure = null;
+                Dispatcher.BeginInvoke(new Action(() => {
+                    var dialog = test.OwnedWindows.Cast<Window>().FirstOrDefault(w => w.IsVisible &&
+                        (w.Title == "场景预览与编辑" || w.Title == "导入预览"));
+                    try {
+                        if (dialog == null) throw new InvalidDataException("Missing preview or editor");
+                        dialog.UpdateLayout();
+                        action(dialog);
+                    } catch (Exception ex) { failure = ex; }
+                    finally { if (dialog?.IsVisible == true) dialog.Close(); }
+                }), DispatcherPriority.ApplicationIdle);
+                ClickEditorButton(test, button);
+                if (failure != null) throw failure;
+            }
+            ClickEditorButton(test, "从模板开始");
+            Edit("使用模板", dialog => {
+                ClickEditorButton(dialog, "＋ 添加步骤");
+                ClickEditorButton(dialog, "取消");
+            });
+            Edit("使用模板", dialog => ClickEditorButton(dialog, "保存场景"));
+            var dev = config.scenes.Last();
+            if (dev.recipe.name != "开始开发 (2)" || dev.recipe.steps.Count != 3)
+                throw new InvalidDataException("Cancelled draft leaked or duplicate template was rejected");
+            config.scenes[0].shortcut = 1;
+            Edit("编辑", dialog => {
+                var keys = FindEditorControl<System.Windows.Controls.ComboBox>(dialog, b => b.Items.Count == 10);
+                keys.SelectedIndex = 1;
+                ClickEditorButton(dialog, "保存场景");
+                if (!dialog.IsVisible || dev.shortcut != 0)
+                    throw new InvalidDataException("A conflicting shortcut was saved");
+                keys.SelectedIndex = 2;
+                ClickEditorButton(dialog, "保存场景");
+            });
+            dev = config.scenes.Last();
+            if (dev.shortcut != 2) throw new InvalidDataException("Corrected shortcut did not save");
+            ClickEditorButton(test, "运行场景");
+            await Finish();
+            if (string.Join(",", calls) != "folder,terminal,website") throw new InvalidDataException("Scene dispatch order");
+            calls.Clear();
+            dev.recipe.steps.Insert(0, WorkflowDraft.NewStep("wait"));
+            test.ShowScenes();
+            ClickEditorButton(test, "运行场景");
+            ClickEditorButton(test, "停止场景");
+            await Finish();
+            if (calls.Count != 0) throw new InvalidDataException("Stopped scene dispatched later steps");
+            dev.recipe.steps[0] = new PluginStep { kind = "application", value = "editor" };
+            test.ShowScenes();
+            Snapshot(test, "windows-scene-unbound.png");
+            if (FindEditorControl<System.Windows.Controls.Button>(test, b => b.Content as string == "选择应用") == null ||
+                FindEditorControl<System.Windows.Controls.Button>(test, b => b.Content as string == "运行场景")?.IsEnabled != false)
+                throw new InvalidDataException("Unbound scene looked ready");
+            dev.bindings["editor"] = Assembly.GetExecutingAssembly().Location;
+            test.ShowScenes();
+            ClickEditorButton(test, "运行场景");
+            await Finish();
+            if (string.Join(",", calls) != "application,folder,terminal,website") throw new InvalidDataException("Bound scene did not run");
+            int count = config.profiles.Count;
+            var initial = config.DefaultProfile.id;
+            ClickEditorButton(test, "AI 助手");
+            test.UpdateLayout();
+            var input = FindEditorControl<System.Windows.Controls.TextBox>(test, b => !b.IsReadOnly && b.MaxLength == Archive.Limit);
+            input.Text = ImportLink.ForWheel(Profile.Default());
+            Edit("校验并预览", dialog => ClickEditorButton(dialog, "取消"));
+            if (config.profiles.Count != count || input.Text.Length == 0)
+                throw new InvalidDataException("Wheel cancellation changed configuration or discarded input");
+            Edit("校验并预览", dialog => ClickEditorButton(dialog, "导入副本"));
+            if (config.profiles.Count != count + 1 || config.Active != config.profiles.Last() || config.DefaultProfile.id != initial)
+                throw new InvalidDataException("Wheel preview did not add an independent copy");
+            ClickEditorButton(test, "轮盘方案");
+            test.UpdateLayout();
+            if (FindEditorControl<System.Windows.Controls.Button>(test, b => b.Content as string == "撤销上次导入") == null)
+                throw new InvalidDataException("Missing wheel import undo");
         }
 
         private static T FindEditorControl<T>(DependencyObject root, Func<T, bool> match) where T : UIElement

@@ -26,12 +26,12 @@ namespace OrbitRing
         private static readonly object[] Tools = {
             Tool("get_capabilities", "返回 OrbitRing 格式、限制及示例。"),
             Tool("list_scenes", "需单独授权。仅列出场景名称、步数及待绑定数量。"),
-            Tool("preview_config", "传入场景或轮盘 JSON 字符串，在桌面预览。用户批准后返回 draft_id，不写设置。", "json"),
+            Tool("preview_config", "传入场景或跨平台轮盘 JSON 字符串，或 orbitring:// 导入链接。在桌面批准后返回 draft_id，不写设置。", "json"),
             Tool("apply_config", "保存用户已批准的副本。仅传入 preview_config 返回的 draft_id，五分钟内有效一次。", "draft_id")
         };
 
         internal static string Capabilities() => Encode(new {
-            platform = "windows", version = Product.Version, maxBytes = Archive.Limit,
+            platform = "windows", version = Product.Version, maxBytes = Archive.Limit, maxLinkLength = ImportLink.Limit,
             scene = new { format = "OrbitRingScene", version = 1, maxBytes = Plugin.Limit,
                 maxName = 32, maxText = 4000, steps = "1-8", waitMs = "1-3000, total <= 5000, never last",
                 actions = WorkflowDraft.Kinds, website = "HTTPS", application = "local slot [a-z][a-z0-9_-]{0,31}",

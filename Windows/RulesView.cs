@@ -117,10 +117,17 @@ namespace OrbitRing
             var bottom = Label("点击方案可编辑和试用。\n仅「设为默认」会改变全局轮盘。", 12, Paint.Muted);
             bottom.LineHeight = 21; bottom.Margin = new Thickness(0, 18, 0, 0);
             DockPanel.SetDock(bottom, Dock.Bottom); side.Children.Add(bottom);
+            var share = Gap(Button("复制当前轮盘导入链接", () => CopyImportLink(() => ImportLink.ForWheel(model.Active)),
+                false, 210), 12);
+            DockPanel.SetDock(share, Dock.Bottom); side.Children.Add(share);
+            DockItem(side, Gap(Line(Button("粘贴并预览", PasteImport, false, 102),
+                Gap(Button("导入文件", Import, false, 100), 0, 8)), 10), Dock.Bottom);
+            if (imports.CanUndo) DockItem(side, Gap(Button("撤销上次导入", UndoImport, false, 210), 8), Dock.Bottom);
             var list = new StackPanel();
             foreach (var profile in model.profiles) {
                 var entry = Button("", () => { model.current = model.profiles.IndexOf(profile); Reset(); }, false, 210);
                 var chosen = profile == model.Active;
+                if (chosen) entry.Loaded += (s, e) => entry.BringIntoView();
                 var text = Label(profile.name, 14, chosen ? Paint.Accent : Paint.Dark, chosen);
                 text.Width = 131;
                 entry.Content = Line(text, Label(profile == model.DefaultProfile ? "默认" : profile.actions.Count + " 项", 12, Paint.Muted));
