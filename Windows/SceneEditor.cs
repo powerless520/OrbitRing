@@ -73,6 +73,11 @@ namespace OrbitRing
             var message = FixedLabel("保存不会运行任何步骤。", 411, 12, Paint.Muted);
             var footer = new StackPanel { Margin = new Thickness(24, 10, 24, 17) };
             DockItem(root, footer, Dock.Bottom);
+            var reuse = new CheckBox {
+                Content = "优先切换到已打开的应用窗口（预填末步仍会新开）",
+                IsChecked = draft.reuseApps, Margin = new Thickness(0, 0, 0, 9)
+            };
+            footer.Children.Add(reuse);
             var text = CodeBox(recipe.text, false);
             text.FontFamily = Paint.Font;
             text.Height = 70; text.MaxLength = 4000; text.AcceptsTab = false;
@@ -89,6 +94,7 @@ namespace OrbitRing
                     recipe.text = text.Text;
                     draft.copyText = mode == 1 && !string.IsNullOrWhiteSpace(recipe.text);
                     draft.prefill = mode == 2;
+                    draft.reuseApps = reuse.IsChecked == true;
                     if (model.scenes.Any(s => s.id != draft.id && s.recipe.name.Equals(recipe.name, StringComparison.OrdinalIgnoreCase)))
                         throw new InvalidDataException("已有同名场景，请换个名称。");
                     if (draft.shortcut != 0 && model.scenes.Any(s => s.id != draft.id && s.shortcut == draft.shortcut))
@@ -120,6 +126,7 @@ namespace OrbitRing
             root.Children.Add(scroller);
             draw = () => {
                 rows.Children.Clear();
+                reuse.Visibility = recipe.Slots.Any() ? Visibility.Visible : Visibility.Collapsed;
                 count.Text = "执行顺序    " + steps.Count + " / 8";
                 if (import != null) count.Text = import.Summary;
                 EnableTool(add, steps.Count < 8);

@@ -110,6 +110,8 @@ namespace OrbitRing
         [DataMember] public int shortcut;
         [DataMember] public bool copyText;
         [DataMember] public bool prefill;
+        // Old settings without this member retain their launch-a-new-process behavior.
+        [DataMember] public bool reuseApps = true;
         public static string ShortcutName(int number) => number == 0 ? "未设置" : "Ctrl + Alt + " + number;
 
         public Scene Snapshot()

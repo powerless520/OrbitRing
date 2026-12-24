@@ -272,8 +272,12 @@ namespace OrbitRing
             await Execute(installed.Plan(ids[1], exists), dispatch, token);
         }
 
-        internal static async Task Execute(IReadOnlyList<PluginOperation> steps, Action<Sector> dispatch, CancellationToken token,
-                                           int startingAt = 0)
+        internal static Task Execute(IReadOnlyList<PluginOperation> steps, Action<Sector> dispatch, CancellationToken token,
+                                     int startingAt = 0) =>
+            ExecuteAsync(steps, item => { dispatch(item); return Task.CompletedTask; }, token, startingAt);
+
+        internal static async Task ExecuteAsync(IReadOnlyList<PluginOperation> steps, Func<Sector, Task> dispatch,
+            CancellationToken token, int startingAt = 0, Action<int> onStep = null)
         {
             if (steps.Count < 1 || steps.Count > 8) throw new InvalidDataException("工作流步骤数量无效。");
             var state = new RustCore.Workflow { Count = (uint)steps.Count };
@@ -283,6 +287,7 @@ namespace OrbitRing
                 int delay = item.Delay;
                 try {
                     token.ThrowIfCancellationRequested();
+                    onStep?.Invoke((int)index);
                     if (RustCore.Enabled) {
                         state = RustCore.Advance(state, RustCore.Event.Begin, index, (uint)delay);
                         if (state.Phase != (delay > 0 ? RustCore.Phase.Waiting : RustCore.Phase.Opening))
@@ -290,7 +295,7 @@ namespace OrbitRing
                     }
                     if (delay > 0) await Task.Delay(delay, token);
                     else {
-                        dispatch(new Sector(item.Kind, "", item.Target));
+                        await dispatch(new Sector(item.Kind, "", item.Target));
                         await Task.Yield();
                     }
                     token.ThrowIfCancellationRequested();
