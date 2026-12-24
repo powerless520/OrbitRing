@@ -56,6 +56,19 @@ jobs:
           if (-not $test.WaitForExit(45000)) { throw "Portable app self-test timed out" }
           if (Test-Path 'smoke-error.txt') { Get-Content 'smoke-error.txt' }
           if ($test.ExitCode -ne 0) { throw "Portable build failed" }
+      - name: Exercise the packaged 32-bit DLL under WOW64
+        shell: pwsh
+        run: |
+          dotnet build Windows/OrbitRing.csproj -c Release -t:Rebuild -p:PlatformTarget=x86 -o win-x86
+          if ($LASTEXITCODE) { throw "x86 probe build failed" }
+          Copy-Item win-x86/OrbitRing.exe .build/portable/Probe32.exe
+          Copy-Item win-x86/OrbitRing.exe.config .build/portable/Probe32.exe.config
+          New-Item -ItemType Directory -Force .build/wow64 | Out-Null
+          Copy-Item Shared .build/wow64/Shared -Recurse
+          $test = Start-Process -FilePath (Resolve-Path '.build/portable/Probe32.exe') -ArgumentList '--self-test' -PassThru -WorkingDirectory (Resolve-Path '.build/wow64')
+          if (-not $test.WaitForExit(45000)) { throw "x86 self-test timed out" }
+          if (Test-Path '.build/wow64/smoke-error.txt') { Get-Content '.build/wow64/smoke-error.txt' }
+          if ($test.ExitCode -ne 0 -or -not (Test-Path '.build/wow64/windows-preview.png')) { throw "x86 self-test failed" }
       - uses: actions/checkout@v4
         if: github.ref == 'refs/heads/feature/v2.6-rust-core'
         with:

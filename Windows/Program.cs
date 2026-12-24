@@ -167,6 +167,10 @@ namespace OrbitRing
             int code = 1;
             try {
                 var config = new Settings();
+                var probe = new Aim();
+                probe.Track(config.Active.actions, 0, -.35, 100, false, 0);
+                if (probe.Index != 0 || probe.Selected(config.Active.actions)?.kind != "terminal")
+                    throw new InvalidDataException("Native wheel core failed the ABI check");
                 var silent = new CuePlayer(config, null);
                 var test = new Studio(config, silent, () => {}, () => {});
                 test.Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(() => {
