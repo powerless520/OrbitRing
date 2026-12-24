@@ -98,9 +98,10 @@ namespace OrbitRing
             return field;
         }
 
-        public Studio(Settings model, CuePlayer audio, Action save, Action check)
+        public Studio(Settings model, CuePlayer audio, Action save, Action check, Action<Settings> persistImport = null)
         {
             this.model = model; this.audio = audio; this.save = save;
+            imports = new ImportHistory(model, persistImport ?? (_ => {}));
             Title = "OrbitRing  " + Product.Version + " 预览版";
             Width = Math.Min(1000, SystemParameters.WorkArea.Width - 24);
             Height = Math.Min(712, SystemParameters.WorkArea.Height - 24);
@@ -120,7 +121,7 @@ namespace OrbitRing
                 mark.Source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
                     icon.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
             var brand = Line(mark, Gap(Label("OrbitRing", 20, Paint.Dark, true), 0, 8),
-                Gap(Label("3.0", 12, Paint.Accent, true), 1, 5));
+                Gap(Label("3.1", 12, Paint.Accent, true), 1, 5));
             brand.HorizontalAlignment = HorizontalAlignment.Left;
             header.Children.Add(brand);
             var navigation = Line(Button("轮盘编辑", () => { page = Page.Editor; Render(); }),
@@ -562,19 +563,19 @@ namespace OrbitRing
                 var file = new OpenFileDialog { Filter = "OrbitRing 方案|*.json" };
                 if (file.ShowDialog(this) != true) return;
                 if (new FileInfo(file.FileName).Length > Archive.Limit) throw new InvalidDataException("文件过大。");
-                PreviewProfile(Archive.Import(File.ReadAllBytes(file.FileName)));
+                PreviewImport(ImportDraft.Parse(ImportDraft.Utf8.GetString(File.ReadAllBytes(file.FileName)), model, true));
             } catch (Exception ex) { MessageBox.Show(this, ex.Message, "导入失败"); }
             finally { modal = false; }
         }
 
-        private void PreviewProfile(Profile profile)
+        private bool PreviewProfile(ImportDraft draft, bool agent)
         {
-            profile.name = ProfileText.UniqueName(profile.name, model.profiles);
-            int pending = profile.All.Count(a => a.kind == "unassigned");
-            var text = new StringBuilder("导入「" + profile.name + "」为独立副本？\n不会自动切换或执行。\n\n");
+            var profile = draft.Wheel;
+            var text = new StringBuilder(draft.Summary + "\n「" + profile.name + "」不会替换默认轮盘或执行动作。\n");
+            if (agent) text.AppendLine("批准后，Agent 可在 5 分钟内保存此副本。");
+            text.AppendLine();
             foreach (var item in profile.All)
                 text.AppendLine("• " + item.Label + "  ·  " + Sector.Titles[item.kind] + "  " + item.target);
-            text.Append("\n待配置 " + pending + " 项。");
             var details = new TextBox { Text = text.ToString(), IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
                 Height = 290, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(12) };
             var confirm = new Window { Owner = this, Title = "导入预览", Width = 480, Height = 425, ResizeMode = ResizeMode.NoResize,
@@ -582,12 +583,9 @@ namespace OrbitRing
             var column = new StackPanel { Margin = new Thickness(20) };
             column.Children.Add(details);
             column.Children.Add(Gap(Line(Button("取消", () => confirm.DialogResult = false),
-                Gap(Button("导入副本", () => confirm.DialogResult = true, true), 0, 8)), 15));
+                Gap(Button(agent ? "批准草稿" : "导入副本", () => confirm.DialogResult = true, true), 0, 8)), 15));
             confirm.Content = column;
-            if (confirm.ShowDialog() != true) return;
-            model.profiles.Add(profile); model.current = model.profiles.Count - 1;
-            page = Page.Editor;
-            Reset(); Note("已导入「" + profile.name + "」，默认轮盘未改变。待配置 " + pending + " 项。");
+            return confirm.ShowDialog() == true;
         }
 
         public void Export()

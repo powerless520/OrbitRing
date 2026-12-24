@@ -13,9 +13,9 @@ using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("OrbitRing")]
-[assembly: AssemblyVersion("3.0.0.0")]
-[assembly: AssemblyFileVersion("3.0.0.0")]
-[assembly: AssemblyInformationalVersion("3.0.0-preview.1")]
+[assembly: AssemblyVersion("3.1.0.0")]
+[assembly: AssemblyFileVersion("3.1.0.0")]
+[assembly: AssemblyInformationalVersion("3.1.0-preview.1")]
 
 namespace OrbitRing
 {
@@ -30,6 +30,7 @@ namespace OrbitRing
         private CuePlayer audio;
         private bool checking;
         private SettingsWriter writer;
+        private CancellationTokenSource bridge;
         private DispatcherTimer saveTimer;
         private readonly Stopwatch saveClock = Stopwatch.StartNew();
         private readonly string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OrbitRing");
@@ -37,15 +38,33 @@ namespace OrbitRing
         [STAThread]
         public static int Main(string[] args)
         {
-            bool test = args.Contains("--self-test");
+            if (args.Length == 1 && args[0] == "--mcp") return McpServer.Run();
+            bool test = args.Length == 1 && args[0] == "--self-test";
+            string link = args.Length == 2 && args[0] == "--import-link" ? args[1] : null;
+            if (args.Length != 0 && !test && link == null) return 1;
+            if (link != null) {
+                try {
+                    if (!LinkRegistration.Enabled) throw new InvalidDataException("请先在「AI 助手 → 连接设置」注册导入链接。");
+                    ImportLink.Decode(link);
+                } catch (Exception e) { MessageBox.Show(e.Message, "OrbitRing · 链接无效"); return 1; }
+            }
             bool owner;
             using (var mutex = new Mutex(true, test ? null : @"Local\OrbitRing.Desktop", out owner)) {
+                if (!owner && link != null) {
+                    try { return LinkResult(LocalBridge.Send("link", link)); }
+                    catch (Exception) { MessageBox.Show("无法转交链接，请改用「粘贴并预览」。", "OrbitRing"); return 1; }
+                }
                 if (!owner) { MessageBox.Show("OrbitRing 已在运行，请从系统托盘打开。"); return 0; }
                 var app = new Program { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 if (test) return app.Smoke();
-                try { return app.Start() ? app.Run() : 0; }
+                try {
+                    if (!app.Start()) return 0;
+                    if (link != null) app.Dispatcher.BeginInvoke(new Action(() => LinkResult(app.studio.ReceiveImport("link", link))));
+                    return app.Run();
+                }
                 catch (Exception error) { MessageBox.Show(error.Message, "OrbitRing"); return 1; }
                 finally {
+                    app.bridge?.Cancel();
                     app.monitor?.Dispose();
                     app.sceneKeys?.Dispose();
                     app.saveTimer?.Stop();
@@ -53,6 +72,26 @@ namespace OrbitRing
                     if (error != null) MessageBox.Show("设置未能保存 · " + error.Message, "OrbitRing");
                     app.audio?.Dispose(); app.tray?.Dispose(); app.trayIcon?.Dispose();
                 }
+            }
+        }
+
+        private static int LinkResult(string result)
+        {
+            if (result.StartsWith("+", StringComparison.Ordinal)) return 0;
+            MessageBox.Show(result.Substring(1), "OrbitRing · 导入失败");
+            return 1;
+        }
+
+        private void RefreshBridge()
+        {
+            if (!settings.mcpEnabled && !LinkRegistration.Enabled) {
+                bridge?.Cancel();
+                bridge = null;
+            } else if (bridge == null) {
+                bridge = new CancellationTokenSource();
+                var stop = bridge.Token;
+                _ = Task.Run(() => LocalBridge.Listen((method, value) =>
+                    Dispatcher.Invoke(() => studio.ReceiveImport(method, value)), stop));
             }
         }
 
@@ -70,7 +109,16 @@ namespace OrbitRing
             saveTimer = new DispatcherTimer(DispatcherPriority.Background);
             saveTimer.Tick += (s, e) => SubmitSettings();
             audio = new CuePlayer(settings, Path.Combine(directory, "Sounds"));
-            studio = new Studio(settings, audio, Save, CheckUpdate);
+            studio = new Studio(settings, audio, Save, CheckUpdate, next => {
+                // Drain delayed edits before rotating the on-disk backup. Publish to the UI only on success.
+                saveTimer.Stop();
+                var error = writer.Finish(settings);
+                if (error != null) throw error;
+                if (!File.Exists(path)) SettingsWriter.SaveFile(path, settings);
+                SettingsWriter.SaveFile(path, next);
+            });
+            studio.ImportSaved = () => { monitor?.Refresh(); sceneKeys?.Refresh(); };
+            studio.BridgeChanged = RefreshBridge;
             studio.Closing += (s, e) => SubmitSettings();
             MainWindow = studio;
             sceneKeys = new SceneHotkeys(studio, settings);
@@ -121,6 +169,7 @@ namespace OrbitRing
             });
             ShowEditor();
             sceneKeys.Attach();
+            RefreshBridge();
             return true;
         }
 

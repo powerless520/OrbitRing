@@ -38,6 +38,14 @@ namespace OrbitRing
         internal bool Active(Scene scene) =>
             registered.TryGetValue(scene.shortcut, out var id) && id == scene.id;
 
+        internal bool Available(int key)
+        {
+            if (source == null || source.IsDisposed || key == 0) return true;
+            if (!RegisterHotKey(source.Handle, BaseId, ControlAltNoRepeat, (uint)(0x30 + key))) return false;
+            UnregisterHotKey(source.Handle, BaseId);
+            return true;
+        }
+
         internal void Refresh()
         {
             if (source == null || source.IsDisposed) return;

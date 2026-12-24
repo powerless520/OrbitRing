@@ -47,6 +47,24 @@ struct ProfilesView: View {
                         Text("跨平台格式保留分区、网址和通用动作。专用程序、快捷键与非通用目录会转为待配置。")
                     }
                 }.buttonStyle(StudioButton())
+                HStack {
+                    Button("粘贴并预览") {
+                        do {
+                            let text = NSPasteboard.general.string(forType: .string) ?? ""
+                            imported = try PortableWheel.preview(text, existing: model.config.profiles)
+                        } catch { self.error = error.localizedDescription }
+                    }.help("粘贴跨平台轮盘 JSON 或 orbitring:// 导入链接")
+                    Spacer()
+                    Button("复制导入链接") {
+                        do {
+                            let link = try PortableWheel.link(for: model.editingProfile)
+                            NSPasteboard.general.clearContents()
+                            if NSPasteboard.general.setString(link, forType: .string) {
+                                model.showToast("已复制跨平台轮盘链接，请勿分享敏感网址。")
+                            } else { error = "无法写入剪贴板，请稍后重试。" }
+                        } catch { self.error = error.localizedDescription }
+                    }.help("链接会保留网址和名称，请勿分享敏感内容")
+                }.buttonStyle(.link)
                 Text("选择要编辑的方案。未设置应用规则时，跨应用操作使用默认轮盘。")
                     .font(.system(size: 12)).foregroundStyle(Color.secondaryInk).lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true)

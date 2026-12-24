@@ -30,7 +30,7 @@ namespace OrbitRing
             } finally { modal = false; }
         }
 
-        internal Window SceneWindow(Scene draft)
+        internal Window SceneWindow(Scene draft, ImportDraft import = null, bool agent = false)
         {
             var recipe = draft.recipe;
             var steps = recipe.steps;
@@ -43,6 +43,7 @@ namespace OrbitRing
             };
             var top = new StackPanel { Margin = new Thickness(24, 18, 24, 12) };
             DockItem(root, top);
+            if (agent) top.Children.Add(Label("MCP 草稿 · 批准后，Agent 可在 5 分钟内保存此副本。", 13, Paint.Accent, true));
             top.Children.Add(Line(FixedLabel("场景名称", 414, 14, Paint.Dark, true), Label("全局快捷键", 14, Paint.Dark, true)));
             var name = Input(recipe.name, v => recipe.name = v, 392);
             name.MaxLength = 32;
@@ -74,6 +75,8 @@ namespace OrbitRing
                         throw new InvalidDataException("已有同名场景，请换个名称。");
                     if (draft.shortcut != 0 && model.scenes.Any(s => s.id != draft.id && s.shortcut == draft.shortcut))
                         throw new InvalidDataException("快捷键已绑定其他场景，请选择另一个。");
+                    if (import != null && Hotkeys?.Available(draft.shortcut) == false)
+                        throw new InvalidDataException("快捷键已被其他程序占用，请选择另一个。");
                     foreach (var unused in draft.bindings.Keys.Except(recipe.Slots).ToList()) draft.bindings.Remove(unused);
                     draft.Validate();
                     var snapshot = model.Snapshot();
@@ -84,7 +87,7 @@ namespace OrbitRing
                 } catch (InvalidDataException e) { message.Text = e.Message; message.ToolTip = e.Message; }
             }
             footer.Children.Add(Gap(Line(message, Button("取消", () => dialog.DialogResult = false),
-                Gap(Button("保存场景", SaveDraft, true, 127), 0, 10)), 14));
+                Gap(Button(agent ? "批准草稿" : "保存场景", SaveDraft, true, 127), 0, 10)), 14));
             Action draw = null;
             var count = FixedLabel("", 514, 14, Paint.Dark, true);
             var add = Button("＋ 添加步骤", () => {
@@ -98,6 +101,7 @@ namespace OrbitRing
             draw = () => {
                 rows.Children.Clear();
                 count.Text = "执行顺序    " + steps.Count + " / 8";
+                if (import != null) count.Text = import.Summary;
                 EnableTool(add, steps.Count < 8);
                 foreach (var step in steps) {
                     int index = steps.IndexOf(step);

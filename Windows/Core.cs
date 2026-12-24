@@ -11,7 +11,7 @@ namespace OrbitRing
 {
     internal static class Product
     {
-        public const string Version = "3.0.0";
+        public const string Version = "3.1.0";
         public const string Releases = "https://github.com/powerless520/OrbitRing/releases/";
         public static Version ReleaseVersion(Uri location)
         {
@@ -434,6 +434,8 @@ namespace OrbitRing
         [DataMember] public ThemeSpec look = new ThemeSpec();
         [DataMember] public List<InstalledPlugin> plugins = new List<InstalledPlugin>();
         [DataMember] public List<Scene> scenes = new List<Scene>();
+        [DataMember(EmitDefaultValue = false)] public bool mcpEnabled;
+        [DataMember(EmitDefaultValue = false)] public bool shareSceneSummaries;
         [DataMember] public int? volume = 42;
         [DataMember] public bool quickFlick = false;
         [DataMember] public bool paused = false;

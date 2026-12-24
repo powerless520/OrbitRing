@@ -75,6 +75,59 @@ internal static class Tests
         Check(TriggerBinding.MouseMask(0x20A, 1 << 16) == 0, "wheel not side button");
     }
 
+    private static void CheckImports()
+    {
+        var settings = new Settings();
+        Check(!settings.mcpEnabled && !settings.shareSceneSummaries, "external permissions default off");
+        var consent = Settings.Load(Json.Write(new Settings { mcpEnabled = true, shareSceneSummaries = true }));
+        Check(consent.mcpEnabled && consent.shareSceneSummaries, "MCP permissions survive local save");
+        var sample = File.ReadAllText("Windows/Examples/Scenes/08-learn.json");
+        string link = ImportLink.Create(sample);
+        var pasted = ImportDraft.Parse("```json\n" + sample + "\n```", settings);
+        var linked = ImportDraft.Parse(ImportLink.Decode(link), settings);
+        Check(pasted.Scene.recipe.Export() == linked.Scene.recipe.Export() && pasted.Summary == linked.Summary &&
+            settings.scenes.Count == 0 && linked.Scene.shortcut == 0, "same detached preview");
+        foreach (string bad in new[] { link + "&data=A", link + "#x", link + "=", link.Replace("import", "run"),
+            "orbitring://import?data=_w", "orbitring://import?data=AB", "orbitring://import?data=file:///demo",
+            "orbitring://import?data=" + new string('a', ImportLink.Limit) })
+            Invalid(() => ImportLink.Decode(bad));
+        Invalid(() => ImportDraft.Parse(sample.Replace("website", "command"), settings));
+        Invalid(() => ImportDraft.Parse(new string('字', Archive.Limit / 2), settings));
+        var large = SceneRecipe.Templates()[0];
+        large.text = new string('字', 4000);
+        Invalid(() => ImportLink.Create(large.Export()));
+        var recipe = SceneRecipe.Templates()[0];
+        recipe.steps.Add(new PluginStep { kind = "application", value = "editor" });
+        Check(ImportDraft.Parse(recipe.Export(), settings).Unbound.Single() == "editor", "unbound local slot");
+        var wheel = Profile.Default();
+        wheel.actions[0] = new Sector("application", "本机", @"C:\Tools\Editor.exe");
+        Invalid(() => ImportLink.Create(Encoding.UTF8.GetString(Json.Write(new Archive { profile = wheel }))));
+        var imported = ImportDraft.Parse(ImportLink.Decode(ImportLink.Create(Encoding.UTF8.GetString(Archive.Export(wheel)))), settings);
+        Check(imported.Wheel.id != wheel.id && imported.Unbound.Single() == "本机", "portable wheel");
+        int saves = 0;
+        var history = new ImportHistory(settings, next => saves++);
+        string stale = history.Approve(linked);
+        settings.delay++;
+        Invalid(() => history.Apply(stale));
+        var ticket = history.Approve(pasted);
+        Invalid(() => history.Apply("another"));
+        Check(saves == 0 && settings.scenes.Count == 0, "approval has no side effects");
+        history.Apply(ticket);
+        Invalid(() => history.Apply(ticket));
+        Check(saves == 1 && settings.scenes.Count == 1 && ImportDraft.Parse(sample, settings).Scene.recipe.name ==
+            pasted.Scene.recipe.name + " (2)", "single use and duplicate naming");
+        history.Undo();
+        Check(settings.scenes.Count == 0 && !history.CanUndo, "undo added scene");
+        var original = settings.DefaultProfile.id;
+        history.Commit(imported);
+        Check(settings.DefaultProfile.id == original && settings.profiles.Count == 2, "wheel does not replace default");
+        settings.paused = true;
+        Invalid(history.Undo);
+        var failing = new ImportHistory(settings, next => throw new InvalidDataException());
+        Invalid(() => failing.Commit(linked));
+        Check(settings.scenes.Count == 0, "failed write leaves model untouched");
+    }
+
     private static void CheckScenes()
     {
         var templates = SceneRecipe.Templates();
@@ -164,6 +217,7 @@ internal static class Tests
             Check(Product.ReleaseVersion(new Uri(input)) == null, "reject unexpected release " + input);
         CheckTriggers();
         CheckScenes();
+        CheckImports();
         var defaults = new Settings();
         var decoded = Settings.Load(Json.Write(defaults));
         Check(decoded.terminalPath == null, "old settings use automatic terminal selection");

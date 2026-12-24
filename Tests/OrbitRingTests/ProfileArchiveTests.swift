@@ -3,6 +3,18 @@ import XCTest
 @testable import OrbitRing
 
 final class ProfileArchiveTests: XCTestCase {
+    func testPortableWheelPreview() throws {
+        let profile = WheelProfile.original()
+        let link = try PortableWheel.link(for: profile)
+        let copy = try PortableWheel.preview(link, existing: [profile])
+        XCTAssertNotEqual(copy.id, profile.id)
+        XCTAssertEqual(copy.name, profile.name + " (2)")
+        XCTAssertThrowsError(try PortableWheel.preview(link + "&data=abc", existing: []))
+        XCTAssertThrowsError(try PortableWheel.preview(link.replacingOccurrences(of: "import", with: "run"), existing: []))
+        let native = try ProfileArchive.encode(profile)
+        XCTAssertThrowsError(try PortableWheel.preview(String(decoding: native, as: UTF8.self), existing: []))
+    }
+
     func testPortableLayoutRoundTripPreservesNestedActions() throws {
         var profile = WheelProfile(name: "开发工具", actions: Preset.developer.items(copying: .original()))
         profile.actions[1].children?[0].target = "/Users/demo/Projects"
