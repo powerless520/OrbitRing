@@ -75,6 +75,7 @@ impl State {
         turned: 0,
     };
 
+    #[inline(always)]
     pub fn step(self, encoded: u64, p: Sample) -> Option<Self> {
         let (slots, count) = layout(encoded)?;
         if ![
