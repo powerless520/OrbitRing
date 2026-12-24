@@ -51,6 +51,7 @@ Windows 工作流在独立机器上执行应用自检。测试渲染轮盘编辑
 - 通用位置为 `~`、`~/Downloads`、`~/Desktop` 与 `~/Documents`。终端可不指定目录。
 - 指定浏览器、本机程序、非通用路径与系统专属动作会变为 `unassigned`。不传输可执行程序、不猜测本地快捷键、不自动运行动作。
 - Windows 兼容旧版 Mac 方案，在导入时进行同样的转换。Mac 完整导出仍可保留平台原有动作。
+- [五分区基础方案](../Shared/Five.orbitring.json)使用版本 7 格式，截图复制为 `captureClipboard`，手动选择保存到桌面仍使用 `screenshot`。已保存的动作保留原有含义。
 - 共享测试样例包括 [macOS 导出](../Shared/Example.orbitring.json) 和 [Windows 导出](../Shared/FromWindows.orbitring.json)。
 
 ## 插件交换
@@ -79,6 +80,6 @@ Windows 工作流在独立机器上执行应用自检。测试渲染轮盘编辑
 
 1. 同步 `Resources/Info.plist`、`Windows/Core.cs`、`Windows/Program.cs` 和 `Windows/OrbitRing.manifest` 的版本。准备 `Docs/Releases/vX.Y.Z.md` 及中英文下载链接。
 2. 运行两端测试和打包脚本，检查待发布提交后推送版本标签。
-3. GitHub Actions 校验版本、执行测试并构建两个平台。独立发布任务在两端成功后复核校验值，将 DMG、ZIP、两个 SHA-256 文件、两份示例主题和两份示例插件发布到 GitHub Releases。若该版本已发布，任务会保留原有附件。
+3. GitHub Actions 校验版本、执行测试并构建两个平台。独立发布任务在两端成功后复核校验值，将 DMG、ZIP、两个 SHA-256 文件、五分区方案、两份示例主题和两份示例插件发布到 GitHub Releases。若该版本已发布，任务会保留原有附件。
 4. 从公开发布页重新下载，分别核对校验文件。磁盘映像和 ZIP 可能包含构建时间，请使用对应发布的校验文件。
 5. 两端的「检查更新」只在手动点击后请求 GitHub 最新版本地址，核对仓库与版本号后提示用户。下载和安装由用户决定。

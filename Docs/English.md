@@ -2,11 +2,15 @@
 
 OrbitRing is a radial launcher for macOS 14+ and Windows 10/11. Both interfaces are in Simplified Chinese. Windows is a preview, and Linux is planned.
 
+The five-sector layout starts at the top and runs clockwise through Terminal, Capture Selection, Browser, Home and Downloads. Release on the upper-right camera, drag to select a region, then press **⌘V** or **Ctrl+V** to paste. No desktop file is created. Choose **截图存桌面** to save a PNG instead.
+
+Existing profiles retain their layout and capture destinations. OrbitRing 2.0 or later can [import the five-sector layout](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/Five.orbitring.json) as a separate profile. Select **设为默认** to use it globally.
+
 ![OrbitRing editor](Editor.png)
 
 ## Build and run
 
-[macOS DMG](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/OrbitRing-2.5.2-macOS-universal.dmg) · [Windows portable ZIP](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/OrbitRing-2.5.2-Windows-portable.zip) · [Latest release and checksums](https://github.com/powerless520/OrbitRing/releases/latest)
+[macOS DMG](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/OrbitRing-2.5.3-macOS-universal.dmg) · [Windows portable ZIP](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/OrbitRing-2.5.3-Windows-portable.zip) · [Latest release and checksums](https://github.com/powerless520/OrbitRing/releases/latest)
 
 ### Windows preview
 
@@ -34,7 +38,7 @@ On Windows, replacing settings preserves the previous version in `%LOCALAPPDATA%
 
 ### Quick flicks and edge behavior
 
-On Mac and Windows, enable **偏好设置 → 快速划选** to flick toward an action and release before the hold delay ends. It is off by default. Try the upper-right direction in the default six-sector layout to open Downloads. Submenus still need a 250 ms hover.
+On Mac and Windows, enable **偏好设置 → 快速划选** to flick toward an action and release before the hold delay ends. It is off by default. Try the upper-left direction in the default five-sector layout to open Downloads. Submenus still need a 250 ms hover.
 
 Small movements across a sector boundary keep the current highlight. Move farther to switch, or return to the center to cancel immediately. Near a display edge, hold normally and aim inside the repositioned wheel. Releasing outside a shifted wheel cancels the action.
 
@@ -42,9 +46,9 @@ For a submenu, hover inside the parent sector continuously for 250 ms. The arc a
 
 ### Workflow plugins
 
-On macOS or Windows, select a wheel sector, open **插件 → 导入文件**, then choose [Desk](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/Desk.plugin.json). Review all steps and URLs before installing. Enable the plugin and click **绑定当前分区** next to **下载工作区**. Trigger the sector to open Downloads, wait 350 ms and open a terminal there. **停止工作流** in the menu bar or tray cancels the remaining steps.
+On macOS or Windows, select a wheel sector, open **插件 → 导入文件**, then choose [Desk](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/Desk.plugin.json). Review all steps and URLs before installing. Enable the plugin and click **绑定当前分区** next to **下载工作区**. Trigger the sector to open Downloads, wait 350 ms and open a terminal there. **停止工作流** in the menu bar or tray cancels the remaining steps.
 
-[Developer](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/Developer.plugin.json) includes a workflow that launches your editor and opens a terminal in Documents. Choose a local application for `editor` first. Its other workflow opens the repository and issue tracker.
+[Developer](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/Developer.plugin.json) includes a workflow that launches your editor and opens a terminal in Documents. Choose a local application for `editor` first. Its other workflow opens the repository and issue tracker.
 
 In v2.4, **新建** or **新建插件** opens a visual editor. Add actions in the sidebar and steps on the right. Drag a row number or use the arrows to reorder steps. The footer identifies invalid parameters. Use **编辑 JSON** for source editing. Existing v2.3 files remain compatible.
 
@@ -58,7 +62,7 @@ Plugins combine built-in actions only. Installation and replacement leave plugin
 
 Open **外观动效** on Mac or Windows. Choose **导出主题** to save a theme, or **导入主题** to preview and replay one before you apply it. Both platforms accept the same `.theme.json` files up to 16 KB. Appearance, highlight color, opacity, entrance animation and the built-in tone travel together. Local audio clips, volume, mute state, trigger keys and profiles stay unchanged.
 
-Try [Polar Night](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/PolarNight.theme.json) or [Rose Glass](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/RoseGlass.theme.json). Windows uses translucent layers for glass, while macOS uses system compositing. On Windows choose **自定义音效** to import 16-bit PCM WAV clips of up to 2 MB. Hover clips are limited to 0.5 seconds, other clips to 2 seconds.
+Try [Polar Night](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/PolarNight.theme.json) or [Rose Glass](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/RoseGlass.theme.json). Windows uses translucent layers for glass, while macOS uses system compositing. On Windows choose **自定义音效** to import 16-bit PCM WAV clips of up to 2 MB. Hover clips are limited to 0.5 seconds, other clips to 2 seconds.
 
 ![Windows neon wheel](WindowsNeon.png)
 
@@ -66,7 +70,7 @@ Try [Polar Night](https://github.com/powerless520/OrbitRing/releases/download/v2
 
 Portable profiles allow 24 Unicode scalars for the profile name and 128 each for sector names and icon hints. Both platforms count after NFC normalization and preserve the original spelling. For example, 😀 counts as one scalar and 👩‍💻 counts as three.
 
-Use **导出方案 → 跨平台** on Mac, or **导出** on Windows. Import a JSON copy on the other system and review it. Standard home, Desktop, Documents and Downloads paths map to the destination system. Machine-specific paths and unsupported actions become inactive **待配置** slots. Check names and URLs before sharing. [Example profile](../Shared/Example.orbitring.json).
+Use **导出方案 → 跨平台** on Mac, or **导出** on Windows. Import a JSON copy on the other system and review it. Standard home, Desktop, Documents and Downloads paths map to the destination system. Machine-specific paths and unsupported actions become inactive **待配置** slots. Check names and URLs before sharing. [Five-sector profile](../Shared/Five.orbitring.json).
 
 On either platform, select **定位待配置** to jump to unresolved sectors, including nested ones. Rebinding keeps custom names and icon hints. Click **检查更新** in the editor or system menu to check GitHub's latest stable version. Nothing is downloaded or installed automatically.
 
