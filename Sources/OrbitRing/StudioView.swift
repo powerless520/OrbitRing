@@ -102,15 +102,10 @@ struct StudioView: View {
 
 struct OrbitMark: View {
     var body: some View {
-        ZStack {
-            ForEach(0..<6) { i in
-                Petal(angle: RingGeometry.angle(i, count: 6), count: 6, inset: i == 0 ? 0 : 1.5)
-                    .fill(i == 0 ? Color.ink : Color.accent)
-                    .scaleEffect(0.92, anchor: .center)
-                    .offset(x: cos(RingGeometry.angle(i, count: 6)) * 0.9,
-                            y: sin(RingGeometry.angle(i, count: 6)) * 0.9)
-            }
-        }
+        Image(nsImage: NSImage(named: "OrbitRingMark") ?? NSApp.applicationIconImage)
+            .resizable()
+            .scaledToFit()
+            .accessibilityHidden(true)
     }
 }
 
