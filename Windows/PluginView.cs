@@ -25,7 +25,7 @@ namespace OrbitRing
             workflow = new CancellationTokenSource();
             try {
                 Note("工作流运行中，可从托盘停止。");
-                await PluginFlow.Run(model, reference, File.Exists, item => Native.Run(item, IntPtr.Zero), workflow.Token);
+                await PluginFlow.Run(model, reference, File.Exists, item => Native.Run(item, IntPtr.Zero, model.terminalPath), workflow.Token);
                 Note("工作流已完成");
             } catch (OperationCanceledException) { Note("工作流已停止"); }
             catch (Exception ex) {

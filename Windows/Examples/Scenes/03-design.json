@@ -1,0 +1,20 @@
+{
+  "format": "OrbitRingScene",
+  "version": 1,
+  "name": "拆解轮盘交互",
+  "steps": [
+    {
+      "kind": "website",
+      "value": "https://kando.menu/"
+    },
+    {
+      "kind": "website",
+      "value": "https://docs.getquicker.net/v2/features/triggers/circle-menu/"
+    },
+    {
+      "kind": "website",
+      "value": "https://chatgpt.com/"
+    }
+  ],
+  "text": "我想改善 OrbitRing 的首次体验。请从第一次唤出、选中反馈、误触取消三个环节比较 Kando 和 Quicker。只写有可靠依据的差异，无法访问资料时标明未核实。最后给我一个不用改动默认快捷键、十分钟就能验证的原型方案。"
+}

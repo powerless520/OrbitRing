@@ -1,0 +1,16 @@
+{
+  "format": "OrbitRingScene",
+  "version": 1,
+  "name": "十五分钟学一点",
+  "steps": [
+    {
+      "kind": "website",
+      "value": "https://learn.microsoft.com/zh-cn/dotnet/desktop/wpf/"
+    },
+    {
+      "kind": "website",
+      "value": "https://chatgpt.com/"
+    }
+  ],
+  "text": "今天有 15 分钟，想用 OrbitRing 的一个功能学 WPF。请让我从按钮状态、键盘事件和数据绑定中选一个，默认选按钮状态。按 3 分钟概念、8 分钟小练习、4 分钟自测安排。若能用可点击的选择题，请实际显示选项，每次只问一题；若不能，按推荐选项继续，不要让我输入编号。"
+}

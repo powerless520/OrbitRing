@@ -1,0 +1,16 @@
+{
+  "format": "OrbitRingScene",
+  "version": 1,
+  "name": "让两个 AI 当评审",
+  "steps": [
+    {
+      "kind": "website",
+      "value": "https://claude.ai/"
+    },
+    {
+      "kind": "website",
+      "value": "https://chatgpt.com/"
+    }
+  ],
+  "text": "评审这个提案：新用户通过点选用途和工具，让 AI 生成可导入 OrbitRing 的场景。请先找出一个最可能让新手放弃的步骤，再给一个减少点击的办法和一个可以实际测量的验收标准。限定在一屏内，最后明确建议先做什么。"
+}

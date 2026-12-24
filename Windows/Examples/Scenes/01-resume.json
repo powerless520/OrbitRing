@@ -1,0 +1,20 @@
+{
+  "format": "OrbitRingScene",
+  "version": 1,
+  "name": "接着昨天写",
+  "steps": [
+    {
+      "kind": "website",
+      "value": "https://github.com/powerless520/OrbitRing/issues"
+    },
+    {
+      "kind": "website",
+      "value": "https://github.com/powerless520/OrbitRing/pulls"
+    },
+    {
+      "kind": "application",
+      "value": "editor"
+    }
+  ],
+  "text": "先看当前项目的本地改动，按「已完成、还差什么、最小下一步」各写一句。先不改代码，不提交、不推送。给我三个今天可以完成的小目标，标出最推荐的一个。若能用可点击的选择题，请实际显示选项，每次只问一题；若不能，按推荐选项继续，不要让我输入编号。"
+}

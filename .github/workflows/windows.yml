@@ -85,5 +85,9 @@ jobs:
             windows-audio.png
             windows-plugins.png
             windows-workflow.png
+            windows-scenes.png
+            windows-scene-editor.png
+            windows-scene-detail.png
+            windows-assistant.png
             windows-plugin.json
             smoke-error.txt

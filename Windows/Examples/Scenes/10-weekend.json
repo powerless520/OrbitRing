@@ -1,0 +1,20 @@
+{
+  "format": "OrbitRingScene",
+  "version": 1,
+  "name": "周末半日游",
+  "steps": [
+    {
+      "kind": "website",
+      "value": "https://calendar.google.com/"
+    },
+    {
+      "kind": "website",
+      "value": "https://www.google.com/maps/"
+    },
+    {
+      "kind": "website",
+      "value": "https://chatgpt.com/"
+    }
+  ],
+  "text": "帮我安排一个轻松的半日游，先让我选偏好：海边散步、城市摄影、室内展览。无需家庭住址或精确位置。如果没有地点信息，先给一个从附近地铁站出发、可以自行替换地点的时间表，附雨天备选。若能用可点击的选择题，请实际显示选项，每次只问一题；若不能，按推荐选项继续，不要让我输入编号。"
+}

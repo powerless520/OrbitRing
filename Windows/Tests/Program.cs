@@ -40,6 +40,13 @@ internal static class Tests
             int partial = mask & (mask - 1);
             Check(!gate.Down(mask, partial, false, out _), "partial hold");
             Check(gate.Down(mask, mask, false, out _), "exact hold");
+            foreach (var key in new[] { (vk: 0xA4, bit: 1), (vk: 0xA2, bit: 2), (vk: 0xA0, bit: 4) }) {
+                bool extra = (mask & key.bit) == 0;
+                Check(gate.InterruptsHold(0x104, key.vk) == extra &&
+                      gate.InterruptsHold(0x100, key.vk) == extra, "only held trigger modifiers may repeat");
+            }
+            Check(gate.InterruptsHold(0x100, 0x1B) && gate.InterruptsHold(0x104, 0x09) &&
+                  gate.InterruptsHold(0x100, 0xA5), "Esc, Alt+Tab and right Alt still cancel");
             Check(!gate.Down(mask, partial, true, out bool conflict) && !conflict, "single release");
             if (partial != 0) Check(!gate.Down(mask, mask, false, out _), "partial release blocks rearming");
             gate.Down(mask, 0, false, out _);
@@ -47,6 +54,16 @@ internal static class Tests
             Check(!gate.Down(mask, mask, false, out _), "no rearm after conflict");
             gate.Down(mask, 0, false, out _);
             Check(gate.Down(mask, mask, false, out _), "new gesture after neutral");
+        }
+        foreach (int up in new[] { 0x101, 0x105 }) {
+            var gate = new TriggerGate();
+            Check(gate.Down(1, 1, false, out _), "left Alt starts hold");
+            for (int tick = 0; tick < 200; tick++)
+                Check(!gate.InterruptsHold(0x104, 0xA4) && gate.Down(1, 1, true, out _), "long Alt hold");
+            Check(!gate.InterruptsHold(up, 0xA4) && gate.InterruptsHold(0x104, 0xA4),
+                  "release and re-press between polls is not a repeat");
+            gate.Down(1, 0, true, out _);
+            Check(gate.Down(1, 1, false, out _) && !gate.InterruptsHold(0x104, 0xA4), "fresh hold after release");
         }
         foreach (int message in new[] {0x207, 0x208})
             Check(TriggerBinding.MouseMask(message, 0) == TriggerBinding.Mask(7), "middle button pair");
@@ -56,6 +73,66 @@ internal static class Tests
             Check(TriggerBinding.MouseMask(message, 3 << 16) == 0, "unrecognized button");
         }
         Check(TriggerBinding.MouseMask(0x20A, 1 << 16) == 0, "wheel not side button");
+    }
+
+    private static void CheckScenes()
+    {
+        var templates = SceneRecipe.Templates();
+        Check(templates.Length == 5, "starter scenes");
+        foreach (var template in templates) {
+            var recipe = SceneRecipe.Parse("```json\n" + template.Export() + "\n```");
+            Check(recipe.Export() == template.Export(), "recipe round trip");
+            var plan = new Scene { recipe = recipe }.Plan(_ => true);
+            var calls = new List<string>();
+            PluginFlow.Execute(plan, s => calls.Add(s.kind), System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+            Check(calls.SequenceEqual(recipe.steps.Select(s => s.kind)), "ordered scene");
+        }
+        var scene = new Scene { recipe = templates[1], shortcut = 2, copyText = true };
+        scene.recipe.steps.Add(new PluginStep { kind = "application", value = "editor" });
+        Invalid(() => scene.Plan(_ => true));
+        scene.bindings["editor"] = @"C:\Local Tools\editor.exe";
+        Invalid(() => scene.Plan(_ => false));
+        Check(scene.Plan(_ => true).Last().Target == scene.bindings["editor"], "local app preflight");
+        var settings = new Settings();
+        settings.scenes.Add(scene);
+        settings.Active.actions[0] = new Sector("scene", scene.recipe.name, scene.id);
+        var restored = Settings.Load(Json.Write(settings.Snapshot())).scenes.Single();
+        Check(restored.shortcut == 2 && restored.copyText && restored.bindings["editor"] == scene.bindings["editor"],
+            "local scene persistence");
+        var detached = restored.Snapshot();
+        detached.recipe.name = "test";
+        Check(restored.recipe.name != detached.recipe.name, "scene editing isolated");
+        detached.id = Guid.NewGuid().ToString();
+        Invalid(() => Scene.ValidateAll(new[] { scene, detached }));
+        var portable = Archive.Import(Archive.Export(settings.Active));
+        Check(portable.actions[0].kind == "unassigned" && portable.actions[0].target == "", "scene binding stays local");
+        string json = scene.recipe.Export();
+        Check(!json.Contains("Local Tools") && !json.Contains("shortcut") && !json.Contains("copyText") &&
+              !json.Contains("prefill"), "private fields stripped");
+        Invalid(() => SceneRecipe.Parse("{\"prefill\":true," + json.Substring(1)));
+        var fill = scene.Snapshot();
+        fill.prefill = true;
+        Invalid(fill.Validate);
+        fill.copyText = false;
+        fill.recipe.text = "填写草稿，不提交";
+        fill.Validate();
+        fill.recipe.text += "\n";
+        Invalid(fill.Validate);
+        fill.recipe.text = "example";
+        fill.recipe.steps.Add(WorkflowDraft.NewStep("browser"));
+        Invalid(fill.Validate);
+        Invalid(() => SceneRecipe.Parse("{\"copyText\":true," + json.Substring(1)));
+        Invalid(() => SceneRecipe.Parse("{\"shortcut\":1," + json.Substring(1)));
+        Invalid(() => SceneRecipe.Parse(json.Replace("\"application\"", "\"shell\"")));
+        Invalid(() => SceneRecipe.Parse(json.Replace("\"editor\"", "\"cmd.exe\"")));
+        Invalid(() => SceneRecipe.Parse(json.Replace("\"editor\"", "\"editor\",\"args\":\"unsafe\"")));
+        Invalid(() => SceneRecipe.Parse(json.Replace("https:", "http:")));
+        Invalid(() => SceneRecipe.Parse("null"));
+        Invalid(() => SceneRecipe.Parse(new string('a', Plugin.Limit + 1)));
+        scene.recipe.steps.Add(WorkflowDraft.NewStep("wait"));
+        Invalid(scene.recipe.Validate);
+        scene.recipe.steps = Enumerable.Repeat(WorkflowDraft.NewStep("browser"), 9).ToList();
+        Invalid(scene.recipe.Validate);
     }
 
     public static int Main(string[] args)
@@ -86,8 +163,18 @@ internal static class Tests
         foreach (string input in new[] { url+"1.2",url+"3.0.1-beta",url+"2.1.2?param=x", "https://example.org/tag/v9.0.0" })
             Check(Product.ReleaseVersion(new Uri(input)) == null, "reject unexpected release " + input);
         CheckTriggers();
+        CheckScenes();
         var defaults = new Settings();
         var decoded = Settings.Load(Json.Write(defaults));
+        Check(decoded.terminalPath == null, "old settings use automatic terminal selection");
+        const string terminalPath = @"C:\My Tools\分区终端.exe";
+        var customTerminal = new Settings { terminalPath = terminalPath };
+        Check(Settings.Load(Json.Write(customTerminal.Snapshot())).terminalPath == terminalPath,
+              "local terminal survives save and reload");
+        Check(!Encoding.UTF8.GetString(Archive.Export(customTerminal.Active)).Contains("My Tools"),
+              "terminal path stays out of shared wheels");
+        customTerminal.terminalPath = "cmd.exe /c echo";
+        Check(Settings.Load(Json.Write(customTerminal)).terminalPath == null, "terminal must be a local executable path");
         Check(decoded.Active.actions.Count == 5 && decoded.delay == 220, "default settings");
         for (var n=3; n<=8; n++) for(int i=0;i<n;i++) {
             double angle = Math.PI*2*i/n - Math.PI/2;

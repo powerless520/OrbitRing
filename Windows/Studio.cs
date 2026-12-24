@@ -22,7 +22,7 @@ namespace OrbitRing
         private readonly Grid workspace = new Grid();
         private readonly TextBlock status = Label("", 12, Paint.Muted);
         private readonly string[] triggers = TriggerBinding.Labels;
-        private enum Page { Editor, Rules, Appearance, Audio, Preferences, Plugins }
+        private enum Page { Editor, Rules, Appearance, Audio, Preferences, Plugins, Scenes, Assistant }
         private Page page;
         private readonly CuePlayer audio;
         private readonly WheelHistory history = new WheelHistory();
@@ -101,7 +101,7 @@ namespace OrbitRing
         public Studio(Settings model, CuePlayer audio, Action save, Action check)
         {
             this.model = model; this.audio = audio; this.save = save;
-            Title = "OrbitRing  " + Product.Version;
+            Title = "OrbitRing  " + Product.Version + " 预览版";
             Width = Math.Min(1000, SystemParameters.WorkArea.Width - 24);
             Height = Math.Min(712, SystemParameters.WorkArea.Height - 24);
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -119,15 +119,18 @@ namespace OrbitRing
             using (var icon = Native.ApplicationIcon(48))
                 mark.Source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
                     icon.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
-            var brand = Line(mark, Gap(Label("OrbitRing", 21, Paint.Dark, true), 0, 9));
+            var brand = Line(mark, Gap(Label("OrbitRing", 20, Paint.Dark, true), 0, 8),
+                Gap(Label("3.0", 12, Paint.Accent, true), 1, 5));
             brand.HorizontalAlignment = HorizontalAlignment.Left;
             header.Children.Add(brand);
             var navigation = Line(Button("轮盘编辑", () => { page = Page.Editor; Render(); }),
-                Gap(Button("轮盘方案", ShowRules), 0, 8),
-                Gap(Button("插件", ShowPlugins), 0, 8),
-                Gap(Button("外观动效", ShowAppearance), 0, 8),
-                Gap(Button("偏好设置", () => { page = Page.Preferences; Render(); }), 0, 8),
-                Gap(Button("检查更新", check), 0, 8));
+                Gap(Button("轮盘方案", ShowRules), 0, 6),
+                Gap(Button("场景", ShowScenes), 0, 6),
+                Gap(Button("AI 助手", ShowAssistant), 0, 6),
+                Gap(Button("插件", ShowPlugins), 0, 6),
+                Gap(Button("外观动效", ShowAppearance), 0, 6),
+                Gap(Button("偏好设置", () => { page = Page.Preferences; Render(); }), 0, 6),
+                Gap(Button("检查更新", check), 0, 6));
             navigation.HorizontalAlignment = HorizontalAlignment.Center;
             header.Children.Add(navigation);
             var pause = Button("", () => { model.paused = !model.paused; Changed(); Render(); });
@@ -166,7 +169,7 @@ namespace OrbitRing
         public void Note(string text) { status.Text = text; }
         private void Changed() { save(); refreshStatus(); }
         private void Reset() { history.SwitchTo(model.Active); group = null; selected = 0; Changed(); Render(); }
-        public void RefreshStatus() { refreshStatus(); }
+        public void RefreshStatus() { refreshStatus(); if (page == Page.Scenes) Render(); }
 
         public void Render()
         {
@@ -175,6 +178,8 @@ namespace OrbitRing
             dial?.CancelDrag();
             undoButton = redoButton = null;
             workspace.Children.Clear(); dial = null; refreshStatus();
+            if (page == Page.Scenes) { RenderScenes(); return; }
+            if (page == Page.Assistant) { RenderAssistant(); return; }
             if (page == Page.Rules) { RenderRules(); return; }
             if (page == Page.Plugins) { RenderPlugins(); return; }
             bool styling = page == Page.Appearance || page == Page.Audio;
@@ -259,10 +264,11 @@ namespace OrbitRing
             }, 314), 8));
 
             if (item.UsesBrowser) BrowserChoice(right, item);
-            if (item.kind == "plugin") PluginChoice(right, item);
+            if (item.kind == "scene") SceneChoice(right, item);
+            else if (item.kind == "plugin") PluginChoice(right, item);
             else if (item.NeedsPath) {
                 string prompt = item.kind == "website" ? "完整网址（HTTPS 或 HTTP）" :
-                    item.kind == "terminal" ? "工作目录（可选）" : item.kind == "folder" ? "文件夹路径" : "程序路径（.exe）";
+                    item.kind == "terminal" ? "工作目录（留空跟随资源管理器）" : item.kind == "folder" ? "文件夹路径" : "程序路径（.exe）";
                 right.Children.Add(Gap(Label(prompt, 13, Paint.Muted), 12));
                 bool browse = item.kind != "website";
                 var path = Input(item.target, text => {
@@ -337,6 +343,36 @@ namespace OrbitRing
 
         internal void ShowPreferences() { page = Page.Preferences; Render(); }
 
+        private void TerminalChoice(StackPanel right)
+        {
+            var paths = Terminal.Choices();
+            string current = model.terminalPath ?? paths.FirstOrDefault();
+            int selectedIndex = paths.FindIndex(p => LocalApp.Comparer.Equals(p, current));
+            if (selectedIndex < 0 && current != null) {
+                selectedIndex = paths.Count;
+                paths.Add(current);
+            }
+            var picker = Choice(paths.Select(Terminal.Name), selectedIndex, i => {
+                model.terminalPath = paths[i];
+                Changed(); Render();
+            }, 208);
+            picker.ToolTip = current;
+            var browse = Button("自定义…", () => {
+                var dialog = new OpenFileDialog { Title = "选择终端程序", Filter = "终端程序 (*.exe)|*.exe" };
+                modal = true;
+                try {
+                    if (dialog.ShowDialog(this) != true) return;
+                    var path = LocalApp.Canonical(dialog.FileName);
+                    if (path == null || !File.Exists(path)) { Note("请选择本机的终端程序 (.exe)。"); return; }
+                    model.terminalPath = path;
+                    Changed(); Render();
+                } finally { modal = false; }
+            }, false, 98);
+            right.Children.Add(Gap(Label("默认终端", 13, Paint.Muted), 18));
+            right.Children.Add(Gap(Line(picker, Gap(browse, 0, 8)), 8));
+            right.Children.Add(Gap(Body(File.Exists(current) ? "轮盘、插件和工作流共用此终端。" : "找不到终端程序，请重新选择。"), 6));
+        }
+
         private void Preferences(StackPanel right)
         {
             right.Children.Add(Label("触发与反馈", 19, Paint.Dark, true));
@@ -346,6 +382,7 @@ namespace OrbitRing
                 right.Children.Add(Gap(Body("启用时独占此键，包括短按。按住修饰键再点击可透传，暂停监听可恢复原功能。"), 8));
             else if (model.trigger >= 3)
                 right.Children.Add(Gap(Body("请使用左侧修饰键。组合键可能与系统输入法或应用快捷键冲突，建议先试用。"), 8));
+            TerminalChoice(right);
             AddSlider(right, "按住时长", model.delay, 100, 600, 10, "ms", x => model.delay = x);
             AddSlider(right, "轮盘直径", model.size, 260, 440, 10, "DIP", x => {
                 model.size = x; dial.Diameter = Math.Min(410, x); dial.InvalidateVisual();
@@ -525,27 +562,32 @@ namespace OrbitRing
                 var file = new OpenFileDialog { Filter = "OrbitRing 方案|*.json" };
                 if (file.ShowDialog(this) != true) return;
                 if (new FileInfo(file.FileName).Length > Archive.Limit) throw new InvalidDataException("文件过大。");
-                var profile = Archive.Import(File.ReadAllBytes(file.FileName));
-                profile.name = ProfileText.UniqueName(profile.name, model.profiles);
-                int pending = profile.All.Count(a => a.kind == "unassigned");
-                var text = new StringBuilder("导入「" + profile.name + "」为独立副本？\n不会自动切换或执行。\n\n");
-                foreach (var item in profile.All)
-                    text.AppendLine("• " + item.Label + "  ·  " + Sector.Titles[item.kind] + "  " + item.target);
-                text.Append("\n待配置 " + pending + " 项。");
-                var details = new TextBox { Text = text.ToString(), IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
-                    Height = 290, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(12) };
-                var confirm = new Window { Owner = this, Title = "导入预览", Width = 480, Height = 425, ResizeMode = ResizeMode.NoResize,
-                    WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                var column = new StackPanel { Margin = new Thickness(20) };
-                column.Children.Add(details);
-                column.Children.Add(Gap(Line(Button("取消", () => confirm.DialogResult = false),
-                    Gap(Button("导入副本", () => confirm.DialogResult = true, true), 0, 8)), 15));
-                confirm.Content = column;
-                if (confirm.ShowDialog() != true) return;
-                model.profiles.Add(profile); model.current = model.profiles.Count - 1;
-                Reset(); Note("已导入「" + profile.name + "」，默认轮盘未改变。待配置 " + pending + " 项。");
+                PreviewProfile(Archive.Import(File.ReadAllBytes(file.FileName)));
             } catch (Exception ex) { MessageBox.Show(this, ex.Message, "导入失败"); }
             finally { modal = false; }
+        }
+
+        private void PreviewProfile(Profile profile)
+        {
+            profile.name = ProfileText.UniqueName(profile.name, model.profiles);
+            int pending = profile.All.Count(a => a.kind == "unassigned");
+            var text = new StringBuilder("导入「" + profile.name + "」为独立副本？\n不会自动切换或执行。\n\n");
+            foreach (var item in profile.All)
+                text.AppendLine("• " + item.Label + "  ·  " + Sector.Titles[item.kind] + "  " + item.target);
+            text.Append("\n待配置 " + pending + " 项。");
+            var details = new TextBox { Text = text.ToString(), IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+                Height = 290, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(12) };
+            var confirm = new Window { Owner = this, Title = "导入预览", Width = 480, Height = 425, ResizeMode = ResizeMode.NoResize,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            var column = new StackPanel { Margin = new Thickness(20) };
+            column.Children.Add(details);
+            column.Children.Add(Gap(Line(Button("取消", () => confirm.DialogResult = false),
+                Gap(Button("导入副本", () => confirm.DialogResult = true, true), 0, 8)), 15));
+            confirm.Content = column;
+            if (confirm.ShowDialog() != true) return;
+            model.profiles.Add(profile); model.current = model.profiles.Count - 1;
+            page = Page.Editor;
+            Reset(); Note("已导入「" + profile.name + "」，默认轮盘未改变。待配置 " + pending + " 项。");
         }
 
         public void Export()

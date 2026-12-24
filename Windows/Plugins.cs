@@ -150,10 +150,10 @@ namespace OrbitRing
         }
 
         // Reject unrecognized fields before deserialization. Do not accept embedded commands or local bindings.
-        private static void Shape(XmlElement node, params string[] fields)
+        internal static void Shape(XmlElement node, params string[] fields)
         {
             if (node == null || node.GetAttribute("type") != "object" || node.ChildNodes.Count != fields.Length ||
-                fields.Any(field => node[field] == null)) throw new InvalidDataException("插件包含多余或缺失的字段。");
+                fields.Any(field => node[field] == null)) throw new InvalidDataException("配置包含多余或缺失的字段。");
             foreach (string field in fields) {
                 var member = node[field];
                 var type = field == "revision" || field == "version" ? "number" :
