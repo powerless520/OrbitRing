@@ -40,7 +40,7 @@ namespace OrbitRing
                 if (!owner) { MessageBox.Show("OrbitRing 已在运行，请从系统托盘打开。"); return 0; }
                 var app = new Program { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 if (test) return app.Smoke();
-                try { app.Start(); return app.Run(); }
+                try { return app.Start() ? app.Run() : 0; }
                 catch (Exception error) { MessageBox.Show(error.Message, "OrbitRing"); return 1; }
                 finally {
                     app.monitor?.Dispose();
@@ -52,10 +52,13 @@ namespace OrbitRing
             }
         }
 
-        private void Start()
+        private bool Start()
         {
             string path = Path.Combine(directory, "settings.json");
-            settings = File.Exists(path) ? Settings.Load(File.ReadAllBytes(path)) : new Settings();
+            settings = SettingsWriter.LoadFile(path, message =>
+                MessageBox.Show(message, "OrbitRing · 恢复设置", MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
+            if (settings == null) return false;
             writer = new SettingsWriter(value => SettingsWriter.SaveFile(path, value), error => {
                 if (!Dispatcher.HasShutdownStarted)
                     Dispatcher.BeginInvoke(new Action(() => studio.Note("无法保存设置 · " + error.Message)));
@@ -108,6 +111,7 @@ namespace OrbitRing
                 }));
             });
             ShowEditor();
+            return true;
         }
 
         private void ShowEditor()

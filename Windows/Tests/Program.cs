@@ -97,6 +97,7 @@ internal static class Tests
         WheelMotionTests();
         PrecisionTests();
         SettingsWriterTests();
+        SettingsFileTests();
         Console.WriteLine("OrbitRing Windows core checks passed: " + count);
         return 0;
     }
@@ -159,20 +160,78 @@ internal static class Tests
         model.size = 330;
         writer.Mark(300);
         Check(writer.Finish(model) == null, "successful retry clears failure");
+        Console.WriteLine("Settings replay: 160 changes, 1 write, latest snapshot survived.");
+    }
+
+    private static void SettingsFileTests()
+    {
         string directory = Path.Combine(Path.GetTempPath(), "orbit-test-" + Guid.NewGuid().ToString("N"));
         string path = Path.Combine(directory, "settings.json");
+        string backup = path + ".bak";
+        bool Unexpected(string message) => throw new Exception("Unexpected recovery: " + message);
         try {
+            var model = SettingsWriter.LoadFile(path, Unexpected);
+            Check(model.profiles.Count == 1 && !Directory.Exists(directory), "first launch does not write defaults");
+            for (int i = 0; i < 70; ++i) {
+                var groups = Enumerable.Range(0, 8).Select(_ => new Sector("group") {
+                    children = Enumerable.Range(0, 8).Select(n => new Sector("folder", "Downloads", "~/Downloads")).ToList()
+                }).ToList();
+                model.profiles.Add(new Profile("Wheel " + i, groups));
+            }
+            model.current = 70;
+            model.Bind(@"C:\Demo\editor.exe", model.Active.id);
             SettingsWriter.SaveFile(path, model);
-            model.size = 410;
-            SettingsWriter.SaveFile(path, model);
-            var loaded = Settings.Load(File.ReadAllBytes(path));
-            Check(loaded.size == 410 && loaded.profiles.Count == 25, "replace and reload");
-            Check(Directory.GetFiles(directory).Length == 1, "no temporary files left");
+            var loaded = SettingsWriter.LoadFile(path, Unexpected);
+            Check(loaded.profiles.Count == 71 && loaded.Active.actions[7].children[7].target == "~/Downloads" &&
+                loaded.Resolve(@"C:\Demo\editor.exe") == loaded.Active, "reload settings beyond the old 40000-item quota");
+            Check(!File.Exists(backup), "first save has no previous version");
+
+            SettingsWriter.SaveFile(path, new Settings { size = 410 });
+            Check(SettingsWriter.LoadFile(path, Unexpected).size == 410 && Settings.Load(File.ReadAllBytes(backup)).profiles.Count == 71,
+                "replacement keeps last complete settings");
+            SettingsWriter.SaveFile(path, new Settings { size = 380 });
+            Check(Settings.Load(File.ReadAllBytes(backup)).size == 410 && Directory.GetFiles(directory).Length == 2,
+                "rotate a single backup without temporary files");
+            Invalid(() => SettingsWriter.SaveFile(path, new Settings { current = 5 }));
+            Check(Settings.Load(File.ReadAllBytes(path)).size == 380 && Settings.Load(File.ReadAllBytes(backup)).size == 410,
+                "failed validation preserves both files");
+
+            using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) {
+                try { SettingsWriter.LoadFile(path, Unexpected); throw new Exception("Expected sharing violation"); }
+                catch (IOException) { count++; }
+            }
+            File.WriteAllText(path, "{");
+            Check(SettingsWriter.LoadFile(path, _ => false) == null && File.ReadAllText(path) == "{" &&
+                Directory.GetFiles(directory).Length == 2, "declining recovery changes nothing");
+            Check(SettingsWriter.LoadFile(path, _ => true).size == 410 && SettingsWriter.LoadFile(path, Unexpected).size == 410 &&
+                Settings.Load(File.ReadAllBytes(backup)).size == 410, "restore a readable primary and retain the backup");
+            Check(File.ReadAllText(Directory.GetFiles(directory, "settings.json.corrupt-*").Single()) == "{",
+                "preserve corrupt primary for manual recovery");
+            File.Delete(path);
+            Check(SettingsWriter.LoadFile(path, _ => true).size == 410 && File.Exists(path), "restore missing primary");
+            SettingsWriter.SaveFile(path, new Settings { size = 370 });
+            Check(SettingsWriter.LoadFile(path, Unexpected).size == 370 && Settings.Load(File.ReadAllBytes(backup)).size == 410,
+                "editing after recovery backs up the restored settings");
+
+            File.WriteAllText(path, "{}");
+            File.WriteAllText(backup, "broken");
+            Check(SettingsWriter.LoadFile(path, _ => false) == null && File.ReadAllText(path) == "{}" &&
+                File.ReadAllText(backup) == "broken", "no implicit reset when both files are invalid");
+            Check(SettingsWriter.LoadFile(path, _ => true).profiles.Count == 1 &&
+                SettingsWriter.LoadFile(path, Unexpected).size == 330, "explicitly reset invalid settings");
+            Check(Directory.GetFiles(directory, "*.corrupt-*").Select(File.ReadAllText).OrderBy(x => x, StringComparer.Ordinal)
+                .SequenceEqual(new[] { "broken", "{", "{}" }), "keep every unreadable copy");
+            File.Delete(backup);
+            using (var file = File.Create(path)) file.SetLength(Settings.MaxBytes + 1);
+            Check(SettingsWriter.LoadFile(path, _ => false) == null && new FileInfo(path).Length == Settings.MaxBytes + 1,
+                "reject oversized primary without resetting it");
+            Check(SettingsWriter.LoadFile(path, _ => true).size == 330 &&
+                Directory.GetFiles(directory, "settings.json.corrupt-*").Any(name => new FileInfo(name).Length == Settings.MaxBytes + 1),
+                "reset without backup preserves oversized primary");
+            Check(Directory.GetFiles(directory, "*.tmp").Length == 0, "no temporary files after recovery");
         } finally {
-            if (File.Exists(path)) File.Delete(path);
-            if (Directory.Exists(directory)) Directory.Delete(directory);
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
         }
-        Console.WriteLine("Settings replay: 160 changes, 1 write, latest snapshot survived.");
     }
 
 
