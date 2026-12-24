@@ -92,6 +92,14 @@ namespace OrbitRing
             return copy;
         }
 
+        internal Sector Duplicate()
+        {
+            var copy = (Sector)MemberwiseClone();
+            copy.id = Guid.NewGuid().ToString();
+            copy.children = children?.Select(child => child.Duplicate()).ToList();
+            return copy;
+        }
+
         public Sector ChangeType(string type)
         {
             var next = new Sector(type) { id = id };
@@ -199,6 +207,10 @@ namespace OrbitRing
 
         public static string UniqueName(string original, IEnumerable<Profile> existing)
         {
+            if (RustCore.Enabled) {
+                var input = new[] { original }.Concat(existing.Select(p => p.name)).ToArray();
+                return Encoding.UTF8.GetString(RustCore.Config(RustCore.ConfigOp.UniqueName, Json.Write(input)));
+            }
             var names = new HashSet<string>(existing.Select(p => p.name.Normalize()), StringComparer.OrdinalIgnoreCase);
             string basis = original.Trim();
             string candidate = basis;
@@ -287,21 +299,44 @@ namespace OrbitRing
     [DataContract]
     internal sealed class Archive
     {
+        internal const int Limit = 512 * 1024;
         [DataMember] public string format = "OrbitRing";
+        [DataMember(EmitDefaultValue = false)] public bool? portable;
         [DataMember] public int version = 7;
         [DataMember] public string platform = "windows";
         [DataMember] public Profile profile;
 
         public static Profile Import(byte[] data)
         {
-            var archive = Json.Read<Archive>(data, 512 * 1024);
+            if (data == null || data.Length == 0 || data.Length > Limit) throw new InvalidDataException("文件大小无效。");
+            if (RustCore.Enabled) data = RustCore.Config(RustCore.ConfigOp.ImportWindows, data);
+            Archive archive;
+            try { archive = Json.Read<Archive>(data, Limit); }
+            catch (Exception error) when (error is SerializationException || error is System.Xml.XmlException ||
+                                           error is FormatException || error is ArgumentException) {
+                throw new InvalidDataException("方案 JSON 无效。", error);
+            }
             if (archive.format != "OrbitRing" || archive.version < 1 || archive.version > 7 || archive.profile == null ||
-                (archive.version == 7 && archive.platform != "windows" && archive.platform != "macOS"))
+                (archive.version == 7 && archive.platform != "windows" && archive.platform != "macOS") ||
+                (archive.version < 7 && (archive.platform != null || archive.portable != null)))
                 throw new InvalidDataException("不支持这个方案版本。");
             archive.profile.Validate(true);
-            Guid old;
-            if (!Guid.TryParse(archive.profile.id, out old)) throw new InvalidDataException("方案标识无效。");
-            return new Profile(archive.profile.name, archive.profile.actions.Select(item => item.Portable()).ToList());
+            if (!Guid.TryParse(archive.profile.id, out _)) throw new InvalidDataException("方案标识无效。");
+            if (!RustCore.Enabled)
+                return new Profile(archive.profile.name, archive.profile.actions.Select(item => item.Portable()).ToList());
+            // Rust returned a portable tree. Keep platform URL checks and create fresh local identities.
+            var profile = archive.profile;
+            profile.Validate(false);
+            if (profile.All.Any(item => item.kind == "website" && !Sector.ValidWeb(item.target)))
+                throw new InvalidDataException("方案包含无效网址。");
+            RenewIds(profile);
+            return profile;
+        }
+
+        private static void RenewIds(Profile profile)
+        {
+            profile.id = Guid.NewGuid().ToString();
+            foreach (var item in profile.All) item.id = Guid.NewGuid().ToString();
         }
 
         public static byte[] Export(Profile profile)
@@ -309,10 +344,16 @@ namespace OrbitRing
             profile.Validate(false);
             if (profile.All.Any(item => item.kind != "unassigned" && item.kind != "plugin" && item.InvalidReason != null))
                 throw new InvalidDataException("请先完善方案中的目标地址。");
+            if (RustCore.Enabled) {
+                var copy = profile.Snapshot();
+                RenewIds(copy);
+                return RustCore.Config(RustCore.ConfigOp.ExportPortable,
+                    Json.Write(new Archive { profile = copy, portable = true }));
+            }
             var share = new Profile(profile.name, profile.actions.Select(item => item.Portable()).ToList());
             share.Validate(true);
-            var data = Json.Write(new Archive { profile = share });
-            if (data.Length > 512 * 1024) throw new InvalidDataException("导出文件超过 512 KB。");
+            var data = Json.Write(new Archive { profile = share, portable = true });
+            if (data.Length > Limit) throw new InvalidDataException("导出文件超过 512 KB。");
             return data;
         }
     }
@@ -378,6 +419,10 @@ namespace OrbitRing
         [DataMember] public int delay = 220;
         [DataMember] public int size = 330;
         [DataMember] public int trigger = 0;
+        [DataMember] public bool continuous;
+        [DataMember] public int dwellMs = 250;
+        [DataMember] public int turnAngle = 60;
+        [DataMember] public int turnDistance = 44;
         [DataMember] public bool sound = true;
         [DataMember] public ThemeSpec look = new ThemeSpec();
         [DataMember] public List<InstalledPlugin> plugins = new List<InstalledPlugin>();
@@ -485,7 +530,11 @@ namespace OrbitRing
                     (rule.profileID == null || data.profiles.Any(p => p.id == rule.profileID)))
                     data.Bind(rule.executable, rule.profileID);
             }
-            data.trigger = Math.Max(0, Math.Min(2, data.trigger));
+            if (!TriggerBinding.Valid(data.trigger)) data.trigger = 0;
+            // DataContract supplies zero for missing fields in pre-gesture settings.
+            if (data.dwellMs < 100 || data.dwellMs > 600) data.dwellMs = 250;
+            if (data.turnAngle < 35 || data.turnAngle > 90) data.turnAngle = 60;
+            if (data.turnDistance < 24 || data.turnDistance > 80) data.turnDistance = 44;
             data.delay = Math.Max(100, Math.Min(600, data.delay));
             data.size = Math.Max(260, Math.Min(440, data.size));
             if (data.look == null || !data.look.Valid) data.look = new ThemeSpec();
@@ -523,6 +572,24 @@ namespace OrbitRing
 
     internal sealed class Aim
     {
+        private readonly bool useRust;
+        private RustCore.State state = RustCore.State.Empty;
+        private readonly List<Sector> fixedItems;
+        private readonly ulong fixedLayout;
+
+        private readonly int dwellMs, turnAngle, turnDistance;
+
+        public Aim(bool? rust = null, Settings settings = null, List<Sector> fixedItems = null)
+        {
+            useRust = rust ?? RustCore.Enabled;
+            // Only cache an explicitly frozen overlay. Editors can mutate a list in place.
+            this.fixedItems = fixedItems;
+            if (useRust && fixedItems != null) fixedLayout = RustCore.Layout(fixedItems);
+            dwellMs = settings?.dwellMs ?? 250;
+            turnAngle = settings?.continuous == true ? settings.turnAngle : 0;
+            turnDistance = settings?.turnDistance ?? 44;
+        }
+
         public int Index = -1, Branch = -1, Child = -1;
         private bool returnedToHub;
         public long? OpenAt { get; private set; }
@@ -541,6 +608,12 @@ namespace OrbitRing
         }
         public static int Direction(double dx, double dy, int count, int previous = -1, double diameter = 330)
         {
+            return RustCore.Enabled ? RustCore.Direction(dx * diameter, dy * diameter, count, previous)
+                                    : NativeDirection(dx, dy, count, previous, diameter);
+        }
+
+        private static int NativeDirection(double dx, double dy, int count, int previous, double diameter)
+        {
             var turn = (Math.Atan2(dy, dx) + Math.PI / 2) / (2 * Math.PI);
             int next = ((int)Math.Floor(turn * count + 0.5) + count) % count;
             if (previous < 0 || previous == next || previous >= count) return next;
@@ -552,6 +625,23 @@ namespace OrbitRing
 
         public void Track(List<Sector> items, double dx, double dy, double distanceFromStart, bool bounded, long ms, double diameter = 330, bool shifted = false)
         {
+            if (useRust) {
+                if (state.Root == -2) return;
+                ulong encoded = fixedItems == null ? RustCore.Layout(items) : items == fixedItems ? fixedLayout : 0;
+                var input = new RustCore.Input {
+                    Ms = ms, Dx = dx * diameter, Dy = dy * diameter, Travel = distanceFromStart,
+                    DwellMs = (uint)dwellMs, TurnAngle = (uint)turnAngle, TurnDistance = turnDistance,
+                    Diameter = diameter, Bounded = bounded ? 1u : 0u, Shifted = shifted ? 1u : 0u
+                };
+                if (RustCore.InPlace) RustCore.Update(encoded, ref state, ref input);
+                else state = RustCore.Step(encoded, state, input);
+                if (state.Root == -2) { Clear(); return; }
+                Index = state.Root;
+                Branch = state.Branch;
+                Child = state.Leaf;
+                OpenAt = state.OpenMs < 0 ? (long?)null : (long)state.OpenMs;
+                return;
+            }
             double radius = Math.Sqrt(dx * dx + dy * dy);
             // Crossing into the hub cancels immediately. Require a small deliberate move to re-arm.
             if (radius <= .17 && Index >= 0) returnedToHub = true;
@@ -563,18 +653,18 @@ namespace OrbitRing
             returnedToHub = false;
             if (Branch >= 0 && radius >= .49) {
                 double a = 2 * Math.PI * Branch / items.Count;
-                Child = radius < .51 ? -1 : Direction(dx * Math.Cos(a) + dy * Math.Sin(a),
+                Child = radius < .51 ? -1 : NativeDirection(dx * Math.Cos(a) + dy * Math.Sin(a),
                     dy * Math.Cos(a) - dx * Math.Sin(a), items[Branch].children.Count, Child, diameter);
                 return;
             }
-            int next = Direction(dx, dy, items.Count, Index, diameter);
+            int next = NativeDirection(dx, dy, items.Count, Index, diameter);
             bool group = items[next].kind == "group";
             if (group && radius > .5) { Clear(); return; }
             Child = -1;
             if (next != Index) {
                 Index = next;
                 Branch = -1;
-                OpenAt = group ? (long?)(ms + 250) : null;
+                OpenAt = group ? (long?)(ms + dwellMs) : null;
             } else if (OpenAt.HasValue && ms >= OpenAt.Value) {
                 Branch = Index;
                 OpenAt = null;

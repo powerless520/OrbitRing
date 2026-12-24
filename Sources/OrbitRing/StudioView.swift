@@ -23,7 +23,7 @@ struct StudioView: View {
                         } else if model.page == .appearance {
                             AppearanceEditor(model: model)
                         } else {
-                            PreferencesEditor(model: model)
+                            ScrollView { PreferencesEditor(model: model).padding(.trailing, 6) }
                         }
                     }
                     .padding(.horizontal, 25)
@@ -144,7 +144,7 @@ private struct AccessButton: View {
 
 private struct WheelCanvas: View {
     @ObservedObject var model: AppModel
-    @State private var dragTarget: Int?
+    @GestureState private var dragTarget: Int? = nil
     private var hint: Color {
         switch model.config.look.theme {
         case .glass: return Color.ink.opacity(0.82)
@@ -167,11 +167,10 @@ private struct WheelCanvas: View {
             model.audio.hover(index)
         }
         .simultaneousGesture(DragGesture(minimumDistance: 6)
-            .onChanged { event in
-                if hit(event.startLocation) != nil { dragTarget = hit(event.location) }
+            .updating($dragTarget) { event, target, _ in
+                if hit(event.startLocation) != nil { target = hit(event.location) }
             }
             .onEnded { event in
-                dragTarget = nil
                 if let from = hit(event.startLocation), let to = hit(event.location) { model.swap(from, to) }
             })
         .dropDestination(for: URL.self) { urls, point in
@@ -344,6 +343,10 @@ private struct AccessHelp: View {
                 step("3", "如果系统提示重新打开，请退出并重新启动 OrbitRing。")
             }
             .fixedSize(horizontal: false, vertical: true)
+            if model.config.trigger.button != nil {
+                Button("允许 OrbitRing 独占所选鼠标键，打开辅助功能设置") { KeySender.openPrivacySettings() }
+                    .buttonStyle(.link)
+            }
             Button("在访达中显示 OrbitRing.app") {
                 NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
             }

@@ -126,7 +126,31 @@ struct PluginManifest: Codable, Identifiable, Equatable {
         return (parts[0], parts[1])
     }
 
+    private struct PlanRequest: Encodable {
+        let manifest: PluginManifest
+        let command: String
+    }
+
+    func steps(for id: String) throws -> [Step] {
+        #if canImport(OrbitCore)
+        if GestureEngine.rust {
+            let request = PlanRequest(manifest: self, command: id)
+            let bytes = try CoreConfig.transform(.planCommand, JSONEncoder().encode(request))
+            return try JSONDecoder().decode([Step].self, from: bytes)
+        }
+        #endif
+        try validate()
+        guard let command = commands.first(where: { $0.id == id }) else { throw Issue.unavailable }
+        return command.steps
+    }
+
     func validate() throws {
+        #if canImport(OrbitCore)
+        if GestureEngine.rust {
+            _ = try CoreConfig.transform(.encodePlugin, JSONEncoder().encode(self))
+            return
+        }
+        #endif
         func caption(_ value: String) -> Bool {
             value.utf16.count <= 48 && !Self.unsafe(value) && !value.trimmingCharacters(in: .whitespaces).isEmpty
         }
@@ -150,6 +174,12 @@ struct PluginManifest: Codable, Identifiable, Equatable {
 
     static func decode(_ data: Data) throws -> Self {
         guard !data.isEmpty, data.count <= limit else { throw Issue.size }
+        #if canImport(OrbitCore)
+        if GestureEngine.rust {
+            let bytes = try CoreConfig.transform(.readPlugin, data)
+            return try JSONDecoder().decode(Self.self, from: bytes)
+        }
+        #endif
         typealias Object = [String: Any]
         guard let root = try? JSONSerialization.jsonObject(with: data) as? Object,
               Set(root.keys) == ["format", "version", "id", "revision", "name", "commands"],
@@ -184,16 +214,14 @@ struct InstalledPlugin: Codable, Equatable, Identifiable {
 
     enum Operation: Equatable {
         case delay(Int)
-        case open(ActionKind, String)
+        enum Destination: String { case folder, terminal, browser, website, application }
+        case open(Destination, String)
     }
 
     func plan(_ id: String, exists: (String) -> Bool) throws -> [Operation] {
-        guard enabled, let command = manifest.commands.first(where: { $0.id == id }) else {
-            throw PluginManifest.Issue.unavailable
-        }
-        try manifest.validate()
+        guard enabled else { throw PluginManifest.Issue.unavailable }
         // Resolve every local slot before dispatching the first action.
-        return try command.steps.map { try Self.resolve($0, bindings: bindings, exists: exists) }
+        return try manifest.steps(for: id).map { try Self.resolve($0, bindings: bindings, exists: exists) }
     }
 
     static func resolve(_ step: PluginManifest.Step, bindings: [String: String],

@@ -1,0 +1,31 @@
+{
+  "format": "OrbitRing",
+  "version": 5,
+  "profile": {
+    "id": "85400000-4c50-4a02-b283-000000000050",
+    "name": "旧方案 5",
+    "actions": [
+      {
+        "id": "85400000-4c50-4a02-b283-000000000051",
+        "kind": "textTools",
+        "name": "",
+        "symbol": "",
+        "target": ""
+      },
+      {
+        "id": "85400000-4c50-4a02-b283-000000000052",
+        "kind": "folder",
+        "name": "下载 👩‍💻",
+        "symbol": "",
+        "target": "~/Downloads"
+      },
+      {
+        "id": "85400000-4c50-4a02-b283-000000000053",
+        "kind": "folder",
+        "name": "Café",
+        "symbol": "",
+        "target": "~/Work Space/中文"
+      }
+    ]
+  }
+}

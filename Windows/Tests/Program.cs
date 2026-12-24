@@ -18,13 +18,74 @@ internal static class Tests
         try { task(); } catch (InvalidDataException) { count++; return; }
         throw new Exception("Invalid input was accepted");
     }
+    private static void CheckTriggers()
+    {
+        var old = new Settings { dwellMs = 0, turnAngle = 0, turnDistance = 0, trigger = 99 };
+        var migrated = Settings.Load(Json.Write(old));
+        Check(migrated.trigger == 0 && !migrated.continuous && migrated.dwellMs == 250 &&
+            migrated.turnAngle == 60 && migrated.turnDistance == 44, "legacy and invalid gesture values");
+        Check(TriggerBinding.Mask(0) == 1 && TriggerBinding.Mask(1) == 2 && TriggerBinding.Mask(2) == 4,
+              "legacy trigger indices");
+        for (int i = 0; i < TriggerBinding.Labels.Length; i++) {
+            int mask = TriggerBinding.Mask(i);
+            var gate = new TriggerGate();
+            var stored = Settings.Load(Json.Write(new Settings {
+                trigger = i, continuous = true, dwellMs = 370, turnAngle = 80, turnDistance = 56
+            }));
+            Check(stored.trigger == i && stored.continuous && stored.dwellMs == 370 &&
+                  stored.turnAngle == 80 && stored.turnDistance == 56, "trigger and tuning persistence");
+            gate.Reset(true);
+            Check(!gate.Down(mask, mask, false, out _), "resume disarmed");
+            gate.Down(mask, 0, false, out _);
+            int partial = mask & (mask - 1);
+            Check(!gate.Down(mask, partial, false, out _), "partial hold");
+            Check(gate.Down(mask, mask, false, out _), "exact hold");
+            Check(!gate.Down(mask, partial, true, out bool conflict) && !conflict, "single release");
+            if (partial != 0) Check(!gate.Down(mask, mask, false, out _), "partial release blocks rearming");
+            gate.Down(mask, 0, false, out _);
+            Check(!gate.Down(mask, mask | 64, true, out conflict) && conflict, "cancel on extra input");
+            Check(!gate.Down(mask, mask, false, out _), "no rearm after conflict");
+            gate.Down(mask, 0, false, out _);
+            Check(gate.Down(mask, mask, false, out _), "new gesture after neutral");
+        }
+        foreach (int message in new[] {0x207, 0x208})
+            Check(TriggerBinding.MouseMask(message, 0) == TriggerBinding.Mask(7), "middle button pair");
+        foreach (int message in new[] {0x20B, 0x20C}) {
+            Check(TriggerBinding.MouseMask(message, 1 << 16) == TriggerBinding.Mask(8), "X1 button pair");
+            Check(TriggerBinding.MouseMask(message, 2 << 16) == TriggerBinding.Mask(9), "X2 button pair");
+            Check(TriggerBinding.MouseMask(message, 3 << 16) == 0, "unrecognized button");
+        }
+        Check(TriggerBinding.MouseMask(0x20A, 1 << 16) == 0, "wheel not side button");
+    }
+
     public static int Main(string[] args)
     {
+        string engine = RustCore.Enabled ? "rust" : "native";
+        Console.WriteLine($"Gesture engine: {engine}");
+        string expected = Environment.GetEnvironmentVariable("ORBITRING_EXPECT_ENGINE");
+        if (!string.IsNullOrEmpty(expected) && expected != engine)
+            throw new Exception($"Expected {expected} engine, got {engine}");
+        if (args.Length == 3 && args[0] == "--exchange-plugin") {
+            var source = Plugin.Read(args[1]);
+            var expectedPlugin = Plugin.Read("Shared/Plugins/Developer.plugin.json");
+            Check(Json.Write(source).SequenceEqual(Json.Write(expectedPlugin)), "cross-platform plugin round trip");
+            File.WriteAllBytes(args[2], source.Export());
+            return 0;
+        }
+        if (args.Length == 3 && args[0] == "--exchange") {
+            var source = Archive.Import(File.ReadAllBytes(args[1]));
+            var original = Archive.Import(File.ReadAllBytes("Shared/Example.orbitring.json"));
+            Check(source.name == original.name && source.All.SelectMany(ItemFields).SequenceEqual(original.All.SelectMany(ItemFields)),
+                  "cross-platform round trip");
+            File.WriteAllBytes(args[2], Archive.Export(source));
+            return 0;
+        }
         var url = Product.Releases + "tag/v";
         Check(Product.ReleaseVersion(new Uri(url + "2.0.0")).Equals(new Version(2,0,0)), "valid release");
         Check(Product.ReleaseVersion(new Uri(url + "99.0.0")) > Version.Parse(Product.Version), "new release");
         foreach (string input in new[] { url+"1.2",url+"3.0.1-beta",url+"2.1.2?param=x", "https://example.org/tag/v9.0.0" })
             Check(Product.ReleaseVersion(new Uri(input)) == null, "reject unexpected release " + input);
+        CheckTriggers();
         var defaults = new Settings();
         var decoded = Settings.Load(Json.Write(defaults));
         Check(decoded.Active.actions.Count == 5 && decoded.delay == 220, "default settings");
@@ -90,18 +151,62 @@ internal static class Tests
         foreach (var link in new[] {"file:///demo.exe", "javascript:test", "https://x:y@example.org", "http://", "abc"})
             Check(!Sector.ValidWeb(link), "unsafe link");
         Check(Sector.ValidWeb("https://example.org/?a=2&b=3"), "web");
+        ProfileMigrationTests();
         UnicodeTests();
+        GestureReplay.Run();
+        EngineComparison.Run();
         PollingTests();
         ContextTests();
         ThemeTests();
         PluginTests();
         WorkflowTests();
+        WheelHistoryTests();
         WheelMotionTests();
         PrecisionTests();
         SettingsWriterTests();
         SettingsFileTests();
         Console.WriteLine("OrbitRing Windows core checks passed: " + count);
         return 0;
+    }
+
+    private static string[] ItemFields(Sector s) =>
+        new[] { s.kind, s.name, s.symbol, s.target, s.placement, s.children?.Count.ToString() };
+
+    private static void ProfileMigrationTests()
+    {
+        for (int version = 1; version <= 6; version++) {
+            var input = File.ReadAllBytes($"Shared/Fixtures/Profiles/mac-v{version}.json");
+            var profile = Archive.Import(input);
+            Check(profile.name == "旧方案 " + version, "historical name");
+            Check(profile.actions[0].kind == (version == 6 ? "window" : "unassigned"), "historical action");
+            Check(profile.actions[1].target == "~/Downloads" && profile.actions[1].name == "下载 👩‍💻", "portable location");
+            Check(profile.actions[2].kind == "unassigned" && profile.actions[2].target == "" &&
+                  profile.actions[2].name == "Cafe\u0301", "private directory and spelling");
+            var bytes = Archive.Export(profile);
+            var envelope = Json.Read<Archive>(bytes, Archive.Limit);
+            Check(envelope.version == 7 && envelope.portable == true && envelope.platform == "windows",
+                  "export current version");
+            var text = Encoding.UTF8.GetString(bytes);
+            foreach (var forbidden in new[] { "Work Space", "Safari", "browserID", "chord", "clipboardHistory" })
+                Check(!text.Contains(forbidden), "omit native payload");
+            var copy = Archive.Import(bytes);
+            Check(!copy.All.Select(s => s.id).Intersect(profile.All.Select(s => s.id)).Any() &&
+                  copy.All.SelectMany(ItemFields).SequenceEqual(profile.All.SelectMany(ItemFields)), "fresh IDs and stable order");
+        }
+        var archive = new Archive { profile = Profile.Default() };
+        archive.profile.actions[0] = new Sector("futureAction", "保留图标", "private") { symbol = "star" };
+        var pending = Archive.Import(Json.Write(archive)).actions[0];
+        Check(pending.kind == "unassigned" && pending.name == "保留图标" && pending.symbol == "star" &&
+              pending.target == "", "unknown local action");
+        archive.profile.actions[1].id = archive.profile.actions[0].id.ToUpperInvariant();
+        Invalid(() => Archive.Import(Json.Write(archive)));
+        archive.profile = Profile.Default();
+        archive.version = 8;
+        Invalid(() => Archive.Import(Json.Write(archive)));
+        archive.version = 5;
+        Invalid(() => Archive.Import(Json.Write(archive)));
+        Invalid(() => Archive.Import(Encoding.UTF8.GetBytes("{")));
+        Invalid(() => Archive.Import(Array.Empty<byte>()));
     }
 
     private static void UnicodeTests()
@@ -364,10 +469,11 @@ internal static class Tests
                 foreach (var sign in new[] { -1, 1 }) {
                     double edge = (2*i + sign) * Math.PI / count - Math.PI / 2;
                     var aim = new Aim();
+                    long sampleTime = 0;
                     int Sample(double offset) {
                         var a = edge + sign * offset/120;
                         double x = 120*Math.Cos(a)/330, y = 120*Math.Sin(a)/330;
-                        aim.Track(items, x, y, 120, false, 0);
+                        aim.Track(items, x, y, 120, false, sampleTime++);
                         return Aim.Direction(x, y, count);
                     }
                     int last = Sample(-12);
@@ -453,9 +559,11 @@ internal static class Tests
         Check(draft.Problem().Contains("5 秒"), "combined wait limit");
         steps[4].value = "2000";
         Check(draft.Problem() == null, "wait boundary");
+        Invalid(() => draft.TrialStep(-1, null, _ => true));
+        Invalid(() => draft.TrialStep(draft.Current.steps.Count, null, _ => true));
         Invalid(() => draft.TrialStep(5, null, _ => true));
         Invalid(() => draft.TrialStep(5, @"C:\Apps\demo.exe", _ => false));
-        Check(draft.TrialStep(5, @"C:\Apps\demo.exe", _ => true).target == @"C:\Apps\demo.exe" &&
+        Check(draft.TrialStep(5, @"C:\Apps\demo.exe", _ => true).Target == @"C:\Apps\demo.exe" &&
             !draft.File.EditableSource().Contains("demo.exe"), "ephemeral trial application");
         var effects = new List<string>();
         PluginFlow.Execute(new[] { draft.TrialStep(3, null, _ => false) }, a => effects.Add(a.target),
@@ -481,8 +589,127 @@ internal static class Tests
     }
 
 
+    private static void WheelHistoryTests()
+    {
+        var profile = Profile.Default();
+        var original = new Sector("group", "目录");
+        original.children[0] = new Sector("website", "文档", "https://example.org/") { symbol = "star" };
+        profile.actions[1] = original;
+        Check(WheelMotion.EditorHit(0, 0, 400, 5) == -1 && WheelMotion.EditorHit(0, -68, 400, 5) == -1 &&
+              WheelMotion.EditorHit(0, -201, 400, 5) == -1, "hub and outside cancel editor drag");
+        Check(WheelMotion.EditorHit(0, -200, 400, 5) == 0 && WheelMotion.EditorHit(0, -69, 400, 5) == 0,
+              "editor drag includes rim and excludes neutral zone");
+        for (int count = 3; count <= 8; count++) for (int i = 0; i < count; i++) {
+            double angle = 2 * Math.PI * i / count - Math.PI / 2;
+            Check(WheelMotion.EditorHit(120 * Math.Cos(angle), 120 * Math.Sin(angle), 380, count) == i,
+                  "editor clockwise hit " + count + "/" + i);
+        }
+        var edits = new WheelHistory();
+        int selected = 1;
+        Sector group = null;
+        Check(!edits.Swap(profile, group, ref selected, -1, 0) &&
+              !edits.Swap(profile, group, ref selected, 2, 2) && !edits.CanUndo, "ignore cancelled drag");
+        Check(edits.Duplicate(profile, group, ref selected) && selected == 2, "select clockwise duplicate");
+        var copy = profile.actions[2];
+        Check(copy.id != original.id && profile.All.Select(a => a.id).Distinct().Count() == profile.All.Count(),
+              "fresh group and child ids");
+        Check(copy.children[0].target == "https://example.org/" && copy.children[0].symbol == "star",
+              "copy retains action fields");
+        string copyID = copy.id;
+        group = copy;
+        selected = 0;
+        foreach (var name in new[] { "A", "AB", "ABC" }) {
+            edits.Record(profile, group, selected, "name");
+            group.children[selected].name = name;
+        }
+        Check(original.children[0].name == "文档", "independent children");
+        Check(edits.Swap(profile, group, ref selected, 0, 3) && selected == 3 &&
+              group.children[3].name == "ABC", "nested swap selects moved action");
+        profile.name = "Other name";
+        Check(edits.Restore(profile, ref group, ref selected, false) && group == profile.actions[2] &&
+              group.children[0].name == "ABC" && selected == 0 && profile.name == "Other name", "undo nested swap");
+        Check(edits.Restore(profile, ref group, ref selected, false) && group.children[0].name == "文档",
+              "coalesce typing");
+        Check(edits.Restore(profile, ref group, ref selected, false) && group == null && profile.actions.Count == 5 &&
+              selected == 1 && !edits.CanUndo, "undo duplicate at parent");
+        Check(edits.Restore(profile, ref group, ref selected, true) && group.id == copyID &&
+              group == profile.actions[2] && selected == 0, "redo preserves IDs and location");
+        Check(edits.Duplicate(profile, group, ref selected) && selected == 1 && !edits.CanRedo, "branch after undo");
+        while (group.children.Count < 8) edits.Duplicate(profile, group, ref selected);
+        Check(!edits.Duplicate(profile, group, ref selected) && group.children.Count == 8, "duplicate respects capacity");
+        var other = Profile.Default();
+        Check(!edits.Restore(other, ref group, ref selected, false) && !edits.CanUndo && !edits.CanRedo &&
+              other.actions.Count == 5, "history cannot cross profiles");
+        group = null;
+        selected = 0;
+        for (int n = 0; n < 40; n++) {
+            edits.Record(other, group, selected);
+            other.actions[0].name = n.ToString();
+        }
+        int depth = 0;
+        while (edits.Restore(other, ref group, ref selected, false)) depth++;
+        Check(depth == 32 && other.actions[0].name == "7", "history bounded at 32 steps");
+        edits.Reset();
+        Check(!edits.CanRedo && !edits.CanUndo, "discard both stacks on plugin changes or close");
+    }
+
+    private static void SharedPluginTests()
+    {
+        using var fixture = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes("Shared/Fixtures/plugins.json"));
+        foreach (var row in fixture.RootElement.EnumerateArray()) {
+            var file = Plugin.Read("Shared/Plugins/Desk.plugin.json");
+            var bytes = Encoding.UTF8.GetBytes(row.GetProperty("steps").GetRawText());
+            var steps = Json.Read<List<PluginStep>>(bytes, Plugin.Limit);
+            file.commands[0].steps = steps;
+            if (!row.GetProperty("valid").GetBoolean()) {
+                Invalid(() => Plugin.Parse(Json.Write(file)));
+                Invalid(() => file.Steps("documents"));
+                continue;
+            }
+            var installed = new InstalledPlugin { enabled = true, manifest = Plugin.Parse(file.Export()) };
+            const string app = @"C:\Local\Editor.exe";
+            if (file.Slots.Any()) installed.bindings["editor"] = app;
+            var plan = installed.Plan("downloads", _ => true);
+            Check(plan.Count == steps.Count && plan.Select((op, i) => op.Kind == steps[i].kind &&
+                op.Delay == steps[i].Validate() && op.Target == (op.Kind == "application" ? app : steps[i].value))
+                .All(ok => ok), "plugin fixture " + row.GetProperty("name").GetString());
+        }
+    }
+
+    private static void WorkflowStopTests()
+    {
+        var step = new PluginStep { kind = "browser", value = "" };
+        var open = new PluginOperation(step, null, null);
+        step.kind = "folder";
+        using var stop = new System.Threading.CancellationTokenSource();
+        try {
+            PluginFlow.Execute(new[] { open }, a => {
+                Check(a.kind == "browser", "plan is a snapshot");
+                stop.Cancel();
+            }, stop.Token).GetAwaiter().GetResult();
+            throw new Exception("final action ignored cancellation");
+        } catch (OperationCanceledException) { Check(stop.IsCancellationRequested, "final step cancellation"); }
+        var wait = new PluginOperation(new PluginStep { kind = "wait", value = "3000" }, null, null);
+        using var waiting = new System.Threading.CancellationTokenSource();
+        var task = PluginFlow.Execute(new[] { wait, open }, _ => throw new Exception("unexpected dispatch"), waiting.Token);
+        waiting.Cancel();
+        try {
+            task.GetAwaiter().GetResult();
+            throw new Exception("wait ignored cancellation");
+        } catch (OperationCanceledException) { Check(task.IsCanceled, "cancel pending timer"); }
+        try {
+            PluginFlow.Execute(new[] { open }, _ => throw new IOException("offline"),
+                System.Threading.CancellationToken.None, 4).GetAwaiter().GetResult();
+            throw new Exception("trial ignored failure");
+        } catch (InvalidOperationException ex) {
+            Check(ex.Message.Contains("第 5 步") && ex.InnerException is IOException, "trial step number");
+        }
+    }
+
     private static void PluginTests()
     {
+        SharedPluginTests();
+        WorkflowStopTests();
         var desk = Plugin.Read("Shared/Plugins/Desk.plugin.json");
         var dev = Plugin.Read("Shared/Plugins/Developer.plugin.json");
         Check(desk.commands.Count == 2 && dev.Slots.Single() == "editor", "plugin examples");

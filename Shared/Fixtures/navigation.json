@@ -1,0 +1,20 @@
+[
+  {"name":"dwell and rotated children", "group":1, "steps":[
+    {"ms":0, "dx":100, "dy":0, "root":1},
+    {"ms":249, "dx":105, "dy":0, "root":1},
+    {"ms":250, "dx":105, "dy":0, "root":1, "branch":1},
+    {"ms":260, "dx":165, "dy":0, "root":1, "branch":1},
+    {"ms":280, "dx":210, "dy":0, "root":1, "branch":1, "leaf":0},
+    {"ms":300, "dx":0, "dy":210, "root":1, "branch":1, "leaf":1},
+    {"ms":320, "dx":0, "dy":0, "root":-1}
+  ]},
+  {"name":"leaving parent resets dwell", "group":0, "steps":[
+    {"ms":0, "dx":0, "dy":-100, "root":0},
+    {"ms":200, "dx":0, "dy":-180, "root":-1},
+    {"ms":250, "dx":0, "dy":-100, "root":0},
+    {"ms":499, "dx":0, "dy":-100, "root":0},
+    {"ms":500, "dx":0, "dy":-100, "root":0, "branch":0},
+    {"ms":550, "dx":-200, "dy":0, "root":0, "branch":0, "leaf":3},
+    {"ms":600, "dx":100, "dy":0, "root":1}
+  ]}
+]

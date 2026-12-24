@@ -1,4 +1,44 @@
 import AppKit
+#if canImport(OrbitCore)
+import OrbitCore
+#endif
+
+/// One execution, including a one-step trial. Acknowledgements carry the
+/// original step index, so stale completions cannot advance another step.
+private struct WorkflowCursor {
+    enum Event: UInt32 { case begin, success, failure, cancel }
+    private(set) var index = 0
+    #if canImport(OrbitCore)
+    private var state: OrbitWorkflow
+    #endif
+
+    init(count: Int) throws {
+        guard (1...8).contains(count) else { throw PluginManifest.Issue.command }
+        #if canImport(OrbitCore)
+        state = OrbitWorkflow(count: UInt32(count), index: 0, phase: 0, waited_ms: 0)
+        #endif
+    }
+
+    mutating func advance(_ event: Event, at step: Int, delay: Int = 0) throws {
+        #if canImport(OrbitCore)
+        if GestureEngine.rust {
+            state = orbit_v1_workflow(state, event.rawValue, UInt32(step), UInt32(delay))
+            let expected: UInt32
+            switch event {
+            case .begin: expected = delay == 0 ? 1 : 2
+            case .success: expected = state.index == state.count ? 3 : 0
+            case .failure: expected = 4
+            case .cancel: expected = 5
+            }
+            guard state.phase == expected, Int(state.index) == step + (event == .success ? 1 : 0)
+            else { throw PluginManifest.Issue.step }
+            index = Int(state.index)
+            return
+        }
+        #endif
+        if event == .success { index += 1 }
+    }
+}
 
 @MainActor
 final class PluginLibrary: ObservableObject {
@@ -60,15 +100,31 @@ final class PluginLibrary: ObservableObject {
     func cancel() { task?.cancel() }
 
     static func execute(_ plan: [InstalledPlugin.Operation], startingAt: Int = 0, open: (RingAction) async throws -> Void) async throws {
-        for (index, operation) in plan.enumerated() {
-            try Task.checkCancellation()
-            switch operation {
-            case .delay(let ms): try await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
-            case .open(let kind, let target):
-                do { try await open(RingAction(kind: kind, target: target)) }
-                catch is CancellationError { throw CancellationError() }
-                catch { throw PluginManifest.Issue.failed(startingAt + index + 1, error.localizedDescription) }
+        var cursor = try WorkflowCursor(count: plan.count)
+        while cursor.index < plan.count {
+            let index = cursor.index
+            let operation = plan[index]
+            do {
+                try Task.checkCancellation()
+                switch operation {
+                case .delay(let ms):
+                    guard (1...3000).contains(ms) else { throw PluginManifest.Issue.duration }
+                    try cursor.advance(.begin, at: index, delay: ms)
+                    try await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
+                case .open(let destination, let target):
+                    guard let kind = ActionKind(rawValue: destination.rawValue) else { throw PluginManifest.Issue.step }
+                    try cursor.advance(.begin, at: index)
+                    try await open(RingAction(kind: kind, target: target))
+                }
+                try Task.checkCancellation()
+            } catch is CancellationError {
+                try cursor.advance(.cancel, at: index)
+                throw CancellationError()
+            } catch {
+                try? cursor.advance(.failure, at: index)
+                throw PluginManifest.Issue.failed(startingAt + index + 1, error.localizedDescription)
             }
+            try cursor.advance(.success, at: index)
         }
     }
 

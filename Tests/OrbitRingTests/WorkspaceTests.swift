@@ -71,6 +71,81 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertNil(RingAction.fromDrop(URL(string: "https://example.org")!))
     }
 
+    @MainActor
+    func testWheelEditHistoryAndDeepCopies() async throws {
+        var config = Configuration()
+        config.sound = false
+        let model = AppModel(config: config, persists: false)
+        model.addProfile(name: "开发", preset: .developer)
+        model.selected = 1
+        let original = model.items[1]
+        model.swap(0, 0)
+        XCTAssertFalse(model.canUndoEdit)
+        model.duplicateAction()
+        XCTAssertEqual(model.selected, 2)
+        let copy = model.items[2]
+        XCTAssertNotEqual(original.id, copy.id)
+        let children = try XCTUnwrap(copy.children)
+        let source = try XCTUnwrap(original.children)
+        XCTAssertEqual(children.map(\.target), source.map(\.target))
+        XCTAssertTrue(Set(children.map(\.id)).isDisjoint(with: source.map(\.id)))
+        model.enterGroup()
+        for text in ["A", "AB", "ABC"] { model.items[0].name = text }
+        XCTAssertEqual(model.editingProfile.actions[1], original)
+        model.swap(0, 3)
+        XCTAssertEqual(model.selected, 3)
+        model.bind(AppRule(id: "example", name: "编辑", profileID: nil))
+        model.restoreEdit(redo: false)
+        XCTAssertEqual(model.selected, 0)
+        XCTAssertEqual(model.items[0].name, "ABC")
+        model.restoreEdit(redo: false)
+        XCTAssertEqual(model.items, children)
+        model.restoreEdit(redo: false)
+        XCTAssertNil(model.parent)
+        XCTAssertEqual(model.selected, 1)
+        XCTAssertEqual(model.items.count, 5)
+        XCTAssertFalse(model.canUndoEdit)
+        model.restoreEdit(redo: true)
+        XCTAssertEqual(model.parentID, copy.id)
+        XCTAssertEqual(model.items, children)
+        XCTAssertEqual(model.config.rules.count, 1)
+        model.duplicateAction()
+        XCTAssertFalse(model.canRedoEdit)
+        for _ in 0..<8 { model.duplicateAction() }
+        XCTAssertEqual(model.items.count, 8)
+        model.removeAction()
+        model.restoreEdit(redo: false)
+        XCTAssertEqual(model.items.count, 8)
+        XCTAssertEqual(model.selected, 4)
+        model.edit(config.defaultID)
+        XCTAssertFalse(model.canUndoEdit)
+        XCTAssertFalse(model.canRedoEdit)
+        XCTAssertEqual(model.items, config.profiles[config.defaultIndex].actions)
+    }
+
+    @MainActor
+    func testHistoryLimitAndPluginInvalidation() async {
+        let model = AppModel(config: Configuration(), persists: false)
+        for n in 0..<40 {
+            model.endTyping()
+            model.items[0].name = String(n)
+        }
+        for _ in 0..<40 { model.restoreEdit(redo: false) }
+        XCTAssertFalse(model.canUndoEdit)
+        XCTAssertEqual(model.items[0].name, "7")
+        XCTAssertTrue(model.canRedoEdit)
+        model.uninstallPlugin("test.sample")
+        XCTAssertFalse(model.canRedoEdit)
+        model.selected = model.items.count - 1
+        let last = model.selected
+        model.removeAction()
+        XCTAssertEqual(model.selected, last - 1)
+        model.restoreEdit(redo: false)
+        XCTAssertEqual(model.selected, last)
+        model.clearWheelHistory()
+        XCTAssertFalse(model.canRedoEdit)
+    }
+
     func testEditingAndSwitchingProfiles() async {
         await MainActor.run {
             var config = Configuration()

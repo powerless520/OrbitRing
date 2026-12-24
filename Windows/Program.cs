@@ -166,13 +166,49 @@ namespace OrbitRing
         {
             int code = 1;
             try {
+                string expected = Environment.GetEnvironmentVariable("ORBITRING_EXPECT_ENGINE");
+                if (!string.IsNullOrEmpty(expected) && expected != (RustCore.Enabled ? "rust" : "native"))
+                    throw new InvalidDataException("Unexpected gesture engine");
+                string expectedStep = Environment.GetEnvironmentVariable("ORBITRING_EXPECT_STEP");
+                if (RustCore.Enabled && !string.IsNullOrEmpty(expectedStep) &&
+                    (RustCore.InPlace ? "ref" : "value") != expectedStep)
+                    throw new InvalidDataException("Unexpected gesture ABI path");
                 var config = new Settings();
+                var sample = Profile.Default();
+                sample.name = "开发 👩‍💻";
+                sample.actions[0] = new Sector("application", "本机", @"C:\Program Files\Example.exe");
+                var restored = Archive.Import(Archive.Export(sample));
+                if (restored.name != sample.name || restored.id == sample.id ||
+                    restored.actions[0].kind != "unassigned" || restored.actions[0].target.Length != 0)
+                    throw new InvalidDataException("Portable profile smoke test failed");
+                var check = new Aim();
+                check.Track(config.Active.actions, 0, -.35, 115, false, 0);
+                if (check.Selected(config.Active.actions) != config.Active.actions[0])
+                    throw new InvalidDataException("Gesture smoke test failed");
                 var silent = new CuePlayer(config, null);
                 var test = new Studio(config, silent, () => {}, () => {});
                 test.Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(() => {
                     try {
                         test.UpdateLayout();
                         Snapshot(test, "windows-preview.png");
+                        var original = config.Active.actions[0];
+                        ClickEditorButton(test, "复制分区");
+                        if (config.Active.actions.Count != 6 || config.Active.actions[1].id == original.id ||
+                            config.Active.actions[1].kind != original.kind)
+                            throw new InvalidDataException("Editor duplication failed");
+                        var copyID = config.Active.actions[1].id;
+                        ClickEditorButton(test, "撤销");
+                        if (config.Active.actions.Count != 5) throw new InvalidDataException("Editor undo failed");
+                        ClickEditorButton(test, "重做");
+                        if (config.Active.actions[1].id != copyID) throw new InvalidDataException("Editor redo failed");
+                        test.UpdateLayout();
+                        var wheel = FindEditorControl<Dial>(test, d => d.Exchange != null);
+                        if (wheel == null) throw new InvalidDataException("Editor drag handler not connected");
+                        wheel.Exchange(1, 4);
+                        if (config.Active.actions[4].id != copyID) throw new InvalidDataException("Editor swap failed");
+                        ClickEditorButton(test, "撤销");
+                        Snapshot(test, "windows-history.png");
+                        ClickEditorButton(test, "撤销");
                         test.Close();
                         if (test.HasWorkspace || test.IsVisible) throw new InvalidDataException("Hidden editor kept its workspace");
                         test.SetDefault(config.Active);
@@ -182,6 +218,12 @@ namespace OrbitRing
                         Snapshot(test, "windows-restored.png");
                         test.ShowPreferences();
                         Snapshot(test, "windows-preferences.png");
+                        config.trigger = 8;
+                        config.continuous = true;
+                        test.ShowPreferences();
+                        Snapshot(test, "windows-gestures.png");
+                        config.trigger = 0;
+                        config.continuous = false;
                         var work = Profile.Default(); work.name = "开发工具";
                         config.profiles.Add(work);
                         config.Bind(@"C:\SampleApps\Code.exe", work.id);
@@ -212,7 +254,14 @@ namespace OrbitRing
                         test.ShowAudio();
                         Snapshot(test, "windows-audio.png");
                         config.Install(Plugin.Read("Shared/Plugins/Desk.plugin.json"));
-                        config.Install(Plugin.Read("Shared/Plugins/Developer.plugin.json"));
+                        var developer = Plugin.Read("Shared/Plugins/Developer.plugin.json");
+                        config.Install(Plugin.Parse(developer.Export()));
+                        var demo = config.plugins.Single(p => p.manifest.id == developer.id);
+                        demo.enabled = true;
+                        var plan = demo.Plan("project", _ => false);
+                        if (plan.Count != 3 || plan[1].Delay != 300 || plan[2].Kind != "website")
+                            throw new InvalidDataException("Plugin preflight smoke test failed");
+                        demo.enabled = false;
                         config.plugins[0].enabled = true;
                         test.ShowPlugins();
                         Snapshot(test, "windows-plugins.png");
@@ -239,6 +288,24 @@ namespace OrbitRing
                 }));
                 test.Show(); Run(); return code;
             } catch (Exception ex) { File.WriteAllText("smoke-error.txt", ex.ToString()); return 1; }
+        }
+
+        private static T FindEditorControl<T>(DependencyObject root, Func<T, bool> match) where T : UIElement
+        {
+            if (root is T control && match(control)) return control;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) {
+                var child = FindEditorControl(VisualTreeHelper.GetChild(root, i), match);
+                if (child != null) return child;
+            }
+            return null;
+        }
+
+        private static void ClickEditorButton(Window window, string label)
+        {
+            window.UpdateLayout();
+            var button = FindEditorControl<System.Windows.Controls.Button>(window, b => b.Content as string == label);
+            if (button == null || !button.IsEnabled) throw new InvalidDataException("Missing editor control: " + label);
+            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         }
 
         private static void Snapshot(Window test, string path)

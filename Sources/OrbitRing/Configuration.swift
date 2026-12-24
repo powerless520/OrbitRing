@@ -85,6 +85,11 @@ struct Configuration: Codable, Equatable {
     var defaultID = WheelProfile.originalID
     var rules: [AppRule] = []
     var quickFlick = false
+    private var gestureSettings: GestureSettings?
+    var gestures: GestureSettings {
+        get { gestureSettings ?? GestureSettings() }
+        set { gestureSettings = newValue == GestureSettings() ? nil : newValue }
+    }
     var haptics = false
     var trigger: TriggerKey = .option
     var delay: Double = 0.22
@@ -173,6 +178,7 @@ struct Configuration: Codable, Equatable {
         config.size = min(440, max(260, config.size))
         config.volume = min(1, max(0, config.volume))
         config.look.normalize()
+        config.gestures.normalize()
         return config
     }
 
@@ -203,20 +209,26 @@ extension Color {
 }
 
 extension TriggerKey {
+    private var parts: [(String, String)] {
+        var result: [(String, String)] = []
+        if flags.contains(.maskControl) { result.append(("⌃", "Ctrl")) }
+        if flags.contains(.maskAlternate) { result.append(("⌥", "Opt")) }
+        if flags.contains(.maskShift) { result.append(("⇧", "Shift")) }
+        if flags.contains(.maskCommand) { result.append(("⌘", "Cmd")) }
+        return result
+    }
     var glyph: String {
-        switch self {
-        case .option: return "⌥"
-        case .shift: return "⇧"
-        case .control: return "⌃"
-        case .optionCommand: return "⌥⌘"
-        }
+        if let button { return "M" + String(button + 1) }
+        return parts.map { $0.0 }.joined()
     }
     var label: String {
         switch self {
         case .option: return "Option"
-        case .shift: return "Shift"
         case .control: return "Control"
-        case .optionCommand: return "Opt + Cmd"
+        case .middle: return "中键"
+        case .side1: return "侧键 1"
+        case .side2: return "侧键 2"
+        default: return parts.map { $0.1 }.joined(separator: " + ")
         }
     }
 }

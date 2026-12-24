@@ -1,0 +1,21 @@
+[
+  {"name":"hub and rearm", "steps":[
+    {"ms":0, "dx":0, "dy":-56, "root":-1},
+    {"ms":10, "dx":0, "dy":-57, "root":0},
+    {"ms":20, "dx":0, "dy":-55, "root":-1},
+    {"ms":30, "dx":0, "dy":-60, "root":-1},
+    {"ms":40, "dx":0, "dy":-61, "root":0}
+  ]},
+  {"name":"throw past wheel", "steps":[
+    {"ms":0, "dx":-110, "dy":0, "root":3},
+    {"ms":30, "dx":-300, "dy":0, "root":3}
+  ]},
+  {"name":"preview bounds", "preview":true, "steps":[
+    {"ms":0, "dx":0, "dy":165, "root":2},
+    {"ms":1, "dx":0, "dy":166, "root":-1}
+  ]},
+  {"name":"pending action", "pending":3, "steps":[
+    {"ms":0, "dx":-100, "dy":0, "root":3},
+    {"ms":25, "dx":0, "dy":-110, "root":0}
+  ]}
+]

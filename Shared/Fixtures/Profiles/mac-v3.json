@@ -1,0 +1,35 @@
+{
+  "format": "OrbitRing",
+  "version": 3,
+  "profile": {
+    "id": "85400000-4c50-4a02-b283-000000000030",
+    "name": "旧方案 3",
+    "actions": [
+      {
+        "id": "85400000-4c50-4a02-b283-000000000031",
+        "kind": "keyPress",
+        "name": "",
+        "symbol": "",
+        "target": "",
+        "chord": {
+          "code": 8,
+          "modifiers": 1048576
+        }
+      },
+      {
+        "id": "85400000-4c50-4a02-b283-000000000032",
+        "kind": "folder",
+        "name": "下载 👩‍💻",
+        "symbol": "",
+        "target": "~/Downloads"
+      },
+      {
+        "id": "85400000-4c50-4a02-b283-000000000033",
+        "kind": "folder",
+        "name": "Café",
+        "symbol": "",
+        "target": "~/Work Space/中文"
+      }
+    ]
+  }
+}

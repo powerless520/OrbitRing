@@ -1,4 +1,5 @@
 .build/
+Core/target/
 .swiftpm/
 .DS_Store
 *.xcuserstate
@@ -27,5 +28,6 @@ windows-plugins.png
 windows-plugin.json
 windows-workflow.png
 windows-preferences.png
+windows-gestures.png
 windows-precision.png
 windows-restored.png

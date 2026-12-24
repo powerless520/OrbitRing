@@ -2,6 +2,20 @@ name: Test and package OrbitRing
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'Windows/**'
+      - 'Shared/**'
+      - 'Core/**'
+      - 'Docs/OrbitRingProfile.schema.json'
+      - 'Scripts/**'
+      - 'Resources/**'
+      - 'Package.swift'
+      - 'build.sh'
+      - '.github/workflows/**'
   push:
     tags:
       - 'v*.*.*'
@@ -10,6 +24,19 @@ permissions:
   contents: read
 
 jobs:
+  core:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Core
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
   windows:
     uses: ./.github/workflows/windows.yml
   build:
@@ -29,6 +56,46 @@ jobs:
           test -s "Docs/Releases/$GITHUB_REF_NAME.md"
       - name: Run unit tests
         run: swift test
+      - name: Compile isolated performance harness
+        if: github.event_name != 'push'
+        run: bash Scripts/Benchmarks/macos.sh --build-only
+      - name: Test Swift with Rust and link both Mac architectures
+        if: github.event_name != 'push'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          bash Scripts/rust-macos.sh test
+          bash Scripts/Benchmarks/macos.sh --trace
+          ORBITRING_BUILD_RUST=1 ./Scripts/package-macos.sh
+          mkdir -p .build/rust/package
+          mv dist/*-macOS-rust-universal.dmg* .build/rust/package/
+      - uses: actions/setup-dotnet@v4
+        if: github.event_name != 'push'
+        with:
+          dotnet-version: '8.0.x'
+      - name: Exchange a portable wheel and plugins through the C# and Swift adapters
+        if: github.event_name != 'push'
+        run: |
+          set -euo pipefail
+          export ORBIT_INTERCHANGE_INPUT="$PWD/.build/windows.orbitring.json"
+          dotnet run --project Windows/Tests/Tests.csproj -- --exchange Shared/Example.orbitring.json "$ORBIT_INTERCHANGE_INPUT"
+          export ORBIT_PLUGIN_INPUT="$PWD/.build/windows.plugin.json"
+          dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange-plugin Shared/Plugins/Developer.plugin.json "$ORBIT_PLUGIN_INPUT"
+          for engine in native rust; do
+            export ORBIT_PLUGIN_OUTPUT="$PWD/.build/mac-$engine.plugin.json"
+            export ORBIT_INTERCHANGE_OUTPUT="$PWD/.build/mac-$engine.orbitring.json"
+            ORBITRING_ENGINE=$engine swift test --scratch-path .build/swift-rust --skip-build \
+              --filter 'CrossPlatformTests/testWindowsRunnerExportAndSwiftRoundTrip|PluginTests/testWindowsExportCanBeEditedAndSharedWithoutLocalBindings'
+            test -s "$ORBIT_PLUGIN_OUTPUT"
+            dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange-plugin "$ORBIT_PLUGIN_OUTPUT" ".build/returned-$engine.plugin.json"
+            test -s "$ORBIT_INTERCHANGE_OUTPUT"
+            dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange "$ORBIT_INTERCHANGE_OUTPUT" ".build/returned-$engine.json"
+          done
+      - name: Validate portable exports against the v7 schema
+        if: github.event_name != 'push'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/orbit-schema" --no-save --ignore-scripts --no-audit --no-fund ajv@8.20.0
+          NODE_PATH="$RUNNER_TEMP/orbit-schema/node_modules" node Scripts/check-profile-schema.cjs \
+            .build/windows.orbitring.json .build/mac-{native,rust}.orbitring.json .build/returned-{native,rust}.json
       - name: Build universal disk image
         run: ./Scripts/package-macos.sh
       - name: Verify license in the app and installer

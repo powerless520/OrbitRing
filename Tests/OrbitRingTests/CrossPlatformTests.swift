@@ -8,7 +8,9 @@ final class CrossPlatformTests: XCTestCase {
     }
 
     func testWindowsRunnerExportAndSwiftRoundTrip() throws {
-        let windows = try ProfileArchive.read(from: samples.appendingPathComponent("FromWindows.orbitring.json"), existing: [])
+        let input = ProcessInfo.processInfo.environment["ORBIT_INTERCHANGE_INPUT"]
+        let url = input.map { URL(fileURLWithPath: $0) } ?? samples.appendingPathComponent("FromWindows.orbitring.json")
+        let windows = try ProfileArchive.read(from: url, existing: [])
         let original = try ProfileArchive.read(from: samples.appendingPathComponent("Example.orbitring.json"), existing: [])
         XCTAssertEqual(windows.name, original.name)
         XCTAssertEqual(windows.actions.map(\.kind), original.actions.map(\.kind))
@@ -29,6 +31,37 @@ final class CrossPlatformTests: XCTestCase {
         XCTAssertEqual(copy.actions[4].children?.map(\.kind), children.map(\.kind))
         if let path = ProcessInfo.processInfo.environment["ORBIT_INTERCHANGE_OUTPUT"] {
             try data.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
+    func testUnknownPortableChildRetainsOnlyItsDisplayFields() throws {
+        let bytes = try Data(contentsOf: samples.appendingPathComponent("Example.orbitring.json"))
+        let text = String(decoding: bytes, as: UTF8.self).replacingOccurrences(of: "\"website\"", with: "\"futureAction\"")
+        let copy = try ProfileArchive.decode(Data(text.utf8), existing: [])
+        let child = try XCTUnwrap(copy.actions[4].children?.first)
+        XCTAssertEqual(child.kind, .unassigned)
+        XCTAssertEqual(child.name, "项目主页")
+        XCTAssertTrue(child.target.isEmpty)
+        XCTAssertEqual(copy.actions[4].children?.count, 4)
+    }
+
+    func testLegacyProfileFixturesRetainNativeFieldsAndConvertPrivateActions() throws {
+        let kinds: [ActionKind] = [.browser, .browser, .keyPress, .clipboardHistory, .textTools, .window]
+        for (index, kind) in kinds.enumerated() {
+            let file = samples.appendingPathComponent("Fixtures/Profiles/mac-v\(index + 1).json")
+            let native = try ProfileArchive.read(from: file, existing: [])
+            XCTAssertEqual(native.actions[0].kind, kind)
+            if kind == .browser { XCTAssertEqual(native.actions[0].browserID, InstalledBrowser.safariID) }
+            if kind == .keyPress { XCTAssertEqual(native.actions[0].chord?.title, "⌘C") }
+            XCTAssertEqual(native.actions[2].target, "~/Work Space/中文")
+            let bytes = try ProfileArchive.encode(native, crossPlatform: true)
+            XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains("Work Space"))
+            let portable = try ProfileArchive.decode(bytes, existing: [native])
+            XCTAssertEqual(portable.actions[0].kind, kind == .window ? .window : .unassigned)
+            XCTAssertEqual(portable.actions[1].name, "下载 👩‍💻")
+            XCTAssertEqual(portable.actions[2].kind, .unassigned)
+            XCTAssertEqual(Array(portable.actions[2].name.utf8), Array("Cafe\u{301}".utf8))
+            XCTAssertNotEqual(portable.actions[2].id, native.actions[2].id)
         }
     }
 
