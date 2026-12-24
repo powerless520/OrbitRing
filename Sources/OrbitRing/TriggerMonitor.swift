@@ -302,16 +302,16 @@ final class TriggerMonitor: NSObject {
                 guard monitor.currentFlags == monitor.trigger.flags,
                       NSEvent.pressedMouseButtons == 0 else { return monitor.cancel() }
                 let elapsed = ProcessInfo.processInfo.systemUptime - start.time
-                let fast = inspecting && elapsed <= 0.28 && monitor.canFlick(start, to: NSEvent.mouseLocation)
+                let fast = inspecting && elapsed <= Flick.latest && monitor.canFlick(start, to: NSEvent.mouseLocation)
                 if inspecting && !fast && elapsed < monitor.delay {
-                    if elapsed >= 0.28 {
+                    if elapsed >= Flick.latest {
                         monitor.gestureTimer?.fireDate = Date(timeIntervalSinceNow: monitor.delay - elapsed)
                     }
                     return
                 }
                 monitor.apply(monitor.gesture.delayElapsed(), at: fast ? start.start : nil)
             }
-            if inspecting { gestureTimer?.fireDate = Date(timeIntervalSinceNow: 0.055) }
+            if inspecting { gestureTimer?.fireDate = Date(timeIntervalSinceNow: Flick.earliest) }
         case .show:
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == frontPID else { cancel(); return }
             mismatchedFrames = 0

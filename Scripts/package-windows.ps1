@@ -11,6 +11,15 @@ $name = "OrbitRing-$version-Windows-portable.zip"
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("orbitring-" + [guid]::NewGuid())
 New-Item -Path $stage -ItemType Directory | Out-Null
 try {
+    # Keep one AnyCPU WPF executable and load the native library matching the actual process.
+    $targets = [ordered]@{ x64 = 'x86_64-pc-windows-msvc'; x86 = 'i686-pc-windows-msvc'; arm64 = 'aarch64-pc-windows-msvc' }
+    foreach ($arch in $targets.Keys) {
+        $target = $targets[$arch]
+        cargo build --release --locked --offline --manifest-path Core/Cargo.toml --target-dir Core/target --target $target
+        if ($LASTEXITCODE) { throw "Cannot build Rust target $target" }
+        $folder = New-Item -ItemType Directory -Force -Path "$stage/native/$arch"
+        Copy-Item "Core/target/$target/release/orbit_core.dll" $folder.FullName
+    }
     Copy-Item $exe, "$exe.config", "Windows/README.md", "Shared/Five.orbitring.json" $stage
     Copy-Item LICENSE "$stage/LICENSE.txt"
     Compress-Archive -Path "$stage/*" -DestinationPath "dist/$name" -Force

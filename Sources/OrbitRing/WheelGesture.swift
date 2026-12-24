@@ -1,16 +1,17 @@
 import Foundation
+import COrbitCore
 
 struct Flick {
+    static let earliest = orbit_flick_start_ms() / 1000
+    static let latest = orbit_flick_end_ms() / 1000
     let start: CGPoint
     let time: TimeInterval
 
     func qualifies(at point: CGPoint, time now: TimeInterval, size: CGFloat, screen: CGRect,
                    span: CGFloat? = nil) -> Bool {
-        let elapsed = now - time
-        let distance = hypot(point.x - start.x, point.y - start.y)
-        return (0.055...0.28).contains(elapsed) && distance >= max(80, size * 0.28)
-            && screen.contains(point)
+        let room = screen.contains(point)
             && RingGeometry.center(near: start, frame: screen, diameter: span ?? size) == start
+        return orbit_flick((now - time) * 1000, point.x - start.x, point.y - start.y, size, room ? 1 : 0) != 0
     }
 }
 
@@ -34,8 +35,17 @@ struct WheelGesture {
             return leaf ?? root
         }
     }
-    static let dwell: TimeInterval = 0.25
-    private(set) var aim = Aim()
+    static let dwell = orbit_dwell_ms() / 1000
+    private static let initial = OrbitState(open_at_ms: -1, root: -1, branch: -1, leaf: -1, rearm: 0)
+    private var state = initial
+    private let groups: UInt32
+    private let bounds: UInt32
+
+    var aim: Aim {
+        Aim(root: state.root < 0 ? nil : Int(state.root),
+            branch: state.branch < 0 ? nil : Int(state.branch),
+            leaf: state.leaf < 0 ? nil : Int(state.leaf))
+    }
     let items: [RingAction]
     let size: CGFloat
     let origin: CGPoint
@@ -43,8 +53,6 @@ struct WheelGesture {
     let span: CGFloat
     private let preview: Bool
     private let frame: CGRect
-    private var hoverStart: TimeInterval?
-    private var returnedToHub = false
 
     init(items: [RingAction], size: CGFloat, origin: CGPoint, frame: CGRect, preview: Bool) {
         self.items = items
@@ -52,20 +60,25 @@ struct WheelGesture {
         self.preview = preview
         self.frame = frame
         let factor = Self.diameter(1, items: items)
-        let normal = min(size, max(1, (min(frame.width, frame.height) - 40) / factor))
         let clearance = min(origin.x - frame.minX, frame.maxX - origin.x, origin.y - frame.minY, frame.maxY - origin.y)
-        let margin = normal * factor / 2 + 16
-        let blend = max(0, min(1, 1 - clearance / margin))
-        self.size = min(normal, max(240, normal * (1 - 0.18 * blend)))
+        self.size = orbit_fit(size, factor, min(frame.width, frame.height), clearance, 40, 16)
         span = self.size * factor
         center = RingGeometry.center(near: origin, frame: frame, diameter: span)
+        bounds = (preview ? 1 : 0) | (center != origin ? 2 : 0)
+        // The ABI carries only child counts. All actions and user data stay in Swift.
+        var layout: UInt32 = 0
+        for (index, item) in items.prefix(8).enumerated() where item.kind == .group {
+            let count = item.children?.count ?? 0
+            layout |= UInt32((3...8).contains(count) ? count : 15) << (4 * index)
+        }
+        groups = layout
     }
 
     static func diameter(_ size: CGFloat, items: [RingAction]) -> CGFloat {
         items.contains(where: { $0.kind == .group }) ? size * 1.58 : size
     }
 
-    var awaitingBranch: Bool { hoverStart != nil }
+    var awaitingBranch: Bool { state.open_at_ms >= 0 }
 
     var selection: RingAction? {
         guard let target = aim.target(in: items), target.kind != .group, target.kind != .unassigned else { return nil }
@@ -76,52 +89,14 @@ struct WheelGesture {
     func directSelection(at cursor: CGPoint) -> RingAction? {
         guard !preview, center == origin else { return nil }
         var fresh = self
-        fresh.aim = Aim()
-        fresh.hoverStart = nil
-        fresh.returnedToHub = false
+        fresh.state = Self.initial
         fresh.track(cursor, time: 0)
         return fresh.selection
     }
 
     mutating func track(_ cursor: CGPoint, time: TimeInterval) {
-        let dx = cursor.x - center.x, dy = center.y - cursor.y
-        let distance = hypot(dx, dy)
-        let constrained = origin != center || preview
-        let limit = aim.branch == nil ? size/2 : span/2
-        let radius = hypot(cursor.x - origin.x, cursor.y - origin.y)
-        let hub = size * RingGeometry.neutralRatio
-        // Apply the extra margin only after a deliberate return, never to the initial aim.
-        if distance <= hub, aim.root != nil { returnedToHub = true }
-        guard frame.contains(cursor), radius >= (origin == center ? 10 : 28), distance > hub + (returnedToHub ? 4 : 0),
-              !constrained || distance <= limit else {
-            aim = Aim()
-            hoverStart = nil
-            return
-        }
-        returnedToHub = false
-        if let parent = aim.branch, distance >= size * 0.49, let children = items[parent].children {
-            let angle = Double(parent) * 2 * .pi / Double(items.count)
-            aim.leaf = distance < size * 0.51 ? nil :
-                RingGeometry.selection(dx: dx*cos(angle) + dy*sin(angle),
-                                       dy: dy*cos(angle) - dx*sin(angle), size: size, count: children.count, previous: aim.leaf)
-            return
-        }
-        let index = RingGeometry.selection(dx: dx, dy: dy, size: size, count: items.count, previous: aim.root)
-        // Unbounded throws still work for direct actions. Submenus require an uninterrupted hit.
-        if let index, items[index].kind == .group, distance > size / 2 {
-            aim = Aim()
-            hoverStart = nil
-            return
-        }
-        if index != aim.root {
-            aim = Aim(root: index)
-            hoverStart = index.flatMap { items[$0].kind == .group ? time : nil }
-        } else {
-            aim.leaf = nil
-            if let start = hoverStart, time - start >= Self.dwell, distance <= size * 0.5 {
-                aim.branch = index
-                hoverStart = nil
-            }
-        }
+        let travel = frame.contains(cursor) ? hypot(cursor.x - origin.x, cursor.y - origin.y) : 0
+        state = orbit_track(state, groups, Int32(items.count), cursor.x - center.x, center.y - cursor.y,
+                            size, travel, time * 1000, bounds)
     }
 }

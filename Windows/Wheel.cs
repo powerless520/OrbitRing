@@ -68,7 +68,7 @@ namespace OrbitRing
                     Point p = e.GetPosition(this);
                     double x = p.X - ActualWidth / 2, y = p.Y - ActualHeight / 2;
                     double r = Math.Sqrt(x * x + y * y) / Diameter;
-                    if (r > .17 && r <= .5) Pick?.Invoke(Aim.Direction(x, y, Items.Count));
+                    if (r > OrbitCore.Hub && r <= .5) Pick?.Invoke(Aim.Direction(x / Diameter, y / Diameter, Items.Count, -1, Diameter));
                 };
             }
         }
@@ -121,7 +121,7 @@ namespace OrbitRing
             for (int i = 0; i < entries.Count; ++i) {
                 bool hot = i == selected;
                 double a = Math.PI * 2 * i / entries.Count - Math.PI / 2 + phase;
-                double inner = s * (outer ? .51 : .17);
+                double inner = s * (outer ? .51 : OrbitCore.Hub);
                 double radius = s * ((outer ? .79 : .50) - (hot ? 0 : .015));
                 var shape = Slice(a, entries.Count, inner, radius, s * .005);
                 style.Draw(dc, shape, hot, a);

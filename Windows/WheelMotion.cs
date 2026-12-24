@@ -5,21 +5,13 @@ namespace OrbitRing
     // Distances are in DIPs. A shifted ring always requires an actual hit inside its bounds.
     internal static class WheelMotion
     {
-        public static double Fit(double size, double spanFactor, double width, double height, double clearance)
-        {
-            double normal = Math.Min(size, Math.Max(1, (Math.Min(width, height) - 10) / spanFactor));
-            double margin = normal * spanFactor / 2;
-            double blend = Math.Max(0, Math.Min(1, 1 - clearance / margin));
-            return Math.Min(normal, Math.Max(240, normal * (1 - .18 * blend)));
-        }
+        public static double Fit(double size, double spanFactor, double width, double height, double clearance) =>
+            OrbitCore.orbit_fit(size, spanFactor, Math.Min(width, height), clearance, 10, 0);
 
         public static bool Flick(long ms, double dx, double dy, double size, double spanFactor,
-                                 double clearance, bool sameScreen)
-        {
-            if (!sameScreen || clearance < size * spanFactor / 2 + 1 || ms < 55 || ms > 280) return false;
-            double threshold = Math.Max(80, size * .28);
-            return dx * dx + dy * dy >= threshold * threshold;
-        }
+                                 double clearance, bool sameScreen) =>
+            OrbitCore.orbit_flick(ms, dx, dy, size,
+                sameScreen && clearance >= size * spanFactor / 2 + 1 ? 1 : 0) != 0;
     }
 
     // Only back off ordinary long holds. A fast flick can finish between two idle ticks.

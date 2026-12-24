@@ -3,8 +3,10 @@ on:
   workflow_dispatch:
   workflow_call:
   push:
-    branches: [master]
+    branches: [master, 'feature/v2.6-rust-core']
     paths:
+      - 'Core/**'
+      - 'Benchmarks/**'
       - 'Windows/**'
       - 'Shared/**'
       - 'Scripts/package-windows.ps1'
@@ -22,6 +24,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Prepare Rust targets and test the shared core
+        shell: pwsh
+        run: |
+          rustup target add x86_64-pc-windows-msvc i686-pc-windows-msvc aarch64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw "Rust target installation failed" }
+          cargo test --locked --offline --manifest-path Core/Cargo.toml
       - name: Check interchange and gesture behavior
         env:
           ORBIT_THEME_OUTPUT: windows-theme.json
@@ -39,6 +47,25 @@ jobs:
       - name: Package Windows portable application
         shell: pwsh
         run: ./Scripts/package-windows.ps1
+      - name: Test the extracted portable app with its architecture-specific DLL
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem dist/*.zip).FullName
+          Expand-Archive $zip -DestinationPath .build/portable
+          $test = Start-Process -FilePath (Resolve-Path '.build/portable/OrbitRing.exe') -ArgumentList '--self-test' -PassThru -WorkingDirectory (Get-Location)
+          if (-not $test.WaitForExit(45000)) { throw "Portable app self-test timed out" }
+          if (Test-Path 'smoke-error.txt') { Get-Content 'smoke-error.txt' }
+          if ($test.ExitCode -ne 0) { throw "Portable build failed" }
+      - uses: actions/checkout@v4
+        if: github.ref == 'refs/heads/feature/v2.6-rust-core'
+        with:
+          ref: cc412acaf02d0deaed819f6fc01eb0a34e7353a4
+          path: .build/baseline
+          persist-credentials: false
+      - name: Compare v2.5.3 and v2.6 with the same WPF driver
+        if: github.ref == 'refs/heads/feature/v2.6-rust-core'
+        shell: pwsh
+        run: ./Benchmarks/compare-windows.ps1 -Baseline .build/baseline
       - uses: actions/upload-artifact@v4
         with:
           name: OrbitRing-Windows-portable
@@ -49,6 +76,7 @@ jobs:
         with:
           name: windows-checks
           path: |
+            windows-benchmark.txt
             windows-example.json
             windows-preview.png
             windows-restored.png
