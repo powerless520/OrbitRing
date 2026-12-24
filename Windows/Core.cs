@@ -11,7 +11,7 @@ namespace OrbitRing
 {
     internal static class Product
     {
-        public const string Version = "2.5.3";
+        public const string Version = "3.0.0";
         public const string Releases = "https://github.com/powerless520/OrbitRing/releases/";
         public static Version ReleaseVersion(Uri location)
         {
@@ -41,7 +41,7 @@ namespace OrbitRing
             {"captureClipboard","截图到剪贴板"}, {"screenshot","截图存桌面"}, {"folder","打开文件夹"},
             {"terminal","打开终端"}, {"application","打开应用"}, {"browser","打开浏览器"},
             {"website","打开网址"}, {"window","窗口管理"}, {"trash","回收站"},
-            {"plugin","插件动作"}, {"group","二级轮盘"}, {"unassigned","待配置"}
+            {"scene","启动场景"}, {"plugin","插件动作"}, {"group","二级轮盘"}, {"unassigned","待配置"}
         };
         public static readonly Dictionary<string, string> Placements = new Dictionary<string, string> {
             {"left","左半屏"}, {"right","右半屏"}, {"top","上半屏"}, {"bottom","下半屏"},
@@ -124,6 +124,7 @@ namespace OrbitRing
             get {
                 if (kind == "unassigned") return "请重新选择此分区的动作。";
                 if (kind == "plugin" && !Plugin.Reference(target)) return "请选择已启用的插件动作。";
+                if (kind == "scene" && !Guid.TryParse(target, out _)) return "请选择场景。";
                 if (!string.IsNullOrEmpty(browserID) && (!UsesBrowser || LocalApp.Canonical(browserID) == null))
                     return "指定浏览器路径无效，请重新选择。";
                 if (kind == "website") return ValidWeb(target) ? null : "请输入有效的 HTTP 或 HTTPS 网址。";
@@ -145,7 +146,7 @@ namespace OrbitRing
         {
             bool supported = Titles.ContainsKey(kind) && string.IsNullOrEmpty(browserID);
             switch (kind) {
-                case "plugin": case "application": supported = false; break;
+                case "scene": case "plugin": case "application": supported = false; break;
                 case "folder": supported &= CommonPath(target); break;
                 case "terminal": supported &= target.Length == 0 || CommonPath(target); break;
                 case "window": supported &= placement != null && Placements.ContainsKey(placement); break;
@@ -342,10 +343,14 @@ namespace OrbitRing
         public static byte[] Export(Profile profile)
         {
             profile.Validate(false);
-            if (profile.All.Any(item => item.kind != "unassigned" && item.kind != "plugin" && item.InvalidReason != null))
+            if (profile.All.Any(item => item.kind != "unassigned" && item.kind != "plugin" && item.kind != "scene" && item.InvalidReason != null))
                 throw new InvalidDataException("请先完善方案中的目标地址。");
             if (RustCore.Enabled) {
                 var copy = profile.Snapshot();
+                foreach (var scene in copy.All.Where(s => s.kind == "scene")) {
+                    scene.kind = "unassigned";
+                    scene.target = "";
+                }
                 RenewIds(copy);
                 return RustCore.Config(RustCore.ConfigOp.ExportPortable,
                     Json.Write(new Archive { profile = copy, portable = true }));
@@ -419,6 +424,8 @@ namespace OrbitRing
         [DataMember] public int delay = 220;
         [DataMember] public int size = 330;
         [DataMember] public int trigger = 0;
+        // Local preference only. Older settings use the first available terminal.
+        [DataMember(EmitDefaultValue = false)] public string terminalPath;
         [DataMember] public bool continuous;
         [DataMember] public int dwellMs = 250;
         [DataMember] public int turnAngle = 60;
@@ -426,6 +433,7 @@ namespace OrbitRing
         [DataMember] public bool sound = true;
         [DataMember] public ThemeSpec look = new ThemeSpec();
         [DataMember] public List<InstalledPlugin> plugins = new List<InstalledPlugin>();
+        [DataMember] public List<Scene> scenes = new List<Scene>();
         [DataMember] public int? volume = 42;
         [DataMember] public bool quickFlick = false;
         [DataMember] public bool paused = false;
@@ -440,6 +448,8 @@ namespace OrbitRing
             copy.profiles = profiles.Select(p => p.Snapshot()).ToList();
             copy.rules = rules.Select(r => new AppRule { executable = r.executable, profileID = r.profileID }).ToList();
             copy.look = look.Copy();
+            // Saved scenes are replaced as a unit. The editor mutates a detached draft.
+            copy.scenes = scenes.ToList();
             // Installed manifests are replaced as a unit. Editing always uses a detached WorkflowDraft.
             copy.plugins = plugins.Select(p => new InstalledPlugin {
                 manifest = p.manifest, enabled = p.enabled, bindings = new Dictionary<string, string>(p.bindings)
@@ -531,6 +541,9 @@ namespace OrbitRing
                     data.Bind(rule.executable, rule.profileID);
             }
             if (!TriggerBinding.Valid(data.trigger)) data.trigger = 0;
+            data.scenes = data.scenes ?? new List<Scene>();
+            Scene.ValidateAll(data.scenes);
+            data.terminalPath = LocalApp.Canonical(data.terminalPath);
             // DataContract supplies zero for missing fields in pre-gesture settings.
             if (data.dwellMs < 100 || data.dwellMs > 600) data.dwellMs = 250;
             if (data.turnAngle < 35 || data.turnAngle > 90) data.turnAngle = 60;

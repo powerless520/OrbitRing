@@ -12,6 +12,7 @@
     <Compile Include="../TriggerBinding.cs" />
     <Compile Include="../Theme.cs" />
     <Compile Include="../Plugins.cs" />
+    <Compile Include="../Scenes.cs" />
     <Compile Include="../WorkflowDraft.cs" />
   </ItemGroup>
 </Project>

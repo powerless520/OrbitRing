@@ -1,0 +1,201 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace OrbitRing
+{
+    internal sealed partial class Studio
+    {
+        private string sceneID;
+        internal SceneHotkeys Hotkeys { get; set; }
+        internal bool SceneBlocked => modal || previewing || !IsEnabled;
+        internal void ShowScenes() { page = Page.Scenes; Render(); }
+
+        private static Border Card(UIElement child, string color = "#F6F6FC", int padding = 16) =>
+            new Border { Child = child, Background = Paint.Ink(color), Padding = new Thickness(padding),
+                CornerRadius = new CornerRadius(12) };
+
+        private static TextBlock FixedLabel(string text, int width, int size = 13, Brush color = null, bool strong = false)
+        {
+            var label = Label(text, size, color ?? Paint.Dark, strong);
+            label.Width = width;
+            label.ToolTip = text;
+            return label;
+        }
+
+        private static ScrollViewer Scroll(UIElement child) => new ScrollViewer {
+            Content = child, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+
+        private static Grid Split(int width)
+        {
+            var grid = new Grid();
+            Grid.SetColumnSpan(grid, 2);
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            return grid;
+        }
+
+        private void CopyValue(string text, string success)
+        {
+            try { Clipboard.SetText(text); Note(success); }
+            catch (System.Runtime.InteropServices.ExternalException) { Note("剪贴板正在使用，请稍后再试。"); }
+        }
+
+        private void SceneChoice(StackPanel right, Sector item)
+        {
+            int index = model.scenes.FindIndex(s => s.id == item.target);
+            var choose = Choice(new[] { "选择已保存的场景" }.Concat(model.scenes.Select(s => s.recipe.name)), index + 1, i => {
+                if (i == 0) { Render(); return; }
+                var chosen = model.scenes[i - 1];
+                RecordEdit();
+                if (item.name == "" || (index >= 0 && item.name == model.scenes[index].recipe.name)) item.name = chosen.recipe.name;
+                item.target = chosen.id;
+                Changed(); Render();
+            }, 226);
+            right.Children.Add(Gap(Line(choose, Gap(Button("管理", () => { sceneID = item.target; ShowScenes(); }), 0, 8)), 12));
+        }
+
+        private void RenderScenes()
+        {
+            var grid = Split(265);
+            workspace.Children.Add(grid);
+            var left = new DockPanel { Margin = new Thickness(22, 22, 18, 18) };
+            grid.Children.Add(new Border { Background = Paint.Ink("#F6F6FC"), Child = left });
+            DockItem(left, Line(FixedLabel("我的场景", 126, 19, Paint.Dark, true),
+                Button("＋ 新建", () => EditScene(new Scene { recipe = new SceneRecipe {
+                    name = "新场景", steps = { WorkflowDraft.NewStep("browser") } } }), true, 94)));
+            var current = model.scenes.FirstOrDefault(s => s.id == sceneID);
+            var list = new StackPanel();
+            var templates = Button("从模板开始", () => { sceneID = null; Render(); }, current == null, 210);
+            list.Children.Add(Gap(templates, 18));
+            foreach (var scene in model.scenes) {
+                var item = Button("", () => { sceneID = scene.id; Render(); }, false, 210, 9);
+                item.Height = 54;
+                var details = new StackPanel();
+                details.Children.Add(FixedLabel(scene.recipe.name, 185, 14, scene == current ? Paint.Accent : Paint.Dark, true));
+                details.Children.Add(Gap(Label(scene.recipe.steps.Count + " 步" +
+                    (scene.shortcut == 0 ? "" : "    ·    " + Scene.ShortcutName(scene.shortcut)), 11, Paint.Muted), 2));
+                item.Content = details;
+                if (scene == current) item.Background = Paint.Ink("#EAE5FF");
+                list.Children.Add(Gap(item, 8));
+            }
+            DockItem(left, Button("AI 助手  ·  生成或导入", ShowAssistant, false, 210), Dock.Bottom);
+            left.Children.Add(Scroll(list));
+            var panel = new StackPanel { Margin = new Thickness(28, 23, 28, 18) };
+            var main = Scroll(panel);
+            Grid.SetColumn(main, 1); grid.Children.Add(main);
+            if (current == null) {
+                panel.Children.Add(Label("从一个日常场景开始", 23, Paint.Dark, true));
+                panel.Children.Add(Gap(Body("选择模板，按习惯调整步骤。保存后可绑定轮盘，也可设置独立快捷键。", 13), 6));
+                string[] descriptions = { "文档目录  ·  默认终端  ·  GitHub", "Microsoft Learn  ·  文档目录",
+                    "Outlook  ·  Google 日历  ·  文档目录", "Figma  ·  Behance", "ChatGPT  ·  Claude" };
+                int n = 0;
+                foreach (var recipe in SceneRecipe.Templates()) {
+                    var summary = new StackPanel();
+                    summary.Children.Add(FixedLabel(recipe.name, 438, 15, Paint.Dark, true));
+                    summary.Children.Add(Gap(Label(descriptions[n++], 12, Paint.Muted), 4));
+                    panel.Children.Add(Gap(Card(Line(FixedLabel("0" + n, 42, 16, Paint.Accent, true), summary,
+                        Button("使用模板", () => EditScene(new Scene { recipe = recipe }), false, 108))), 12));
+                }
+                Note("预览和保存都不会启动应用。场景只会在你主动运行时执行。");
+                return;
+            }
+            var r = current.recipe;
+            panel.Children.Add(Line(FixedLabel(r.name, 337, 21, Paint.Dark, true),
+                Button("运行场景", () => RunScene(current.id, IntPtr.Zero), true),
+                Gap(Button("编辑", () => EditScene(current.Snapshot())), 0, 7),
+                Gap(Button("删除", () => DeleteScene(current)), 0, 7)));
+            string key = Scene.ShortcutName(current.shortcut);
+            if (current.shortcut > 0 && Hotkeys != null && !Hotkeys.Active(current))
+                key += model.paused ? "（已暂停）" : "（被占用，请编辑更换）";
+            panel.Children.Add(Gap(Body("快捷键  " + key + "     ·     " + r.steps.Count + " 个步骤", 13), 8));
+            int index = 0;
+            foreach (var step in r.steps) {
+                string summary = step.Summary;
+                if (step.kind == "application")
+                    summary += current.bindings.TryGetValue(step.value, out var path) ? "   /   " + path : "   /   请先编辑并选择应用";
+                panel.Children.Add(Gap(Card(Line(FixedLabel((++index).ToString("00"), 42, 14, Paint.Accent, true),
+                    FixedLabel(summary, 538, 13)), "#F6F6FC", 13), 9));
+            }
+            if (!string.IsNullOrWhiteSpace(r.text)) {
+                var snippet = new StackPanel();
+                snippet.Children.Add(Line(FixedLabel(current.prefill ? "预填末步应用的空白输入框" :
+                    current.copyText ? "运行完成后自动复制" : "文本模板  ·  仅手动复制", 480, 14, Paint.Dark, true),
+                    Button("复制文本", () => CopyValue(r.text, "文本已复制。请确认输入框后按 Ctrl + V。"))));
+                var content = Body(r.text, 13);
+                content.MaxHeight = 84; content.ToolTip = "点击编辑可查看全文";
+                snippet.Children.Add(Gap(content, 5));
+                panel.Children.Add(Gap(Card(snippet, "#F2EFFF"), 12));
+            }
+            panel.Children.Add(Gap(Line(Button("绑定当前分区", () => AssignScene(current), true),
+                Gap(Button("复制场景 JSON", () => {
+                    if (Confirm("复制内容包含全部网址和文本模板。请先确认没有私人信息。"))
+                        CopyValue(r.Export(), "场景已复制，不含本机应用路径或快捷键。");
+                }), 0, 8), Gap(Button("AI 助手", ShowAssistant), 0, 8)), 16));
+            panel.Children.Add(Gap(Body("当前分区  ·  " + model.Active.name + "  /  " +
+                (group == null ? "" : group.Label + "  /  ") + Items[selected].Label), 8));
+            Note("在「轮盘编辑」中选择要绑定的分区。运行时可从托盘停止后续步骤。");
+        }
+
+        private void AssignScene(Scene scene)
+        {
+            try { scene.Plan(File.Exists); }
+            catch (InvalidDataException e) { Note(e.Message); return; }
+            var old = Items[selected];
+            if (!Confirm("将「" + old.Label + "」替换为「" + scene.recipe.name + "」？" +
+                         (old.children == null ? "" : "此分区的子轮盘也会被替换。"))) return;
+            var item = old.ChangeType("scene");
+            item.target = scene.id; item.name = scene.recipe.name;
+            RecordEdit(); Items[selected] = item;
+            page = Page.Editor; Changed(); Render();
+        }
+
+        private void DeleteScene(Scene scene)
+        {
+            if (!Confirm("删除「" + scene.recipe.name + "」？已绑定的分区将标为待配置。")) return;
+            StopPlugin(); history.Reset();
+            model.scenes.Remove(scene);
+            foreach (var item in model.profiles.SelectMany(p => p.All).Where(s => s.kind == "scene" && s.target == scene.id)) {
+                item.kind = "unassigned"; item.target = "";
+            }
+            sceneID = model.scenes.FirstOrDefault()?.id;
+            Changed(); Render();
+        }
+
+        internal async void RunScene(string id, IntPtr original)
+        {
+            if (PluginRunning) { Note("已有工作流在运行。"); return; }
+            var scene = model.scenes.FirstOrDefault(s => s.id == id);
+            if (scene == null) { Note("请先选择有效场景。"); return; }
+            workflow = new CancellationTokenSource();
+            Process launched = null;
+            try {
+                var plan = scene.Plan(File.Exists);
+                Note("运行中  ·  " + scene.recipe.name);
+                int remaining = plan.Count(step => step.Delay == 0);
+                await PluginFlow.Execute(plan, item => {
+                    if (--remaining == 0 && scene.prefill && item.kind == "application")
+                        launched = Process.Start(new ProcessStartInfo(item.target) { UseShellExecute = false });
+                    else Native.Run(item, original, model.terminalPath);
+                }, workflow.Token);
+                workflow.Token.ThrowIfCancellationRequested();
+                if (scene.prefill) {
+                    bool filled = launched != null && await ScenePrefill.TryFill(launched, plan.Last().Target,
+                        scene.recipe.text, workflow.Token);
+                    Note(filled ? "已预填，未发送。" : "未找到匹配的空白输入框。请在场景中手动复制文本。");
+                } else if (scene.copyText && !string.IsNullOrWhiteSpace(scene.recipe.text))
+                    CopyValue(scene.recipe.text, "已复制文本。确认目标位置后按 Ctrl + V 粘贴。");
+                else Note("场景已完成  ·  " + scene.recipe.name);
+            } catch (OperationCanceledException) { Note("场景已停止。"); }
+              catch (Exception e) { MessageBox.Show(e.Message, "场景未完成", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            finally { launched?.Dispose(); workflow.Dispose(); workflow = null; }
+        }
+    }
+}

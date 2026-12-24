@@ -56,7 +56,7 @@ namespace OrbitRing
                     try {
                         note.Text = "正在执行…";
                         var item = draft.TrialStep(index, localApp, File.Exists);
-                        await PluginFlow.Execute(new[] { item }, s => Native.Run(s, IntPtr.Zero), workflow.Token, index);
+                        await PluginFlow.Execute(new[] { item }, s => Native.Run(s, IntPtr.Zero, model.terminalPath), workflow.Token, index);
                         completed++; index++; localApp = null;
                         draw();
                     } catch (OperationCanceledException) { note.Text = "已停止，可重试或返回编辑。"; }

@@ -6,6 +6,8 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Automation;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
@@ -15,6 +17,14 @@ namespace OrbitRing
     internal static class Native
     {
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        private delegate bool WindowCallback(IntPtr window, IntPtr data);
+        [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, IntPtr data);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+        [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
         [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInputInfo info);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr window, int index);
@@ -91,7 +101,7 @@ namespace OrbitRing
             }
         }
 
-        // Look up only the app owning the window at the start of this hold.
+        // Resolve the full path for app rules and candidate browser windows.
         public static string ExecutableFor(IntPtr window)
         {
             uint pid;
@@ -161,7 +171,83 @@ namespace OrbitRing
             throw new InvalidOperationException("没有找到默认浏览器。请在 Windows 中设置默认浏览器，或改用「打开应用」。");
         }
 
-        public static void Run(Sector sector, IntPtr original)
+        // Browsers can have many processes and multiple windows per process.
+        // Prefer the frontmost normal window, falling back to a minimized one.
+        internal static IntPtr FindBrowserWindow(string path)
+        {
+            var candidates = new HashSet<uint>();
+            foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path))) {
+                using (process) candidates.Add((uint)process.Id);
+            }
+            if (candidates.Count == 0) return IntPtr.Zero;
+            const uint GW_OWNER = 4;
+            const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, DWMWA_CLOAKED = 14;
+            IntPtr match = IntPtr.Zero;
+            EnumWindows((window, _) => {
+                if (GetWindowThreadProcessId(window, out uint pid) == 0 || !candidates.Contains(pid) ||
+                    !IsWindowVisible(window) || GetWindow(window, GW_OWNER) != IntPtr.Zero ||
+                    (GetWindowLong(window, -20) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) != 0 ||
+                    !LocalApp.Comparer.Equals(ExecutableFor(window), path)) return true;
+                if (DwmGetWindowAttribute(window, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
+                    return true;
+                bool minimized = IsIconic(window);
+                if (!minimized || match == IntPtr.Zero) match = window;
+                return minimized;
+            }, IntPtr.Zero);
+            return match;
+        }
+
+        private static void ActivateBrowser(IntPtr window, string path)
+        {
+            const int SW_RESTORE = 9;
+            var previous = GetForegroundWindow();
+            if (IsIconic(window)) ShowWindowAsync(window, SW_RESTORE);
+            if (previous == window || SetForegroundWindow(window)) return;
+
+            // A passive wheel doesn't own the foreground. Ask the existing
+            // window for focus off the dispatcher, only while the caller is unchanged.
+            var input = LastInputTime();
+            Task.Run(() => {
+                try {
+                    var target = AutomationElement.FromHandle(window);
+                    if (target != null && LocalApp.Comparer.Equals(ExecutableFor(window), path) &&
+                        GetForegroundWindow() == previous && LastInputTime() == input)
+                        target.SetFocus();
+                } catch (ElementNotAvailableException) { }
+                  catch (InvalidOperationException) { }
+                  catch (COMException) { }
+            });
+        }
+
+        private static void OpenBrowser(string path)
+        {
+            var window = FindBrowserWindow(path);
+            if (window != IntPtr.Zero) { ActivateBrowser(window, path); return; }
+
+            // A background browser process may hand off to another process.
+            // Wait for its first window without blocking the gesture dispatcher.
+            var previous = GetForegroundWindow();
+            var input = LastInputTime();
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            var elapsed = Stopwatch.StartNew();
+            timer.Tick += (s, e) => {
+                if (elapsed.ElapsedMilliseconds >= 5000 || GetForegroundWindow() != previous || LastInputTime() != input) {
+                    timer.Stop();
+                    return;
+                }
+                IntPtr created;
+                try { created = FindBrowserWindow(path); }
+                catch (InvalidOperationException) { timer.Stop(); return; }
+                catch (System.ComponentModel.Win32Exception) { timer.Stop(); return; }
+                if (created == IntPtr.Zero) return;
+                timer.Stop();
+                if (GetForegroundWindow() == previous && LastInputTime() == input) ActivateBrowser(created, path);
+            };
+            timer.Start();
+        }
+
+        public static void Run(Sector sector, IntPtr original, string terminalPath)
         {
             string problem = sector.InvalidReason;
             if (problem != null) throw new InvalidOperationException(problem);
@@ -175,13 +261,11 @@ namespace OrbitRing
                     if (!Directory.Exists(value)) throw new DirectoryNotFoundException("文件夹不存在。");
                     Process.Start(new ProcessStartInfo(value) { UseShellExecute = true }); return;
                 case "terminal":
-                    if (string.IsNullOrWhiteSpace(value)) value = Expand("~");
-                    if (!Directory.Exists(value)) throw new DirectoryNotFoundException("工作目录不存在。");
-                    Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/D") {
-                        WorkingDirectory = value, UseShellExecute = false }); return;
+                    Process.Start(Terminal.StartInfo(terminalPath, value, original))?.Dispose(); return;
                 case "application": case "browser":
                     string app = sector.kind == "browser" ? (browser?.Path ?? DefaultBrowser()) : value;
                     if (!File.Exists(app)) throw new FileNotFoundException("找不到指定程序。");
+                    if (sector.kind == "browser") { OpenBrowser(app); return; }
                     Process.Start(new ProcessStartInfo(app) { UseShellExecute = false }); return;
                 case "website":
                     if (browser == null) Process.Start(new ProcessStartInfo(new Uri(value).AbsoluteUri) { UseShellExecute = true });
@@ -294,7 +378,7 @@ namespace OrbitRing
         {
             this.settings = settings; this.audio = audio; this.blocked = blocked; this.finished = finished;
             keyboard = (code, msg, data) => {
-                if (code >= 0 && (msg.ToInt32() == 0x100 || msg.ToInt32() == 0x104)) interrupted = true;
+                if (code >= 0 && gate.InterruptsHold(msg.ToInt32(), Marshal.ReadInt32(data))) interrupted = true;
                 return CallNextHookEx(IntPtr.Zero, code, msg, data);
             };
             mouse = (code, msg, data) => {

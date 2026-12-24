@@ -1,0 +1,16 @@
+{
+  "format": "OrbitRingScene",
+  "version": 1,
+  "name": "整理下载文件夹",
+  "steps": [
+    {
+      "kind": "folder",
+      "value": "~/Downloads"
+    },
+    {
+      "kind": "folder",
+      "value": "~/Documents"
+    }
+  ],
+  "text": "整理顺序\n□ 把仍在处理的资料归到项目文件夹\n□ 把要长久保留的文档移至文档目录\n□ 把需要确认的文件单独列出，先不删除\n□ 截图和安装包最后处理"
+}

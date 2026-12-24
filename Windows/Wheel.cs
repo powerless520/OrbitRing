@@ -39,6 +39,7 @@ namespace OrbitRing
                 case "browser": case "website": return "\uE774";
                 case "application": return "\uE71D";
                 case "window": return "\uE8A7";
+                case "scene": return "\uE768";
                 case "plugin": return "\uE945";
                 case "trash": return "\uE74D";
                 case "group": return "\uE712";

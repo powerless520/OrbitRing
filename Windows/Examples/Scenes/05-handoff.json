@@ -1,0 +1,16 @@
+{
+  "format": "OrbitRingScene",
+  "version": 1,
+  "name": "收工留条",
+  "steps": [
+    {
+      "kind": "website",
+      "value": "https://github.com/powerless520/OrbitRing/commits/master/"
+    },
+    {
+      "kind": "application",
+      "value": "notes"
+    }
+  ],
+  "text": "给明天的自己\n今天最后一次正常运行时，我做了什么？\n还没验证的一件事：\n哪个尝试已经失败，原因是什么？\n明天先打开哪个文件？\n坐下后五分钟内能做完的第一步："
+}

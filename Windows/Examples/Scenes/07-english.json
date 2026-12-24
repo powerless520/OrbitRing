@@ -1,0 +1,16 @@
+{
+  "format": "OrbitRingScene",
+  "version": 1,
+  "name": "用英语介绍项目",
+  "steps": [
+    {
+      "kind": "website",
+      "value": "https://github.com/powerless520/OrbitRing"
+    },
+    {
+      "kind": "website",
+      "value": "https://chatgpt.com/"
+    }
+  ],
+  "text": "假设你是第一次见到 OrbitRing 的海外用户。请教我用 30 秒的自然英语介绍这款按住快捷键、移动鼠标、松开执行的桌面轮盘。先写一版短稿，再给三句用途相同但语气不同的开场白，并用中文解释差别。若能用可点击的选择题，请实际显示选项，每次只问一题；若不能，按推荐选项继续，不要让我输入编号。"
+}

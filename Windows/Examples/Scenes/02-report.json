@@ -1,0 +1,16 @@
+{
+  "format": "OrbitRingScene",
+  "version": 1,
+  "name": "趁还记得报个 Bug",
+  "steps": [
+    {
+      "kind": "website",
+      "value": "https://github.com/powerless520/OrbitRing/issues"
+    },
+    {
+      "kind": "website",
+      "value": "https://github.com/powerless520/OrbitRing/issues/new"
+    }
+  ],
+  "text": "## 一句话描述\n\n## 怎么触发\n1. 当时在哪个应用或窗口？\n2. 按了什么键，鼠标往哪边划？\n3. 在松键前还是松键后出现问题？\n\n## 实际结果与预期结果\n\n## 复现频率\n\n## 环境\nWindows 11 / OrbitRing 3.0 预览版 / Rust 引擎\n\n## 截图或录屏（先遮住私人信息）\n"
+}

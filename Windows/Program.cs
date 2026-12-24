@@ -13,8 +13,9 @@ using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("OrbitRing")]
-[assembly: AssemblyVersion("2.5.3.0")]
-[assembly: AssemblyFileVersion("2.5.3.0")]
+[assembly: AssemblyVersion("3.0.0.0")]
+[assembly: AssemblyFileVersion("3.0.0.0")]
+[assembly: AssemblyInformationalVersion("3.0.0-preview.1")]
 
 namespace OrbitRing
 {
@@ -25,6 +26,7 @@ namespace OrbitRing
         private Forms.NotifyIcon tray;
         private System.Drawing.Icon trayIcon;
         private Monitor monitor;
+        private SceneHotkeys sceneKeys;
         private CuePlayer audio;
         private bool checking;
         private SettingsWriter writer;
@@ -45,6 +47,7 @@ namespace OrbitRing
                 catch (Exception error) { MessageBox.Show(error.Message, "OrbitRing"); return 1; }
                 finally {
                     app.monitor?.Dispose();
+                    app.sceneKeys?.Dispose();
                     app.saveTimer?.Stop();
                     var error = app.writer?.Finish(app.settings);
                     if (error != null) MessageBox.Show("设置未能保存 · " + error.Message, "OrbitRing");
@@ -70,6 +73,8 @@ namespace OrbitRing
             studio = new Studio(settings, audio, Save, CheckUpdate);
             studio.Closing += (s, e) => SubmitSettings();
             MainWindow = studio;
+            sceneKeys = new SceneHotkeys(studio, settings);
+            studio.Hotkeys = sceneKeys;
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("打开 OrbitRing", null, (s, e) => ShowEditor());
             var pause = menu.Items.Add("暂停", null, (s, e) => {
@@ -87,6 +92,7 @@ namespace OrbitRing
                 }
             };
             menu.Items.Add("检查更新", null, (s, e) => CheckUpdate());
+            menu.Items.Add("我的场景", null, (s, e) => { ShowEditor(); studio.ShowScenes(); });
             menu.Items.Add("插件管理", null, (s, e) => { ShowEditor(); studio.ShowPlugins(); });
             var stopFlow = menu.Items.Add("停止工作流", null, (s, e) => studio.StopPlugin());
             menu.Opening += (s, e) => stopFlow.Enabled = studio.PluginRunning;
@@ -105,7 +111,8 @@ namespace OrbitRing
                 Dispatcher.BeginInvoke(new Action(() => {
                     try {
                         if (item.kind == "plugin") studio.RunPlugin(item.target);
-                        else Native.Run(item, original);
+                        else if (item.kind == "scene") studio.RunScene(item.target, original);
+                        else Native.Run(item, original, settings.terminalPath);
                     }
                     catch (Exception error) {
                         tray.ShowBalloonTip(2800, "OrbitRing · " + item.Label, error.Message, Forms.ToolTipIcon.Warning);
@@ -113,6 +120,7 @@ namespace OrbitRing
                 }));
             });
             ShowEditor();
+            sceneKeys.Attach();
             return true;
         }
 
@@ -124,6 +132,7 @@ namespace OrbitRing
         private void Save()
         {
             monitor?.Refresh();
+            sceneKeys?.Refresh();
             int delay = writer.Mark(saveClock.ElapsedMilliseconds);
             saveTimer.Stop();
             if (delay == 0) SubmitSettings();
@@ -241,8 +250,20 @@ namespace OrbitRing
                             if (!File.Exists(browser.Path) || Browser.Resolve(browsers, browser.Path) == null)
                                 throw new InvalidDataException("Invalid browser registration");
                         }
-                        var own = Native.ExecutableFor(new System.Windows.Interop.WindowInteropHelper(test).Handle);
+                        var handle = new System.Windows.Interop.WindowInteropHelper(test).Handle;
+                        var own = Native.ExecutableFor(handle);
                         if (own == null || !File.Exists(own)) throw new InvalidDataException("Cannot resolve test window");
+                        if (Native.FindBrowserWindow(own) == IntPtr.Zero ||
+                            Native.FindBrowserWindow(Path.Combine(Path.GetTempPath(), "missing", Path.GetFileName(own))) != IntPtr.Zero)
+                            throw new InvalidDataException("Window lookup must match the full executable path");
+                        var cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+                        var terminal = Terminal.StartInfo(cmd, Environment.SystemDirectory, handle);
+                        if (terminal.WorkingDirectory != Environment.SystemDirectory || terminal.UseShellExecute ||
+                            terminal.Arguments != "/D" || Terminal.StartInfo(null, "", handle).WorkingDirectory != Native.Expand("~"))
+                            throw new InvalidDataException("Terminal directory selection failed");
+                        var custom = Terminal.StartInfo(own, Environment.SystemDirectory, handle);
+                        if (custom.FileName != own || custom.Arguments != "" || custom.UseShellExecute)
+                            throw new InvalidDataException("Custom terminal selection failed");
                         config.Bind(own, work.id);
                         if (config.Resolve(own) != work) throw new InvalidDataException("Incorrect test app route");
                         config.Bind(own, null);
@@ -271,6 +292,43 @@ namespace OrbitRing
                         editor.Show();
                         Snapshot(editor, "windows-workflow.png");
                         editor.Close();
+                        ClickEditorButton(test, "场景");
+                        Snapshot(test, "windows-scenes.png");
+                        var scene = new Scene { recipe = SceneRecipe.Templates()[0] };
+                        var sceneEditor = test.SceneWindow(scene.Snapshot());
+                        sceneEditor.Show();
+                        Snapshot(sceneEditor, "windows-scene-editor.png");
+                        ClickEditorButton(sceneEditor, "＋ 添加步骤");
+                        if (scene.recipe.steps.Count != 3) throw new InvalidDataException("Scene draft leaked");
+                        sceneEditor.Close();
+                        config.scenes.Add(scene);
+                        test.ShowScenes();
+                        ClickEditorButton(test, "AI 助手");
+                        Snapshot(test, "windows-assistant.png");
+                        var promptMode = FindEditorControl<System.Windows.Controls.ComboBox>(test, b => b.Items.Count == 4);
+                        if (promptMode == null) throw new InvalidDataException("Missing prompt selector");
+                        for (int i = 1; i <= 3; i++) {
+                            promptMode.SelectedIndex = i;
+                            var prompt = FindEditorControl<System.Windows.Controls.TextBox>(test, b => b.IsReadOnly);
+                            if (prompt == null || !prompt.Text.Contains(i == 1 ? "OrbitRingScene" : "OrbitRing v7"))
+                                throw new InvalidDataException("Missing assistant prompt");
+                        }
+                        var input = FindEditorControl<System.Windows.Controls.TextBox>(test, b => !b.IsReadOnly && b.MaxLength == Archive.Limit);
+                        input.Text = "{}";
+                        ClickEditorButton(test, "校验并预览");
+                        if (config.scenes.Count != 1 || config.profiles.Count != 2)
+                            throw new InvalidDataException("Rejected AI configuration changed the model");
+                        input.Text = SceneRecipe.Templates()[1].Export();
+                        Dispatcher.BeginInvoke(new Action(() => {
+                            var preview = test.OwnedWindows.Cast<Window>().FirstOrDefault(w => w.Title == "场景预览与编辑");
+                            if (preview == null) return;
+                            ClickEditorButton(preview, "保存场景");
+                            if (preview.IsVisible) preview.Close();
+                        }), DispatcherPriority.ApplicationIdle);
+                        ClickEditorButton(test, "校验并预览");
+                        if (config.scenes.Count != 2 || config.scenes[1].shortcut != 0 || config.scenes[1].copyText)
+                            throw new InvalidDataException("Imported scene did not save with safe defaults");
+                        Snapshot(test, "windows-scene-detail.png");
                         var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
                         var nested = Profile.Default().actions;

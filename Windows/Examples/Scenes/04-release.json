@@ -1,0 +1,24 @@
+{
+  "format": "OrbitRingScene",
+  "version": 1,
+  "name": "发版前看一眼",
+  "steps": [
+    {
+      "kind": "website",
+      "value": "https://github.com/powerless520/OrbitRing/actions"
+    },
+    {
+      "kind": "website",
+      "value": "https://github.com/powerless520/OrbitRing/pulls"
+    },
+    {
+      "kind": "website",
+      "value": "https://github.com/powerless520/OrbitRing/releases"
+    },
+    {
+      "kind": "application",
+      "value": "notes"
+    }
+  ],
+  "text": "发布前检查\n□ 本次构建对应哪个提交？\n□ Windows 和 macOS 各有什么验证结果？\n□ 从旧版升级后，轮盘、触发键和终端设置是否保留？\n□ 下载包、校验值和回退版本是否齐全？\n□ 有哪些问题要在更新说明里告诉用户？\n\n本次最值得用户试的一个变化："
+}

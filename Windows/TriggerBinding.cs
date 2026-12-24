@@ -24,7 +24,21 @@ namespace OrbitRing
     internal sealed class TriggerGate
     {
         private bool blocked;
+        private int heldModifiers;
         public void Reset(bool pressed) { blocked = pressed; }
+
+        // The hook starts after polling has detected the full trigger. Windows can
+        // repeat its key-downs, but a release followed by a new press between
+        // polls is a separate input and must still cancel the gesture.
+        public bool InterruptsHold(int message, int key)
+        {
+            int bit = key == 0xA4 ? 1 : key == 0xA2 ? 2 : key == 0xA0 ? 4 : 0;
+            if (message == 0x101 || message == 0x105) { // WM_KEYUP / WM_SYSKEYUP
+                heldModifiers &= ~bit;
+                return false;
+            }
+            return (message == 0x100 || message == 0x104) && (heldModifiers & bit) == 0;
+        }
 
         // A partial release commits once. Re-pressing during that release or
         // removing an extra modifier cannot create a second gesture.
@@ -33,7 +47,9 @@ namespace OrbitRing
             conflict = (pressed & ~wanted) != 0;
             if (pressed == 0) { blocked = false; return false; }
             if (conflict || (held && pressed != wanted)) blocked = true;
-            return !blocked && pressed == wanted;
+            if (blocked || pressed != wanted) return false;
+            if (!held) heldModifiers = wanted;
+            return true;
         }
     }
 }
