@@ -9,9 +9,9 @@
   <a href="https://github.com/powerless520/OrbitRing/releases/tag/v2.5.3">v2.5.3 发布说明与校验文件</a>
 </p>
 
-在聊天窗口里，按住 <kbd>⌥ Option</kbd>（Mac）或 <kbd>左 Alt</kbd>（Windows），指向右上方的相机。松键后框选，就能把截图粘贴到对话里。要打开下载文件夹，往左上方划。
+![按住 Option 在鼠标旁唤出轮盘，划向左上方的「下载」，松键后打开下载文件夹](Docs/OrbitRing.gif)
 
-![OrbitRing 的五分区轮盘，正上方是终端，右上方是选区截图，左上方是下载](Docs/Editor.png)
+按住 <kbd>⌥ Option</kbd>（Mac）或 <kbd>左 Alt</kbd>（Windows），向左上方划到「下载」，松开就能打开下载文件夹。想发张截图？划向右上方的相机，松键后框选，再粘贴到对话里。
 
 [安装](#安装) · [第一次划选](#快捷操作) · [自定义轮盘](#自定义轮盘) · [工作流](#插件与工作流) · [常见问题](#常见问题) · [使用指南](Docs/Guide.md) · [贡献者](#贡献者)
 
@@ -45,6 +45,13 @@ Mac 版使用临时签名，未经 Apple 公证。Windows 版未做 Authenticode
 ## 自定义轮盘
 
 在「轮盘编辑」里点选分区，再到右侧修改动作、名称或图标。每层可放 3 到 8 个分区。
+
+<details>
+<summary>查看五分区轮盘编辑器截图</summary>
+
+![OrbitRing 编辑器左侧显示五分区轮盘，右侧可设置动作、名称和图标](Docs/Editor.png)
+
+</details>
 
 | 想做什么 | 怎么设置 |
 | --- | --- |
