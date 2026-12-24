@@ -24,6 +24,7 @@ namespace OrbitRing
         private readonly string[] triggers = TriggerBinding.Labels;
         private enum Page { Editor, Rules, Appearance, Audio, Preferences, Plugins, Scenes, Assistant }
         private Page page;
+        private readonly Dictionary<Page, Button> tabs = new Dictionary<Page, Button>();
         private readonly CuePlayer audio;
         private readonly WheelHistory history = new WheelHistory();
         private Button undoButton, redoButton;
@@ -124,17 +125,18 @@ namespace OrbitRing
                 Gap(Label("3.1", 12, Paint.Accent, true), 1, 5));
             brand.HorizontalAlignment = HorizontalAlignment.Left;
             header.Children.Add(brand);
-            var navigation = Line(Button("轮盘编辑", () => { page = Page.Editor; Render(); }),
-                Gap(Button("轮盘方案", ShowRules), 0, 6),
-                Gap(Button("场景", ShowScenes), 0, 6),
-                Gap(Button("AI 助手", ShowAssistant), 0, 6),
-                Gap(Button("插件", ShowPlugins), 0, 6),
-                Gap(Button("外观动效", ShowAppearance), 0, 6),
-                Gap(Button("偏好设置", () => { page = Page.Preferences; Render(); }), 0, 6),
+            Button Tab(Page target, string label, Action show) => tabs[target] = Button(label, show);
+            var navigation = Line(Tab(Page.Editor, "轮盘编辑", () => { page = Page.Editor; Render(); }),
+                Gap(Tab(Page.Rules, "轮盘方案", ShowRules), 0, 6),
+                Gap(Tab(Page.Scenes, "场景", ShowScenes), 0, 6),
+                Gap(Tab(Page.Assistant, "AI 助手", ShowAssistant), 0, 6),
+                Gap(Tab(Page.Plugins, "插件", ShowPlugins), 0, 6),
+                Gap(Tab(Page.Appearance, "外观动效", ShowAppearance), 0, 6),
+                Gap(Tab(Page.Preferences, "偏好设置", ShowPreferences), 0, 6),
                 Gap(Button("检查更新", check), 0, 6));
             navigation.HorizontalAlignment = HorizontalAlignment.Center;
             header.Children.Add(navigation);
-            var pause = Button("", () => { model.paused = !model.paused; Changed(); Render(); });
+            var pause = Button("", TogglePause);
             pause.HorizontalAlignment = HorizontalAlignment.Right;
             header.Children.Add(pause);
             refreshStatus = () => {
@@ -168,13 +170,24 @@ namespace OrbitRing
 
         private readonly Action refreshStatus;
         public void Note(string text) { status.Text = text; }
-        private void Changed() { save(); refreshStatus(); }
+        private void Changed() { imports.SettingsChanged(); save(); refreshStatus(); }
         private void Reset() { history.SwitchTo(model.Active); group = null; selected = 0; Changed(); Render(); }
-        public void RefreshStatus() { refreshStatus(); if (page == Page.Scenes) Render(); }
+        public void TogglePause()
+        {
+            model.paused = !model.paused;
+            Changed();
+            if (page == Page.Scenes || page == Page.Assistant || page == Page.Rules) Render();
+        }
 
         public void Render()
         {
             if (shelved) return;
+            foreach (var tab in tabs) {
+                bool active = tab.Key == (page == Page.Audio ? Page.Appearance : page);
+                tab.Value.Background = active ? Paint.Ink("#F0ECFF") : Paint.White;
+                tab.Value.Foreground = active ? Paint.Accent : Paint.Dark;
+                tab.Value.BorderBrush = active ? Paint.Ink("#C8BCFF") : Paint.Ink("#DEDEEB");
+            }
             history.EndTyping();
             dial?.CancelDrag();
             undoButton = redoButton = null;
@@ -560,7 +573,7 @@ namespace OrbitRing
         {
             modal = true;
             try {
-                var file = new OpenFileDialog { Filter = "OrbitRing 方案|*.json" };
+                var file = new OpenFileDialog { Filter = "场景或轮盘配置|*.json", Title = "导入场景或轮盘" };
                 if (file.ShowDialog(this) != true) return;
                 if (new FileInfo(file.FileName).Length > Archive.Limit) throw new InvalidDataException("文件过大。");
                 PreviewImport(ImportDraft.Parse(ImportDraft.Utf8.GetString(File.ReadAllBytes(file.FileName)), model, true));
@@ -582,7 +595,9 @@ namespace OrbitRing
                 WindowStartupLocation = WindowStartupLocation.CenterOwner };
             var column = new StackPanel { Margin = new Thickness(20) };
             column.Children.Add(details);
-            column.Children.Add(Gap(Line(Button("取消", () => confirm.DialogResult = false),
+            var cancel = Button("取消", () => confirm.DialogResult = false);
+            cancel.IsCancel = true;
+            column.Children.Add(Gap(Line(cancel,
                 Gap(Button(agent ? "批准草稿" : "导入副本", () => confirm.DialogResult = true, true), 0, 8)), 15));
             confirm.Content = column;
             return confirm.ShowDialog() == true;

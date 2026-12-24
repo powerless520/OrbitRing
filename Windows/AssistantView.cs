@@ -172,7 +172,7 @@ namespace OrbitRing
             void Preview()
             {
                 try {
-                    if (PreviewImport(ImportDraft.Parse(ImportLink.UnwrapClipboard(result.Text), model))) answer = "";
+                    if (PreviewImport(ImportDraft.Preview(result.Text, model))) answer = "";
                     else { message.Text = "已取消，未保存。"; message.Foreground = Paint.Muted; }
                 } catch (Exception e) {
                     message.Text = e is InvalidDataException ? e.Message : "无法导入，请检查设置目录或保存权限。";
@@ -197,7 +197,7 @@ namespace OrbitRing
             var undo = Button("撤销上次导入", UndoImport);
             EnableTool(undo, imports.CanUndo);
             right.Children.Add(Gap(Line(Button("复制导入链接", () => {
-                try { CopyValue(ImportLink.Create(ImportLink.UnwrapClipboard(result.Text)), "已复制导入链接，请仅分享非敏感内容。"); }
+                try { CopyValue(ImportLink.Create(result.Text), "已复制导入链接，请仅分享非敏感内容。"); }
                 catch (InvalidDataException e) { message.Text = e.Message; message.Foreground = Paint.Ink("#AC343D"); }
             }), Gap(Button("连接设置", Connections), 0, 8), Gap(undo, 0, 8)), 16));
             right.Children.Add(Gap(Card(Body("链接仅适合短且不敏感的配置。可在连接设置中注册链接或授权本机 MCP 客户端。")), 12));

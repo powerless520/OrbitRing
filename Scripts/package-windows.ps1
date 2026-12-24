@@ -17,6 +17,7 @@ $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("orbitring-" + [guid]::New
 New-Item -Path $stage -ItemType Directory | Out-Null
 try {
     Copy-Item $exe, "$exe.config", "Windows/README.md", "Shared/Five.orbitring.json" $stage
+    Copy-Item -LiteralPath "Windows/Examples" -Destination $stage -Recurse
     if ($MultiArch) {
         $targets = [ordered]@{ x64 = 'x86_64'; x86 = 'i686'; arm64 = 'aarch64' }
         $machines = @{ x64 = 0x8664; x86 = 0x14c; arm64 = 0xaa64 }

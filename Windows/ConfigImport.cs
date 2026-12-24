@@ -39,7 +39,7 @@ namespace OrbitRing
             return format;
         }
 
-        private static string SceneName(string name, Settings model)
+        internal static string SceneName(string name, Settings model)
         {
             var names = new HashSet<string>(model.scenes.Select(s => s.recipe.name), StringComparer.OrdinalIgnoreCase);
             string basis = name.Trim(), candidate = basis;
@@ -51,6 +51,13 @@ namespace OrbitRing
                 candidate = basis.Substring(0, end).TrimEnd() + suffix;
             }
             return candidate;
+        }
+
+        public static ImportDraft Preview(string source, Settings model = null)
+        {
+            if (Utf8.GetByteCount(source ?? "") > Archive.Limit) throw new InvalidDataException("配置超过 512 KB。");
+            string input = SceneRecipe.Unwrap(source);
+            return Parse(input.StartsWith("orbitring:", StringComparison.Ordinal) ? ImportLink.Decode(input) : input, model);
         }
 
         public static ImportDraft Parse(string source, Settings model = null, bool localFile = false)
@@ -102,17 +109,24 @@ namespace OrbitRing
         private static string Encode(byte[] bytes) =>
             Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-        public static string UnwrapClipboard(string text)
-        {
-            string trimmed = text.Trim();
-            return trimmed.StartsWith("orbitring:", StringComparison.Ordinal) ? Decode(trimmed) : text;
-        }
-
         public static string Create(string json)
         {
             // Re-encode the validated portable data only. Never forward ignored input fields.
-            var draft = ImportDraft.Parse(json);
+            var draft = ImportDraft.Preview(json);
             byte[] payload = draft.Scene != null ? Json.Write(draft.Scene.recipe) : Archive.Export(draft.Wheel);
+            return FromPortable(payload);
+        }
+
+        public static string ForWheel(Profile profile) => FromPortable(Archive.Export(profile));
+
+        public static string ForScene(SceneRecipe recipe)
+        {
+            recipe.Validate();
+            return FromPortable(Json.Write(recipe));
+        }
+
+        private static string FromPortable(byte[] payload)
+        {
             string link = Prefix + Encode(payload);
             if (link.Length > Limit) throw new InvalidDataException(TooLong);
             return link;
@@ -156,6 +170,15 @@ namespace OrbitRing
         }
 
         public void Revoke() { approved = null; revision = null; ticket = null; }
+
+        // A later edit can restore the same settings bytes. It must not revive an old approval.
+        public void SettingsChanged()
+        {
+            if (approved == null && previous == null) return;
+            byte[] current = Json.Write(model);
+            if (approved != null && !revision.SequenceEqual(current)) Revoke();
+            if (previous != null && !after.SequenceEqual(current)) { previous = null; after = null; }
+        }
 
         public string Approve(ImportDraft draft)
         {
