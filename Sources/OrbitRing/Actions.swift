@@ -2,7 +2,7 @@ import AppKit
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
     case captureClipboard, screenshot, window, clipboardHistory, recentFiles, favorites, textTools
-    case folder, terminal, application, browser, website, keyPress, shortcut, plugin, trash, group, unassigned
+    case folder, terminal, application, browser, website, keyPress, shortcut, scene, plugin, trash, group, unassigned
 
     var id: String { rawValue }
     var usesBrowser: Bool { self == .browser || self == .website }
@@ -32,6 +32,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .keyPress: return "按下快捷键"
         case .shortcut: return "运行快捷指令"
         case .plugin: return "插件动作"
+        case .scene: return "启动场景"
         case .trash: return "打开废纸篓"
         case .group: return "二级轮盘"
         case .unassigned: return "待配置"
@@ -55,6 +56,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .keyPress: return "keyboard"
         case .shortcut: return "square.stack.3d.up"
         case .plugin: return "puzzlepiece.extension"
+        case .scene: return "play.rectangle"
         case .trash: return "trash"
         case .group: return "circle.grid.2x2"
         case .unassigned: return "exclamationmark.circle"
@@ -65,7 +67,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
              .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned: return false
-        case .folder, .terminal, .application, .website, .shortcut, .plugin: return true
+        case .folder, .terminal, .application, .website, .shortcut, .plugin, .scene: return true
         }
     }
 
@@ -79,6 +81,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .website: return "https://example.com"
         case .shortcut: return "快捷指令的完整名称"
         case .plugin: return "选择插件动作"
+        case .scene: return "选择场景"
         }
     }
 }
@@ -270,6 +273,8 @@ struct RingAction: Codable, Identifiable, Equatable {
             if value.isEmpty || value.hasPrefix("-") { return "请输入有效的快捷指令名称。" }
         case .plugin:
             if PluginManifest.reference(target) == nil { return "请选择插件动作。" }
+        case .scene:
+            if UUID(uuidString: target) == nil { return "请选择已保存的场景。" }
         default: break
         }
         return nil
@@ -285,7 +290,7 @@ final class ActionRunner {
             onError(message)
             return
         }
-        guard action.kind != .keyPress && action.kind != .window && action.kind != .plugin else { return }
+        guard action.kind != .keyPress && action.kind != .window && action.kind != .plugin && action.kind != .scene else { return }
         switch action.kind {
         case .unassigned:
             onError("此分区尚未配置。请打开轮盘编辑器选择本机动作。")
@@ -339,7 +344,7 @@ final class ActionRunner {
             }
         case .trash:
             try await workspace.open(URL.trashDirectory, configuration: config)
-        case .screenshot, .captureClipboard, .shortcut, .group, .keyPress, .plugin,
+        case .screenshot, .captureClipboard, .shortcut, .group, .keyPress, .plugin, .scene,
              .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned:
             break
         }

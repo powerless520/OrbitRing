@@ -84,6 +84,29 @@ struct Configuration: Codable, Equatable {
     var profiles: [WheelProfile] = [.original()]
     var defaultID = WheelProfile.originalID
     var rules: [AppRule] = []
+    // Optional storage keeps existing configurations readable without a migration.
+    private var savedScenes: [SavedScene]?
+    var scenes: [SavedScene] {
+        get { savedScenes ?? [] }
+        set { savedScenes = newValue.isEmpty ? nil : newValue }
+    }
+
+    // A rollback copy has no scene library, so all its references become placeholders.
+    mutating func removeScenes(matching id: UUID? = nil) {
+        func detach(_ item: RingAction) -> RingAction {
+            if item.kind == .scene && (id == nil || item.target == id?.uuidString) {
+                return RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol)
+            }
+            var copy = item
+            copy.children = item.children?.map(detach)
+            return copy
+        }
+        scenes.removeAll { id == nil || $0.id == id }
+        for index in profiles.indices {
+            profiles[index].actions = profiles[index].actions.map(detach)
+        }
+    }
+
     var quickFlick = false
     private var gestureSettings: GestureSettings?
     var gestures: GestureSettings {
@@ -148,7 +171,9 @@ struct Configuration: Codable, Equatable {
         !profiles.isEmpty && profiles.allSatisfy(\.isValid) &&
         Set(profiles.map(\.id)).count == profiles.count &&
         profiles.contains(where: { $0.id == defaultID }) &&
-        Set(rules.map(\.id)).count == rules.count
+        Set(rules.map(\.id)).count == rules.count &&
+        Set(scenes.map(\.id)).count == scenes.count && scenes.allSatisfy(\.valid) &&
+        Set(scenes.compactMap(\.shortcut)).count == scenes.compactMap(\.shortcut).count
     }
 
     static func decodeStored(_ data: Data, version: Int) -> Self? {

@@ -11,6 +11,10 @@ struct StudioView: View {
             Color.line.frame(height: 1)
             if model.page == .profiles {
                 ProfilesView(model: model)
+            } else if model.page == .scenes {
+                SceneCenter(model: model, library: model.plugins)
+            } else if model.page == .assistant {
+                AssistantView(model: model)
             } else if model.page == .tools {
                 ToolboxView(store: model.tools)
             } else {
@@ -55,6 +59,36 @@ struct StudioView: View {
         .sheet(isPresented: $model.showsSounds) {
             SoundEditor(model: model)
         }
+        .sheet(item: $model.agentReview, onDismiss: {
+            model.pauseForLocalInput(false)
+            model.agent.reviewDismissed()
+        }) { draft in
+            Group {
+                switch draft {
+                case .scene(let scene):
+                    SceneReview(scene: scene, confirm: model.agent.approve)
+                case .wheel(let profile):
+                    ImportReview(profile: profile, agent: true, confirm: model.agent.approve)
+                }
+            }.onAppear { model.pauseForLocalInput(true) }
+        }
+        .sheet(item: $model.sceneDraft, onDismiss: { model.pauseForLocalInput(false) }) { scene in
+            SceneEditor(model: model, scene: scene)
+                .onAppear { model.pauseForLocalInput(true) }
+        }
+        .sheet(item: $model.pendingImport, onDismiss: { model.pauseForLocalInput(false) }) { draft in
+            Group {
+                switch draft {
+                case .wheel(let profile):
+                    ImportReview(profile: profile) {
+                        try model.importCopy(.wheel(profile))
+                        model.pendingImport = nil
+                    }
+                case .scene(let scene):
+                    SceneEditor(model: model, scene: scene, preview: true)
+                }
+            }.onAppear { model.pauseForLocalInput(true) }
+        }
         .sheet(isPresented: $model.showsPlugins, onDismiss: { model.pauseForLocalInput(false) }) {
             PluginCenter(model: model, library: model.plugins)
                 .onAppear { model.pauseForLocalInput(true) }
@@ -78,6 +112,7 @@ struct StudioView: View {
             HStack(spacing: 2) {
                 tab(.wheel, "轮盘编辑", icon: "circle.grid.2x2")
                 tab(.profiles, "轮盘方案", icon: "square.stack")
+                tab(.scenes, "场景", icon: "play.rectangle")
                 tab(.tools, "效率工具", icon: "tray.2")
                 tab(.appearance, "外观动效", icon: "paintpalette")
                 tab(.preferences, "偏好设置", icon: "slider.horizontal.3")
@@ -99,7 +134,7 @@ struct StudioView: View {
                 Text(label)
             }
             .font(.system(size: 13, weight: .semibold))
-            .frame(width: 96, height: 30)
+            .frame(width: page == .scenes ? 61 : 90, height: 30)
             .foregroundStyle(chosen ? Color.ink : Color.secondaryInk)
             .background {
                 if chosen {

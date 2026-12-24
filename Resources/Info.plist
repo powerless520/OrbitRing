@@ -8,8 +8,16 @@
     <key>CFBundleExecutable</key><string>OrbitRing</string>
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>29</string>
-    <key>CFBundleShortVersionString</key><string>2.5.3</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>com.cyrusidea.OrbitRing.import</string>
+            <key>CFBundleURLSchemes</key><array><string>orbitring</string></array>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+        </dict>
+    </array>
+    <key>CFBundleVersion</key><string>30</string>
+    <key>CFBundleShortVersionString</key><string>3.1.0</string>
     <key>NSPasteboardUsageDescription</key><string>在你开启剪贴板历史后，临时收录新复制的文本，方便从轮盘重新复制。</string>
     <key>CFBundleIconFile</key><string>OrbitRing</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>

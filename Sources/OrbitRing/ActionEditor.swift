@@ -49,6 +49,7 @@ struct ActionEditor: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.line))
             }
             ActionFields(action: binding, allowGroup: model.parent == nil, recordingChanged: model.pauseForLocalInput,
+                         scenes: model.config.scenes, showScenes: { model.page = .scenes },
                          plugins: model.plugins, showPlugins: { model.showsPlugins = true }, endTyping: model.endTyping)
                 .id(selected.id)
                 .padding(.top, 24)
@@ -138,6 +139,8 @@ private struct ActionFields: View {
     @Binding var action: RingAction
     let allowGroup: Bool
     let recordingChanged: (Bool) -> Void
+    let scenes: [SavedScene]
+    let showScenes: () -> Void
     let plugins: PluginLibrary
     let showPlugins: () -> Void
     let endTyping: () -> Void
@@ -216,7 +219,9 @@ private struct ActionFields: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if action.kind == .plugin {
+            if action.kind == .scene {
+                ScenePicker(action: $action, scenes: scenes, manage: showScenes)
+            } else if action.kind == .plugin {
                 PluginPicker(action: $action, library: plugins, manage: showPlugins)
             } else if action.kind == .window {
                 WindowPicker(action: $action)

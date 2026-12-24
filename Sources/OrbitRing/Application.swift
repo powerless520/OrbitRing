@@ -53,8 +53,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var toolPanel: ToolPanel?
     private var textPanel: TextPanel?
     private var testingUI = false
+    private var launchLink: URL?
 
     static func main() {
+        if CommandLine.arguments.dropFirst().elementsEqual(["--mcp"]) {
+            MCPServer.run()
+            return
+        }
         let app = NSApplication.shared
         let delegate = Application()
         app.delegate = delegate
@@ -90,7 +95,51 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.showTextPanel = { [weak self] in self?.openText($0) }
         installMenu()
         model.start()
+        model.agent.start(model: model) { [weak self] in
+            guard let self, studio?.attachedSheet == nil else { return false }
+            showStudio()
+            return !model.showsAccess
+        }
         if !Self.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent) { showStudio() }
+        if let link = launchLink {
+            launchLink = nil
+            DispatchQueue.main.async { [weak self] in self?.previewLink(link) }
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !testingUI, urls.count == 1, let url = urls.first, url.scheme == "orbitring" else { return }
+        // Launch Services can deliver the URL before applicationDidFinishLaunching.
+        if model == nil { launchLink = url }
+        else { previewLink(url) }
+    }
+
+    private func previewLink(_ url: URL) {
+        guard studio?.attachedSheet == nil, model.pendingImport == nil, model.sceneDraft == nil,
+              model.agentReview == nil, NSApp.modalWindow == nil else {
+            NSSound.beep()
+            return
+        }
+        do {
+            guard UserDefaults.standard.bool(forKey: PortableImport.enabledKey) else {
+                let alert = NSAlert()
+                alert.messageText = "链接预览已关闭"
+                alert.informativeText = "可在「偏好设置」中开启，或在「场景」中粘贴导入链接。"
+                alert.runModal()
+                return
+            }
+            let link = url.absoluteString
+            guard link.hasPrefix(PortableImport.prefix), link.utf8.count <= PortableImport.linkLimit
+            else { throw PortableImport.Issue.invalidLink }
+            let preview = try PortableImport.preview(link, config: model.config)
+            showStudio()
+            model.pendingImport = preview
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "无法预览导入链接"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
     }
 
     private func confirmRecovery(_ reason: ConfigurationStore.Recovery) -> Bool {
@@ -168,6 +217,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         toolMenu.addItem(entry("管理效率工具…", #selector(manageTools)))
         menu.addItem(withTitle: "效率工具", action: nil, keyEquivalent: "").submenu = toolMenu
         menu.addItem(entry("插件管理…", #selector(showPlugins)))
+        menu.addItem(entry("我的场景…", #selector(showScenes)))
         let stopFlow = entry("停止工作流", #selector(stopPlugin))
         pluginStop = stopFlow
         menu.addItem(stopFlow)
@@ -282,6 +332,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func checkUpdates() { model.updates.check() }
+
+    @objc private func showScenes() {
+        showStudio()
+        if studio?.attachedSheet == nil { model.page = .scenes }
+    }
 
     @objc private func showPlugins() {
         showStudio()
@@ -409,6 +464,15 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func windowWillClose(_ notification: Notification) {
         if let closing = notification.object as? NSWindow, closing === studio {
+            if model.agentReview != nil {
+                model.agent.cancelReview()
+                model.pauseForLocalInput(false)
+            }
+            if model.pendingImport != nil || model.sceneDraft != nil {
+                model.pendingImport = nil
+                model.sceneDraft = nil
+                model.pauseForLocalInput(false)
+            }
             model.showsAccess = false
             model.tools.showingText = false
             // Retain the model, not the entire SwiftUI tree and its refresh subscription.

@@ -20,14 +20,16 @@ enum AccessState: Equatable {
         }
     }
 }
-enum Page { case wheel, profiles, tools, appearance, preferences }
+enum Page { case wheel, profiles, scenes, assistant, tools, appearance, preferences }
 
 @MainActor
 final class AppModel: ObservableObject {
     @Published var config: Configuration {
         didSet {
             guard oldValue != config else { return }
-            if persists { saver.schedule(config) }
+            if recentImport != nil { recentImport = nil }
+            agent.configurationChanged()
+            if persists && !committingImport { saver.schedule(config) }
             synchronize()
         }
     }
@@ -40,6 +42,7 @@ final class AppModel: ObservableObject {
     private let persists: Bool
     private lazy var saver = ConfigurationSaver()
     @Published var page = Page.wheel
+    @Published var assistant = AssistantRequest()
     @Published var access = AccessState.needsPermission
     enum GuideStep: Equatable {
         case practice, enable, selected(String)
@@ -49,6 +52,24 @@ final class AppModel: ObservableObject {
     private var waitingForSettings: AccessState?
     @Published var showsSounds = false
     @Published var showsPlugins = false
+    @Published var pendingImport: PortableImport? {
+        didSet { if pendingImport != nil && agent.approved != nil { agent.revoke() } }
+    }
+    @Published var sceneDraft: SavedScene?
+    @Published var agentReview: PortableImport?
+    let agent: MCPDesktop
+    private var committingImport = false
+    struct RecentImport {
+        let id = UUID()
+        let name: String
+        let before: Configuration
+        let wheel: UUID
+        let scene: UUID?
+    }
+    @Published private(set) var recentImport: RecentImport?
+    @Published var selectedScene: UUID?
+    @Published private(set) var unavailableShortcuts: Set<Int> = []
+    private var sceneShortcuts: SceneShortcuts?
     let plugins: PluginLibrary
     @Published private(set) var replayID = 0
     @Published var toast: String?
@@ -73,7 +94,8 @@ final class AppModel: ObservableObject {
     )
     private lazy var overlay = WheelOverlay(audio: audio)
 
-    init(config: Configuration, persists: Bool = true) {
+    init(config: Configuration, persists: Bool = true, agent: MCPDesktop? = nil) {
+        self.agent = agent ?? MCPDesktop()
         self.persists = persists
         self.plugins = PluginLibrary(defaults: persists ? .standard : nil)
         self.tools = Toolbox(defaults: persists ? .standard : nil)
@@ -83,12 +105,16 @@ final class AppModel: ObservableObject {
     }
 
     func start() {
+        let shortcuts = SceneShortcuts()
+        shortcuts.fire = { [weak self] number in self?.triggerScene(number) }
+        sceneShortcuts = shortcuts
         tools.start()
         tools.previewText = { [weak self] completion in self?.previewText(completion) }
         monitor.onConnection = { [weak self] permission in
             self?.refreshAccess(knownPermission: permission)
         }
         monitor.interruptDelivery = { [weak self] in self?.sender.cancel() }
+        monitor.contextChanged = { [weak self] in self?.refreshSceneShortcuts() }
         monitor.layoutDiameter = { [weak self] bundle in
             guard let self, let profile = config.profile(for: bundle) else { return nil }
             return WheelGesture.diameter(config.size, items: profile.actions)
@@ -103,6 +129,9 @@ final class AppModel: ObservableObject {
     }
 
     func stop() {
+        agent.stop()
+        sceneShortcuts?.stop()
+        sceneShortcuts = nil
         plugins.cancel()
         tools.stop()
         sender.cancel()
@@ -121,6 +150,18 @@ final class AppModel: ObservableObject {
         monitor.quickFlick = config.quickFlick
         monitor.diameter = config.size
         monitor.isEnabled = config.enabled && !overlay.isPreview && !localInputActive
+        refreshSceneShortcuts()
+    }
+
+    private func refreshSceneShortcuts() {
+        guard let sceneShortcuts else { return }
+        var wanted = monitor.isEnabled && !monitor.suspended ? Set(config.scenes.compactMap(\.shortcut)) : []
+        if !wanted.isEmpty && !config.rules.isEmpty &&
+            config.profile(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) == nil {
+            wanted.removeAll()
+        }
+        let unavailable = sceneShortcuts.update(wanted)
+        if unavailable != unavailableShortcuts { unavailableShortcuts = unavailable }
     }
 
     func pauseForLocalInput(_ active: Bool) {
@@ -302,6 +343,14 @@ final class AppModel: ObservableObject {
     }
 
     func run(_ action: RingAction) {
+        if action.kind == .scene {
+            guard let scene = config.scenes.first(where: { $0.id.uuidString == action.target }) else {
+                overlay.notice("场景不可用，请重新选择。")
+                return
+            }
+            runScene(scene) { [weak self] message in self?.overlay.notice(message) }
+            return
+        }
         if action.kind == .plugin {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -561,6 +610,118 @@ final class AppModel: ObservableObject {
         let index = profileIndex
         config.profiles[index].actions = RingAction.defaults.map { $0.duplicate() }
         showToast("当前轮盘已恢复默认分区")
+    }
+
+    func runScene(_ scene: SavedScene, onError: @escaping (String) -> Void) {
+        do {
+            let steps = try scene.plan { Bundle(url: URL(fileURLWithPath: $0))?.bundleIdentifier != nil }
+            plugins.start(steps, reference: scene.id.uuidString, runner: runner, onError: onError)
+        } catch { onError(error.localizedDescription) }
+    }
+
+    var canReceiveAgent: Bool {
+        pendingImport == nil && sceneDraft == nil && agentReview == nil && !localInputActive && !overlay.isPreview &&
+            !showsAccess && !showsPlugins && !showsSounds && plugins.running == nil && NSApp?.modalWindow == nil
+    }
+
+    // Flush older edits before rotating the backup. Skip the second save normally scheduled by didSet.
+    private func commitImport(_ next: Configuration) -> Bool {
+        guard next.validLayout else { return false }
+        if persists {
+            saver.finish()
+            let store = ConfigurationStore(defaults: .standard)
+            let snapshot = store.read()
+            guard snapshot.recovery == nil, snapshot.configuration == config else { return false }
+            if !store.hasSavedSettings && !store.save(config) { return false }
+            guard store.save(next) else { return false }
+        }
+        committingImport = true
+        defer { committingImport = false }
+        config = next
+        return true
+    }
+
+    func importCopy(_ draft: PortableImport) throws {
+        var next = config
+        let name: String
+        switch draft {
+        case .scene(let scene):
+            guard !config.scenes.contains(where: { $0.id == scene.id }) else { throw PortableImport.Issue.stale }
+            let copy = try prepareScene(scene)
+            next.scenes.append(copy)
+            name = copy.recipe.name
+        case .wheel(let wheel):
+            guard !config.profiles.contains(where: { $0.id == wheel.id || ProfileArchive.sameName($0.name, wheel.name) })
+            else { throw PortableImport.Issue.stale }
+            next.profiles.append(wheel)
+            name = wheel.name
+        }
+        let undo = RecentImport(name: name, before: config, wheel: editingID, scene: selectedScene)
+        guard commitImport(next) else { throw PortableImport.Issue.save }
+        recentImport = undo
+        switch draft {
+        case .scene(let scene): selectedScene = scene.id; page = .scenes
+        case .wheel(let wheel): edit(wheel.id); page = .profiles
+        }
+    }
+
+    func undoImport(_ expected: RecentImport) throws {
+        guard let undo = recentImport, undo.id == expected.id, plugins.running == nil,
+              agentReview == nil, pendingImport == nil, sceneDraft == nil else { throw PortableImport.Issue.stale }
+        guard commitImport(undo.before) else { throw PortableImport.Issue.save }
+        if !config.profiles.contains(where: { $0.id == editingID }) { edit(undo.wheel) }
+        if let id = selectedScene, !config.scenes.contains(where: { $0.id == id }) { selectedScene = undo.scene }
+    }
+
+    private func triggerScene(_ number: Int) {
+        guard monitor.isEnabled, !monitor.suspended, !localInputActive, !overlay.isPreview, !showsAccess,
+              pendingImport == nil, sceneDraft == nil, agentReview == nil,
+              NSApp.modalWindow == nil, NSApp.keyWindow?.sheetParent == nil,
+              config.profile(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) != nil,
+              let scene = config.scenes.first(where: { $0.shortcut == number }) else { return }
+        monitor.cancel()
+        runScene(scene) { [weak self] message in self?.overlay.notice(message) }
+    }
+
+    private func prepareScene(_ draft: SavedScene) throws -> SavedScene {
+        let scene = try draft.prepared(existing: config.scenes)
+        if let key = scene.shortcut, sceneShortcuts?.available(key) == false {
+            throw SceneRecipe.Issue.shortcut
+        }
+        return scene
+    }
+
+    func saveScene(_ draft: SavedScene) throws {
+        let scene = try prepareScene(draft)
+        var next = config
+        if let index = next.scenes.firstIndex(where: { $0.id == scene.id }) {
+            let old = next.scenes[index]
+            next.scenes[index] = scene
+            if old.recipe.name != scene.recipe.name {
+                func rename(_ item: RingAction) -> RingAction {
+                    var copy = item
+                    if item.kind == .scene, item.target == scene.id.uuidString, item.name == old.recipe.name {
+                        copy.name = scene.recipe.name
+                    }
+                    copy.children = item.children?.map(rename)
+                    return copy
+                }
+                for i in next.profiles.indices { next.profiles[i].actions = next.profiles[i].actions.map(rename) }
+                clearWheelHistory()
+            }
+        } else { next.scenes.append(scene) }
+        config = next
+        selectedScene = scene.id
+        page = .scenes
+    }
+
+    func removeScene(_ id: UUID) {
+        if plugins.running == id.uuidString { plugins.cancel() }
+        clearWheelHistory()
+        var next = config
+        next.removeScenes(matching: id)
+        selectedScene = next.scenes.first?.id
+        config = next
     }
 
     func installPlugin(_ manifest: PluginManifest) throws {

@@ -104,7 +104,7 @@ struct PluginManifest: Codable, Identifiable, Equatable {
         Set(commands.flatMap(\.steps).filter { $0.kind == .application }.map(\.value)).sorted()
     }
 
-    private static func unsafe(_ value: String) -> Bool {
+    static func unsafe(_ value: String) -> Bool {
         value.unicodeScalars.contains {
             [.control, .format, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory)
         }
