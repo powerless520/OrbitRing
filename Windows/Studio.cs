@@ -250,7 +250,7 @@ namespace OrbitRing
                     i => { item.placement = options[i]; Changed(); Render(); }, 314), 13));
             } else if (!item.UsesBrowser) {
                 string help = item.kind == "screenshot" ? "拖动选择屏幕区域，截图将保存到桌面。" :
-                    item.kind == "captureClipboard" ? "拖动选择屏幕区域，截图将复制到剪贴板。" :
+                    item.kind == "captureClipboard" ? "框选后按 Ctrl+V 粘贴，桌面不留文件。" :
                     item.kind == "group" ? "先指向分区，待外圈出现后向外移动。" :
                     item.kind == "unassigned" ? "此动作已停用，请从上方列表重新绑定。" : "松开触发键时运行当前动作。";
                 right.Children.Add(Gap(Label(help, 12, Paint.Muted), 11));

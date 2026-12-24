@@ -11,7 +11,7 @@ $name = "OrbitRing-$version-Windows-portable.zip"
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("orbitring-" + [guid]::NewGuid())
 New-Item -Path $stage -ItemType Directory | Out-Null
 try {
-    Copy-Item $exe, "$exe.config", "Windows/README.md", "Shared/Example.orbitring.json" $stage
+    Copy-Item $exe, "$exe.config", "Windows/README.md", "Shared/Five.orbitring.json" $stage
     Copy-Item LICENSE "$stage/LICENSE.txt"
     Compress-Archive -Path "$stage/*" -DestinationPath "dist/$name" -Force
     $digest = (Get-FileHash -Algorithm SHA256 "dist/$name").Hash.ToLowerInvariant()

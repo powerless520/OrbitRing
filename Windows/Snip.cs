@@ -38,7 +38,7 @@ namespace OrbitRing
             Content = layer; Width = bounds.Width / scale; Height = bounds.Height / scale;
             var help = new Border {
                 CornerRadius = new CornerRadius(12), Padding = new Thickness(18, 9, 18, 9), Background = Paint.Dark,
-                Child = new TextBlock { Text = (clipboard ? "拖选区域复制到剪贴板" : "拖选区域保存到桌面") + "    Esc 取消",
+                Child = new TextBlock { Text = (clipboard ? "拖选区域后按 Ctrl+V 粘贴" : "拖选区域保存到桌面") + "    Esc 取消",
                     FontFamily = Paint.Font, FontSize = 14, Foreground = Brushes.White }
             };
             layer.Children.Add(help);

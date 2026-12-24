@@ -32,8 +32,8 @@ namespace OrbitRing
             if (item.kind == "unassigned") return "\uE7BA";
             if (item.symbol != null && Symbols.ContainsKey(item.symbol)) return Symbols[item.symbol];
             switch (item.kind) {
-                case "screenshot": return "\uE722";
-                case "captureClipboard": return "\uE77F";
+                case "screenshot": return "\uE74E";
+                case "captureClipboard": return "\uE722";
                 case "folder": return "\uE838";
                 case "terminal": return "\uE756";
                 case "browser": case "website": return "\uE774";

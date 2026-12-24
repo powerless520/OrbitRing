@@ -27,19 +27,32 @@ internal static class Tests
             Check(Product.ReleaseVersion(new Uri(input)) == null, "reject unexpected release " + input);
         var defaults = new Settings();
         var decoded = Settings.Load(Json.Write(defaults));
-        Check(decoded.Active.actions.Count == 6 && decoded.delay == 220, "default settings");
+        Check(decoded.Active.actions.Count == 5 && decoded.delay == 220, "default settings");
         for (var n=3; n<=8; n++) for(int i=0;i<n;i++) {
             double angle = Math.PI*2*i/n - Math.PI/2;
             Check(Aim.Direction(Math.Cos(angle), Math.Sin(angle),n) == i, "sector axis");
         }
         var items = defaults.Active.actions;
+        Check(items.Select(i => i.kind).SequenceEqual(new[] { "terminal", "captureClipboard", "browser", "folder", "folder" }),
+            "default wheel order");
+        Check(items[1].Label == "选区截图" && items[1].symbol == "camera.viewfinder" &&
+            items[3].target == "~" && items[4].target == "~/Downloads", "clipboard camera and locations");
+        var five = Archive.Import(File.ReadAllBytes("Shared/Five.orbitring.json"));
+        Check(five.PendingCount == 0 && five.actions.Select(a => a.kind).SequenceEqual(items.Select(a => a.kind))
+            && five.actions.Select(a => a.target).SequenceEqual(items.Select(a => a.target)), "portable five-sector profile");
+        var old = new Settings();
+        old.Active.actions.Insert(0, new Sector("screenshot", "存档"));
+        var restored = Settings.Load(Json.Write(old));
+        Check(restored.Active.actions.Count == 6 && restored.Active.actions[0].kind == "screenshot"
+            && restored.Active.actions[2].kind == "captureClipboard", "existing screenshot settings are preserved");
+        Check(Sector.Titles["captureClipboard"] != Sector.Titles["screenshot"], "distinct screenshot destinations");
         var aim = new Aim();
         aim.Track(items, 0, -0.04, 20, false, 0);
         Check(aim.Selected(items) == null, "dead zone");
         aim.Track(items, 0, -0.7, 300, true, 10);
         Check(aim.Selected(items) == null, "screen edge guard");
         aim.Track(items, 0, -0.7, 300, false, 20);
-        Check(aim.Selected(items).kind == "screenshot", "unbounded flick");
+        Check(aim.Selected(items).kind == "terminal", "unbounded flick");
         items[0] = new Sector("group");
         aim = new Aim();
         aim.Track(items, 0, -0.34, 100, false, 0);

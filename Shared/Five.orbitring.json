@@ -1,0 +1,47 @@
+{
+  "format" : "OrbitRing",
+  "platform" : "macOS",
+  "portable" : true,
+  "profile" : {
+    "actions" : [
+      {
+        "id" : "133566E0-EAFC-4D89-8648-1869531BB103",
+        "kind" : "terminal",
+        "name" : "终端",
+        "symbol" : "",
+        "target" : ""
+      },
+      {
+        "id" : "133566E0-EAFC-4D89-8648-1869531BB106",
+        "kind" : "captureClipboard",
+        "name" : "选区截图",
+        "symbol" : "camera.viewfinder",
+        "target" : ""
+      },
+      {
+        "id" : "133566E0-EAFC-4D89-8648-1869531BB104",
+        "kind" : "browser",
+        "name" : "浏览器",
+        "symbol" : "",
+        "target" : ""
+      },
+      {
+        "id" : "133566E0-EAFC-4D89-8648-1869531BB105",
+        "kind" : "folder",
+        "name" : "主目录",
+        "symbol" : "house",
+        "target" : "~"
+      },
+      {
+        "id" : "133566E0-EAFC-4D89-8648-1869531BB102",
+        "kind" : "folder",
+        "name" : "下载",
+        "symbol" : "tray.and.arrow.down",
+        "target" : "~/Downloads"
+      }
+    ],
+    "id" : "5E2D3329-9F14-4A8A-BBB7-AFAE8882ADD1",
+    "name" : "五项基础工具"
+  },
+  "version" : 7
+}

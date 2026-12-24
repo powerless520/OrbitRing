@@ -10,7 +10,7 @@ namespace OrbitRing
 {
     internal static class Product
     {
-        public const string Version = "2.5.2";
+        public const string Version = "2.5.3";
         public const string Releases = "https://github.com/powerless520/OrbitRing/releases/";
         public static Version ReleaseVersion(Uri location)
         {
@@ -37,7 +37,7 @@ namespace OrbitRing
         [DataMember(EmitDefaultValue = false)] public List<Sector> children;
 
         public static readonly Dictionary<string, string> Titles = new Dictionary<string, string> {
-            {"screenshot","选区截图"}, {"captureClipboard","截到剪贴板"}, {"folder","打开文件夹"},
+            {"captureClipboard","截图到剪贴板"}, {"screenshot","截图存桌面"}, {"folder","打开文件夹"},
             {"terminal","打开终端"}, {"application","打开应用"}, {"browser","打开浏览器"},
             {"website","打开网址"}, {"window","窗口管理"}, {"trash","回收站"},
             {"plugin","插件动作"}, {"group","二级轮盘"}, {"unassigned","待配置"}
@@ -171,8 +171,9 @@ namespace OrbitRing
         }
 
         public static Profile Default() => new Profile("通用轮盘", new List<Sector> {
-            new Sector("screenshot"), new Sector("folder","下载","~/Downloads") { symbol="tray.and.arrow.down" }, new Sector("terminal","终端"),
-            new Sector("browser","浏览器"), new Sector("folder","主目录","~") { symbol="house" }, new Sector("captureClipboard")
+            new Sector("terminal","终端"), new Sector("captureClipboard","选区截图") { symbol="camera.viewfinder" },
+            new Sector("browser","浏览器"), new Sector("folder","主目录","~") { symbol="house" },
+            new Sector("folder","下载","~/Downloads") { symbol="tray.and.arrow.down" }
         });
 
         public IEnumerable<Sector> All => actions.Concat(actions.Where(a => a.children != null).SelectMany(a => a.children));
