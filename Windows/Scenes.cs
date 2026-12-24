@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
+using System.Threading;
 using System.Xml;
 
 namespace OrbitRing
@@ -101,6 +102,41 @@ namespace OrbitRing
         };
     }
 
+    internal sealed class SceneCheck
+    {
+        public string SceneId { get; }
+        private readonly List<PluginOperation> operations = new List<PluginOperation>();
+        // Step numbers match the editor. Never expose a partially checked plan.
+        private readonly SortedDictionary<int, string> issues = new SortedDictionary<int, string>();
+        public IReadOnlyDictionary<int, string> Issues => issues;
+        public string Summary => issues.Count == 0 ? "本机检查通过，未运行任何步骤。"
+            : "第 " + string.Join("、", issues.Keys) + " 步需要处理，未运行任何步骤。";
+
+        public SceneCheck(Scene scene, Func<string, bool> exists, Func<PluginOperation, string> inspect = null,
+            CancellationToken token = default)
+        {
+            scene.Validate();
+            SceneId = scene.id;
+            for (int index = 0; index < scene.recipe.steps.Count; index++) {
+                token.ThrowIfCancellationRequested();
+                var step = scene.recipe.steps[index];
+                try {
+                    var operation = new PluginOperation(step,
+                        slot => scene.bindings.TryGetValue(slot, out string path) ? path : null, exists);
+                    string issue = inspect?.Invoke(operation);
+                    if (issue != null) issues.Add(index + 1, issue);
+                    else operations.Add(operation);
+                } catch (InvalidDataException e) { issues.Add(index + 1, e.Message); }
+            }
+        }
+
+        public List<PluginOperation> Plan()
+        {
+            if (Issues.Count != 0) throw new InvalidDataException(Issues.First().Value);
+            return operations;
+        }
+    }
+
     [DataContract]
     internal sealed class Scene
     {
@@ -132,12 +168,7 @@ namespace OrbitRing
                 throw new InvalidDataException("预填需要单行文字，末步需选择本机应用。");
         }
 
-        public List<PluginOperation> Plan(Func<string, bool> exists)
-        {
-            Validate();
-            return recipe.steps.Select(step => new PluginOperation(step,
-                slot => bindings.TryGetValue(slot, out string path) ? path : null, exists)).ToList();
-        }
+        public List<PluginOperation> Plan(Func<string, bool> exists) => new SceneCheck(this, exists).Plan();
 
         public static void ValidateAll(IEnumerable<Scene> scenes)
         {

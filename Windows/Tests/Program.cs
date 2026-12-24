@@ -183,6 +183,11 @@ internal static class Tests
         scene.bindings["editor"] = @"C:\Local Tools\editor.exe";
         Invalid(() => scene.Plan(_ => false));
         Check(scene.Plan(_ => true).Last().Target == scene.bindings["editor"], "local app preflight");
+        var broken = new SceneCheck(scene, _ => false, op => op.Kind == "folder" ? "missing folder" : null);
+        Check(broken.Issues.Keys.SequenceEqual(new[] { 2, 3 }) && broken.Issues[2] == "missing folder",
+            "scene check collects all invalid steps in display order");
+        Invalid(() => broken.Plan());
+        Check(new SceneCheck(scene, _ => true, _ => null).Plan().Count == 3, "repair restores the entire plan");
         var settings = new Settings();
         settings.scenes.Add(scene);
         settings.Active.actions[0] = new Sector("scene", scene.recipe.name, scene.id);

@@ -14,6 +14,8 @@ namespace OrbitRing
     {
         private string sceneID;
         private string runningScene;
+        private SceneCheck lastCheck;
+        private bool checking;
         internal bool SceneRunning => runningScene != null;
         internal Func<Sector, IntPtr, string, bool, CancellationToken, Task<bool>> DispatchSceneStep = SceneLaunch.Open;
         internal SceneHotkeys Hotkeys { get; set; }
@@ -131,16 +133,21 @@ namespace OrbitRing
             }
             var r = current.recipe;
             bool running = runningScene == current.id;
+            var report = lastCheck?.SceneId == current.id ? lastCheck : null;
             int missing = r.Slots.Count(slot => !current.bindings.TryGetValue(slot, out string file) || !File.Exists(file));
+            if (missing > 0 && report?.Issues.Count == 0) report = null;
             var run = running ? Button("停止场景", StopPlugin, true)
                 : Button("运行场景", () => RunScene(current.id, IntPtr.Zero), true);
+            var check = Button("检查场景", () => RunScene(current.id, IntPtr.Zero, true));
+            check.ToolTip = "只检查本机配置，不打开应用、访问网站、复制或预填文本。";
             var edit = Button("编辑", () => EditScene(current.Snapshot()));
             var remove = Button("删除", () => DeleteScene(current));
             EnableTool(run, running || (missing == 0 && runningScene == null));
+            EnableTool(check, !SceneRunning);
             EnableTool(edit, !running);
             EnableTool(remove, !running);
-            panel.Children.Add(Line(FixedLabel(r.name, 337, 21, Paint.Dark, true),
-                run, Gap(edit, 0, 7), Gap(remove, 0, 7)));
+            panel.Children.Add(Line(FixedLabel(r.name, 247, 21, Paint.Dark, true),
+                run, Gap(check, 0, 7), Gap(edit, 0, 7), Gap(remove, 0, 7)));
             string key = Scene.ShortcutName(current.shortcut);
             if (current.shortcut > 0 && Hotkeys != null && !Hotkeys.Active(current))
                 key += model.paused ? "（已暂停）" : "（被占用，请编辑更换）";
@@ -149,7 +156,12 @@ namespace OrbitRing
                 string behavior = current.reuseApps ? "优先切换到已打开的应用窗口" : "每次请求启动应用";
                 panel.Children.Add(Gap(Body(behavior + (current.prefill ? "，预填末步会新开。" : "。")), 4));
             }
-            if (missing > 0)
+            if (report != null) {
+                bool ok = report.Issues.Count == 0;
+                string message = report.Summary;
+                if (ok && r.steps.Any(s => s.kind == "website")) message += "网址仅检查格式，未联网。";
+                panel.Children.Add(Gap(Card(Body(message, 13), ok ? "#E5F6EE" : "#FFF1DD", 12), 10));
+            } else if (missing > 0)
                 panel.Children.Add(Gap(Body("还需选择 " + missing + " 个本机应用。选好后即可运行或绑定分区。", 13), 9));
             int index = 0;
             foreach (var step in r.steps) {
@@ -162,7 +174,16 @@ namespace OrbitRing
                     EnableTool(choose, !running);
                     row.Children.Add(choose);
                 } else row.Children.Add(FixedLabel(summary, 538, 13));
-                panel.Children.Add(Gap(Card(row, "#F6F6FC", 13), 9));
+                if (report != null && report.Issues.TryGetValue(index, out string issue)) {
+                    var details = new StackPanel();
+                    details.Children.Add(row);
+                    var help = Line(FixedLabel(issue, 440, 13, Paint.Ink("#97420C")));
+                    if (issue == SceneLaunch.MissingDirectory)
+                        help.Children.Add(Button("编辑目录", () => EditScene(current.Snapshot())));
+                    else if (step.kind == "terminal") help.Children.Add(Button("终端设置", ShowPreferences));
+                    details.Children.Add(Gap(help, 5, 42));
+                    panel.Children.Add(Gap(Card(details, "#FFF6E9", 13), 9));
+                } else panel.Children.Add(Gap(Card(row, "#F6F6FC", 13), 9));
             }
             if (!string.IsNullOrWhiteSpace(r.text)) {
                 var snippet = new StackPanel();
@@ -184,7 +205,8 @@ namespace OrbitRing
                 Gap(Button("AI 助手", ShowAssistant), 0, 8)), 16));
             panel.Children.Add(Gap(Body("当前分区  ·  " + model.Active.name + "  /  " +
                 (group == null ? "" : group.Label + "  /  ") + Items[selected].Label), 8));
-            Note(running ? "运行中，可停止后续步骤。已打开的项目会保留。" : "在「轮盘编辑」中选择要绑定的分区。分享链接前请检查网址和文本。");
+            Note(running && checking ? "正在检查本机配置，尚未运行任何步骤。" :
+                running ? "运行中，可停止后续步骤。已打开的项目会保留。" : "在「轮盘编辑」中选择要绑定的分区。分享链接前请检查网址和文本。");
         }
 
         private void BindSceneApp(Scene scene, string slot)
@@ -230,50 +252,73 @@ namespace OrbitRing
             Changed(); Render();
         }
 
-        internal async void RunScene(string id, IntPtr original)
+        internal async void RunScene(string id, IntPtr original, bool checkOnly = false)
         {
             if (PluginRunning) { Note("已有工作流在运行。"); return; }
-            var scene = model.scenes.FirstOrDefault(s => s.id == id);
-            if (scene == null) { Note("请先选择有效场景。"); return; }
+            var current = model.scenes.FirstOrDefault(s => s.id == id);
+            if (current == null) { Note("请先选择有效场景。"); return; }
             workflow = new CancellationTokenSource();
             Process launched = null;
             string result = null;
-            bool copy = false;
+            string copyText = null;
             try {
-                var plan = scene.Plan(File.Exists);
+                var scene = current.Snapshot();
+                string terminal = model.terminalPath;
+                lastCheck = null;
+                checking = true;
                 runningScene = scene.id;
                 if (page == Page.Scenes) Render();
+                var token = workflow.Token;
+                var report = await Task.Run(() => new SceneCheck(scene, File.Exists,
+                    step => SceneLaunch.CheckDestination(step, terminal), token), token);
+                token.ThrowIfCancellationRequested();
+                checking = false;
+                if (terminal != model.terminalPath && scene.recipe.steps.Any(s => s.kind == "terminal")) {
+                    result = "检查期间终端设置已更改，未运行任何步骤。请重试。";
+                    return;
+                }
+                if (checkOnly || report.Issues.Count != 0) {
+                    lastCheck = report;
+                    result = report.Summary;
+                    if (!checkOnly && !Exiting && (!IsVisible || WindowState == WindowState.Minimized || page != Page.Scenes || sceneID != id)) {
+                        page = Page.Scenes;
+                        sceneID = id;
+                        Show(); WindowState = WindowState.Normal; Activate();
+                    }
+                    return;
+                }
+                var plan = report.Plan();
                 var pending = new System.Collections.Generic.List<int>();
                 int step = 0;
                 int remaining = plan.Count(step => step.Delay == 0);
                 await PluginFlow.ExecuteAsync(plan, async item => {
                     if (--remaining == 0 && scene.prefill && item.kind == "application")
                         launched = Process.Start(new ProcessStartInfo(item.target) { UseShellExecute = false });
-                    else if (!await DispatchSceneStep(item, original, model.terminalPath, scene.reuseApps, workflow.Token))
+                    else if (!await DispatchSceneStep(item, original, terminal, scene.reuseApps, token))
                         pending.Add(step);
-                }, workflow.Token, onStep: index => {
+                }, token, onStep: index => {
                     step = index + 1;
                     Note("运行中  ·  " + scene.recipe.name + "  ·  " + step + " / " + plan.Count +
                         "  ·  " + scene.recipe.steps[index].Summary);
                 });
-                workflow.Token.ThrowIfCancellationRequested();
+                token.ThrowIfCancellationRequested();
                 if (scene.prefill) {
                     Note("正在等待新应用的空白输入框…");
                     bool filled = launched != null && await ScenePrefill.TryFill(launched, plan.Last().Target,
-                        scene.recipe.text, workflow.Token);
+                        scene.recipe.text, token);
                     result = filled ? "已预填，未发送。" : "未找到匹配的空白输入框。请在场景中手动复制文本。";
                 } else if (scene.copyText && !string.IsNullOrWhiteSpace(scene.recipe.text)) {
-                    copy = true;
+                    copyText = scene.recipe.text;
                     result = "已复制文本。确认目标位置后按 Ctrl + V 粘贴。";
                 } else result = "场景已完成  ·  " + scene.recipe.name;
                 if (pending.Count != 0) result = "已请求打开，未能确认第 " + string.Join("、", pending) + " 步的窗口。"
-                    + (copy || scene.prefill ? "  " + result : "  ·  " + scene.recipe.name);
-            } catch (OperationCanceledException) { result = "场景已停止。"; }
+                    + (copyText != null || scene.prefill ? "  " + result : "  ·  " + scene.recipe.name);
+            } catch (OperationCanceledException) { result = checking ? "检查已停止，未运行任何步骤。" : "场景已停止。"; }
               catch (Exception e) { MessageBox.Show(e.Message, "场景未完成", MessageBoxButton.OK, MessageBoxImage.Warning); }
             finally {
-                launched?.Dispose(); workflow.Dispose(); workflow = null; runningScene = null;
+                launched?.Dispose(); workflow.Dispose(); workflow = null; runningScene = null; checking = false;
                 if (!Exiting && page == Page.Scenes) Render();
-                if (copy) CopyValue(scene.recipe.text, result);
+                if (copyText != null) CopyValue(copyText, result);
                 else if (result != null) Note(result);
             }
         }

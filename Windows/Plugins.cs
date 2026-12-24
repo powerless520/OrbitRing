@@ -39,9 +39,18 @@ namespace OrbitRing
             throw new InvalidDataException("不支持的步骤或参数。请检查 " + kind);
         }
 
-        public string Summary => kind == "wait" ? "等待 " + value + " 毫秒" :
-            kind == "application" ? "本机应用 · " + value :
-            kind == "browser" ? "打开默认浏览器" : Sector.Titles[kind] + "   " + value;
+        public string Summary {
+            get {
+                if (kind == "wait") return "等待 " + value + " 毫秒";
+                if (kind == "application") return "本机应用 · " + value;
+                if (kind == "browser") return "打开默认浏览器";
+                if (kind == "folder" || kind == "terminal") {
+                    int index = Array.IndexOf(WorkflowDraft.Folders, value);
+                    if (index >= 0) return Sector.Titles[kind] + "   " + WorkflowDraft.FolderNames[index] + "  (" + value + ")";
+                }
+                return Sector.Titles[kind] + "   " + value;
+            }
+        }
     }
 
     // Immutable after preflight. A wait never becomes a launchable wheel sector.

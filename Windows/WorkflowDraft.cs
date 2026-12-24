@@ -10,6 +10,7 @@ namespace OrbitRing
     {
         internal static readonly string[] Kinds = { "folder", "terminal", "browser", "website", "application", "wait" };
         internal static readonly string[] Folders = { "~", "~/Desktop", "~/Documents", "~/Downloads" };
+        internal static readonly string[] FolderNames = { "主目录", "桌面", "文档", "下载" };
         internal Plugin File { get; private set; }
         internal PluginCommand Current { get; private set; }
         private static string Key() => "a" + Guid.NewGuid().ToString("N").Substring(0, 16);
