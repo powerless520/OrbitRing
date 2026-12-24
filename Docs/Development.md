@@ -135,7 +135,7 @@ Windows 的核心测试与 Mac 的 WorkspaceTests 覆盖二级轮盘复制、独
 
 指向 master 的相关 PR 通过 macos.yml 复用 windows.yml，并行验证双端。在 GitHub Actions 中选择 **Test and package OrbitRing → Run workflow**，选定分支即可手动运行同一套检查。Windows 合入 master 后还会对相关路径独立执行检查。
 
-在运行摘要中查看 macOS 手势回放结果，从 Artifacts 下载同一次运行的文件。
+手动运行时可勾选 Intel 选项，适合验证 x86_64 或 Apple 芯片运行器繁忙时使用。PR 和标签构建继续使用 `macos-latest`。在运行摘要中查看 macOS 手势回放结果，从 Artifacts 下载同一次运行的文件。对比性能时请核对报告中的处理器架构。
 
 | 产物 | 内容 |
 | --- | --- |
