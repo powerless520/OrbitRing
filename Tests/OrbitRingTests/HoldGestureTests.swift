@@ -98,4 +98,45 @@ final class HoldGestureTests: XCTestCase {
             XCTAssertEqual(gesture.flagsChanged(both, trigger: .optionCommand), .arm)
         }
     }
+
+    func testMouseRequiresPhysicalHoldAndLostReleaseNeverCommits() throws {
+        for trigger in [TriggerKey.middle, .side1, .side2] {
+            let button = try XCTUnwrap(trigger.button)
+            var gesture = HoldGesture()
+            XCTAssertEqual(gesture.buttonChanged(down: true), .arm)
+            XCTAssertTrue(gesture.stillHeld(trigger: trigger, flags: [], buttons: 0) { $0 == button })
+            XCTAssertTrue(gesture.stillHeld(trigger: trigger, flags: [], buttons: 1 << button) { $0 == button })
+            XCTAssertFalse(gesture.stillHeld(trigger: trigger, flags: [], buttons: 1) { _ in true })
+            XCTAssertFalse(gesture.stillHeld(trigger: trigger, flags: .maskShift, buttons: 0) { _ in true })
+            XCTAssertEqual(gesture.delayElapsed(), .show)
+            XCTAssertFalse(gesture.stillHeld(trigger: trigger, flags: [], buttons: 0) { _ in false })
+            XCTAssertEqual(gesture.interrupt(block: false), .cancel)
+            XCTAssertFalse(gesture.captured)
+            XCTAssertEqual(gesture.buttonChanged(down: false), .none)
+            XCTAssertEqual(gesture.buttonChanged(down: true), .arm)
+            XCTAssertEqual(gesture.buttonChanged(down: false), .disarm)
+            XCTAssertFalse(gesture.captured)
+            XCTAssertEqual(gesture.buttonChanged(down: true), .arm)
+            XCTAssertEqual(gesture.interrupt(block: false), .disarm)
+            XCTAssertFalse(gesture.captured)
+        }
+    }
+
+    func testPermissionsAndPrimaryActionFollowMissingAccess() {
+        func unexpected() -> Bool { XCTFail("Unnecessary accessibility check"); return false }
+        for trigger in TriggerKey.allCases {
+            let first = TriggerPermission.check(trigger, input: false, accessibility: unexpected())
+            XCTAssertEqual(AccessState.disconnected(first).helpButton, "打开输入监控设置")
+            if trigger.button != nil {
+                let missing = TriggerPermission.check(trigger, input: true, accessibility: false)
+                XCTAssertEqual(AccessState.disconnected(missing).helpButton, "打开辅助功能设置")
+            } else {
+                XCTAssertEqual(TriggerPermission.check(trigger, input: true, accessibility: unexpected()), .ready)
+                XCTAssertTrue(HoldGesture().stillHeld(trigger: trigger, flags: trigger.flags, buttons: 0) { _ in unexpected() })
+            }
+            let ready = TriggerPermission.check(trigger, input: true, accessibility: true)
+            XCTAssertEqual(ready, .ready)
+            XCTAssertEqual(AccessState.disconnected(ready).helpButton, "重新连接")
+        }
+    }
 }

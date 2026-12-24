@@ -125,8 +125,9 @@ private struct AccessButton: View {
                         .frame(width: 7, height: 7)
                     Text(model.access == .running ? "监听中" : "已暂停")
                 } else {
-                    Image(systemName: "keyboard")
-                    Text(model.access == .needsPermission ? "启用全局快捷键" : "检查权限")
+                    Image(systemName: model.config.trigger.button == nil ? "keyboard" : "computermouse")
+                    Text(model.access == .reconnecting ? "重新连接" :
+                         model.config.trigger.button == nil ? "启用全局快捷键" : "启用鼠标触发")
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                 }
             }
@@ -335,17 +336,24 @@ private struct AccessHelp: View {
                 OrbitMark().frame(width: 30, height: 30)
                 Text("在任意应用中唤出轮盘").font(.system(size: 20, weight: .bold))
             }
-            Text("OrbitRing 需要「输入监控」权限来识别 \(model.config.trigger.title) 的按下和松开。按键内容不会被记录或上传。")
-                .lineSpacing(4)
-            VStack(alignment: .leading, spacing: 11) {
-                step("1", "点击下方按钮，打开系统的输入监控设置。")
-                step("2", "开启 OrbitRing 旁的开关。若未列出，用「+」添加此应用。")
-                step("3", "如果系统提示重新打开，请退出并重新启动 OrbitRing。")
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            if model.config.trigger.button != nil {
-                Button("允许 OrbitRing 独占所选鼠标键，打开辅助功能设置") { KeySender.openPrivacySettings() }
-                    .buttonStyle(.link)
+            if model.access == .reconnecting {
+                Text("所需权限已开启，但监听尚未连接。请点「重新连接」。如果仍未恢复，请退出并重新打开 OrbitRing。")
+                    .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+            } else {
+                let mouse = model.config.trigger.button != nil
+                let accessibility = model.access == .needsAccessibility
+                let pane = accessibility ? "辅助功能" : "输入监控"
+                Text(accessibility
+                     ? "输入监控已开启。使用\(model.config.trigger.title)还需要「辅助功能」权限，才能避免原来的点击操作同时触发。"
+                     : mouse ? "使用\(model.config.trigger.title)需要「输入监控」和「辅助功能」权限。请先开启输入监控。"
+                     : "OrbitRing 需要「输入监控」权限来识别 \(model.config.trigger.title) 的按下和松开。按键内容不会被记录或上传。")
+                    .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 11) {
+                    step("1", "点击下方按钮，打开系统的\(pane)设置。")
+                    step("2", "开启 OrbitRing 旁的开关。若未列出，用「+」添加此应用。")
+                    step("3", "返回 OrbitRing 检查连接。如果系统提示重新打开，请退出并重新启动。")
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
             Button("在访达中显示 OrbitRing.app") {
                 NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
@@ -356,7 +364,7 @@ private struct AccessHelp: View {
                 Button("稍后再说") { model.showsAccess = false }
                     .buttonStyle(StudioButton())
                     .keyboardShortcut(.cancelAction)
-                Button("打开输入监控设置") { model.requestAccess() }
+                Button(model.access.helpButton) { model.requestAccess() }
                     .buttonStyle(StudioButton(primary: true))
             }
         }

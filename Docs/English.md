@@ -20,6 +20,8 @@ On macOS 14 or later, open the DMG, drag OrbitRing into Applications and launch 
 
 Click **启用全局快捷键** (Enable global shortcuts). Allow OrbitRing under **System Settings → Privacy & Security → Input Monitoring**. Return to OrbitRing and look for **监听中** (Listening). If the status doesn’t change, quit from the menu bar and reopen the copy you authorized. You may need to grant access again after an update.
 
+Mouse triggers also need **Accessibility**. Click **启用鼠标触发** and follow the prompt for the missing permission. If both permissions are already granted, click **重新连接** to retry.
+
 Screen capture requires separate permission when you first use a screenshot action. Moving other apps’ windows, sending keyboard shortcuts and reading selected text require Accessibility access. You can preview the wheel without granting these permissions.
 
 ### Windows preview
@@ -146,6 +148,10 @@ Click **检查更新** to check GitHub’s latest stable release. OrbitRing does
 Wheel settings take effect immediately. Both apps combine rapid changes into a background save after about 250 ms of inactivity, or roughly once per second while editing continuously. Normal shutdown waits for the final write.
 
 Closing the editor leaves OrbitRing running. Use the menu bar on Mac or double-click the Windows tray icon to reopen it. Windows stops trigger polling on lock or sleep. With quick flicks off and a hold delay of at least 200 ms, the interval increases from 32 to 64 ms after about 30 seconds of inactivity. Active holds and quick flicks use 16 ms.
+
+Mac keeps the previous wheel settings locally. If the active settings are unreadable, choose whether to restore a backup or reset the wheel. **退出并保留原配置** quits without changing the saved data. If only the trigger is unsupported, you can keep your wheels and pause listening until you choose another trigger.
+
+Version 2.5.3 and this build save settings separately. The older app reads a compatible snapshot, so later edits do not sync between versions. For unsupported triggers, the snapshot uses Option with listening paused.
 
 Windows keeps the previous settings in `%LOCALAPPDATA%\OrbitRing\settings.json.bak`. If the main file is missing or damaged, OrbitRing can offer to restore a backup at startup. If no backup works, you can reset damaged settings. Choose **否** to quit without modifying files. Recovery preserves unreadable files with a `.corrupt-` marker.
 

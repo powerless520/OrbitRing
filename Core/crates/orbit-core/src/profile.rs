@@ -146,8 +146,13 @@ fn level<T>(items: &mut [Item<T>]) -> Result<(), Error> {
             "terminal" => item.target.is_empty() || common,
             "window" => placement(item.placement.as_deref()),
             "website" => {
-                if !website(&item.target) {
+                // Match the editor for pasted URLs. Keep control characters and plugin URLs strict.
+                let trimmed = item.target.trim();
+                if item.target.chars().any(forbidden) || !website(trimmed) {
                     return Err(Invalid);
+                }
+                if trimmed.len() != item.target.len() {
+                    item.target = trimmed.to_owned();
                 }
                 true
             }

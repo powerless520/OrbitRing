@@ -205,7 +205,7 @@ struct ProfilesView: View {
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let valid = ProfileArchive.fits(value, limit: ProfileArchive.nameLimit)
         let duplicate = model.config.profiles.contains {
-            (creating || $0.id != model.editingID) && $0.name.localizedCaseInsensitiveCompare(value) == .orderedSame
+            (creating || $0.id != model.editingID) && ProfileArchive.sameName($0.name, value)
         }
         return VStack(alignment: .leading, spacing: 18) {
             Text(creating ? "新建轮盘" : "重命名轮盘").font(.system(size: 19, weight: .bold))
