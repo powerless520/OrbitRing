@@ -233,7 +233,7 @@ namespace OrbitRing
         private static FrameworkElement WorkflowValue(PluginStep step, Action validate)
         {
             if (step.kind == "terminal" || step.kind == "folder")
-                return Choice(new[] { "主目录", "桌面", "文档", "下载" }, Array.IndexOf(WorkflowDraft.Folders, step.value),
+                return Choice(WorkflowDraft.FolderNames, Array.IndexOf(WorkflowDraft.Folders, step.value),
                     i => { step.value = WorkflowDraft.Folders[i]; validate(); }, 274);
             if (step.kind == "browser") return Label("跟随系统默认浏览器", 13, Paint.Muted);
             var edit = Input(step.value, v => { step.value = v; validate(); }, step.kind == "website" ? 274 : 177);

@@ -467,6 +467,34 @@ namespace OrbitRing
             });
             dev = config.scenes.Last();
             if (dev.shortcut != 2) throw new InvalidDataException("Corrected shortcut did not save");
+            // Use the real local checks without relying on Documents being available on CI.
+            dev.recipe.steps[0].value = dev.recipe.steps[1].value = "~";
+            string missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString(), "terminal.exe");
+            config.terminalPath = missing;
+            ClickEditorButton(test, "检查场景");
+            await Finish();
+            Snapshot(test, "windows-scene-check.png");
+            if (calls.Count != 0 || FindEditorControl<System.Windows.Controls.TextBlock>(test,
+                t => t.Text.Contains("第 2 步需要处理")) == null)
+                throw new InvalidDataException("Dry run did not report the broken terminal");
+            ClickEditorButton(test, "运行场景");
+            await Finish();
+            if (calls.Count != 0) throw new InvalidDataException("Late error launched earlier steps");
+            config.terminalPath = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+            ClickEditorButton(test, "检查场景");
+            await Finish();
+            if (calls.Count != 0 || FindEditorControl<System.Windows.Controls.TextBlock>(test,
+                t => t.Text.Contains("本机检查通过")) == null)
+                throw new InvalidDataException("Rechecking a repaired scene should not run it");
+            config.terminalPath = missing;
+            test.Close(); // Studio normally hides in the tray.
+            test.RunScene(dev.id, IntPtr.Zero);
+            await Finish();
+            test.UpdateLayout();
+            if (!test.IsVisible || calls.Count != 0 || FindEditorControl<System.Windows.Controls.Button>(test,
+                b => b.Content as string == "终端设置") == null)
+                throw new InvalidDataException("Hidden editor did not surface a newly unavailable terminal");
+            config.terminalPath = Path.Combine(Environment.SystemDirectory, "cmd.exe");
             ClickEditorButton(test, "运行场景");
             await Finish();
             if (string.Join(",", calls) != "folder,terminal,website") throw new InvalidDataException("Scene dispatch order");
@@ -490,6 +518,12 @@ namespace OrbitRing
             if (FindEditorControl<System.Windows.Controls.Button>(test, b => b.Content as string == "选择应用") == null ||
                 FindEditorControl<System.Windows.Controls.Button>(test, b => b.Content as string == "运行场景")?.IsEnabled != false)
                 throw new InvalidDataException("Unbound scene looked ready");
+            ClickEditorButton(test, "检查场景");
+            await Finish();
+            test.UpdateLayout();
+            if (calls.Count != 0 || FindEditorControl<System.Windows.Controls.TextBlock>(test,
+                t => t.Text.Contains("第 1 步需要处理")) == null)
+                throw new InvalidDataException("Unbound application did not show the step to fix");
             dev.bindings["editor"] = Assembly.GetExecutingAssembly().Location;
             test.ShowScenes();
             Edit("编辑", dialog => {

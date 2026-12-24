@@ -170,7 +170,7 @@ namespace OrbitRing
 
         private readonly Action refreshStatus;
         public void Note(string text) { status.Text = text; }
-        private void Changed() { imports.SettingsChanged(); save(); refreshStatus(); }
+        private void Changed() { lastCheck = null; imports.SettingsChanged(); save(); refreshStatus(); }
         private void Reset() { history.SwitchTo(model.Active); group = null; selected = 0; Changed(); Render(); }
         public void TogglePause()
         {

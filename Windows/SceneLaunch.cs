@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -10,6 +11,27 @@ namespace OrbitRing
     internal static class SceneLaunch
     {
         private const int WindowTimeout = 2500;
+        internal const string MissingDirectory = "无法访问该目录。请更换目录，或恢复原目录。";
+
+        internal static string CheckDestination(PluginOperation step, string terminal)
+        {
+            switch (step.Kind) {
+                case "folder":
+                case "terminal":
+                    string directory = Native.Expand(step.Target);
+                    if (!Directory.Exists(directory)) return MissingDirectory;
+                    if (step.Kind == "terminal") {
+                        try { Terminal.StartInfo(terminal, directory, IntPtr.Zero); }
+                        catch (FileNotFoundException e) { return e.Message; }
+                        catch (DirectoryNotFoundException) { return MissingDirectory; }
+                    }
+                    break;
+                case "browser":
+                    if (!File.Exists(Native.SystemBrowser())) return "请在 Windows 设置中选择默认浏览器。";
+                    break;
+            }
+            return null;
+        }
 
         internal static async Task<bool> Open(Sector item, IntPtr original, string terminal, bool reuseApps,
             CancellationToken token)
