@@ -92,9 +92,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func installMenu() {
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item = status
-        let mark = NSImage(systemSymbolName: "circle.hexagongrid", accessibilityDescription: "OrbitRing")
+        let mark = NSImage(named: "OrbitRingTemplate")
             ?? NSImage(systemSymbolName: "circle.grid.2x2", accessibilityDescription: "OrbitRing")
+        mark?.size = NSSize(width: 18, height: 18)
         mark?.isTemplate = true
+        mark?.accessibilityDescription = "OrbitRing"
         status.button?.image = mark
         status.button?.toolTip = "OrbitRing"
         let menu = NSMenu()
