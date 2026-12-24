@@ -23,6 +23,7 @@ namespace OrbitRing
         private Settings settings;
         private Studio studio;
         private Forms.NotifyIcon tray;
+        private System.Drawing.Icon trayIcon;
         private Monitor monitor;
         private CuePlayer audio;
         private bool checking;
@@ -47,7 +48,7 @@ namespace OrbitRing
                     app.saveTimer?.Stop();
                     var error = app.writer?.Finish(app.settings);
                     if (error != null) MessageBox.Show("设置未能保存 · " + error.Message, "OrbitRing");
-                    app.audio?.Dispose(); app.tray?.Dispose();
+                    app.audio?.Dispose(); app.tray?.Dispose(); app.trayIcon?.Dispose();
                 }
             }
         }
@@ -93,9 +94,10 @@ namespace OrbitRing
                 studio.StopPlugin();
                 studio.Exiting = true; tray.Visible = false; Shutdown();
             });
+            trayIcon = Native.ApplicationIcon(Forms.SystemInformation.SmallIconSize.Width);
             tray = new Forms.NotifyIcon {
                 Text = "OrbitRing " + Product.Version, ContextMenuStrip = menu,
-                Icon = System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location),
+                Icon = trayIcon,
                 Visible = true
             };
             tray.DoubleClick += (s, e) => ShowEditor();

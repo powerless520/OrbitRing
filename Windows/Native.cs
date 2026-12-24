@@ -34,6 +34,20 @@ namespace OrbitRing
         [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
         private static extern int AssocQueryString(uint flags, int str, string association, string extra, StringBuilder result, ref uint size);
         [DllImport("shell32.dll")] private static extern int SHGetKnownFolderPath(ref Guid folder, uint flags, IntPtr token, out IntPtr path);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        private static extern int SHDefExtractIcon(string file, int index, uint flags, out IntPtr large, IntPtr small, uint size);
+        [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
+
+        // Ask the shell for a specific frame from the EXE, including the small tray artwork.
+        public static Icon ApplicationIcon(int pixels)
+        {
+            string file = typeof(Native).Assembly.Location;
+            if (SHDefExtractIcon(file, 0, 0, out var handle, IntPtr.Zero, (uint)pixels) != 0 || handle == IntPtr.Zero)
+                return Icon.ExtractAssociatedIcon(file);
+            try {
+                using (var icon = Icon.FromHandle(handle)) return (Icon)icon.Clone();
+            } finally { DestroyIcon(handle); }
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct Rect { public int Left, Top, Right, Bottom; }
