@@ -20,5 +20,5 @@ if [[ ${1:-test} == test ]]; then
     ORBITRING_ENGINE=rust ORBITRING_EXPECT_ENGINE=rust swift test --scratch-path .build/swift-rust \
         -Xswiftc -I -Xswiftc "$PWD/Core/include" -Xlinker "$archive"
     ORBITRING_ENGINE=native ORBITRING_EXPECT_ENGINE=native swift test --scratch-path .build/swift-rust \
-        --skip-build --filter GestureReplayTests
+        --skip-build --filter 'GestureReplayTests|CrossPlatformTests|ProfileArchiveTests'
 fi

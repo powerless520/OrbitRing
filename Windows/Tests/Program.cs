@@ -65,6 +65,14 @@ internal static class Tests
         string expected = Environment.GetEnvironmentVariable("ORBITRING_EXPECT_ENGINE");
         if (!string.IsNullOrEmpty(expected) && expected != engine)
             throw new Exception($"Expected {expected} engine, got {engine}");
+        if (args.Length == 3 && args[0] == "--exchange") {
+            var source = Archive.Import(File.ReadAllBytes(args[1]));
+            var original = Archive.Import(File.ReadAllBytes("Shared/Example.orbitring.json"));
+            Check(source.name == original.name && source.All.SelectMany(ItemFields).SequenceEqual(original.All.SelectMany(ItemFields)),
+                  "cross-platform round trip");
+            File.WriteAllBytes(args[2], Archive.Export(source));
+            return 0;
+        }
         var url = Product.Releases + "tag/v";
         Check(Product.ReleaseVersion(new Uri(url + "2.0.0")).Equals(new Version(2,0,0)), "valid release");
         Check(Product.ReleaseVersion(new Uri(url + "99.0.0")) > Version.Parse(Product.Version), "new release");
@@ -136,6 +144,7 @@ internal static class Tests
         foreach (var link in new[] {"file:///demo.exe", "javascript:test", "https://x:y@example.org", "http://", "abc"})
             Check(!Sector.ValidWeb(link), "unsafe link");
         Check(Sector.ValidWeb("https://example.org/?a=2&b=3"), "web");
+        ProfileMigrationTests();
         UnicodeTests();
         GestureReplay.Run();
         EngineComparison.Run();
@@ -150,6 +159,46 @@ internal static class Tests
         SettingsFileTests();
         Console.WriteLine("OrbitRing Windows core checks passed: " + count);
         return 0;
+    }
+
+    private static string[] ItemFields(Sector s) =>
+        new[] { s.kind, s.name, s.symbol, s.target, s.placement, s.children?.Count.ToString() };
+
+    private static void ProfileMigrationTests()
+    {
+        for (int version = 1; version <= 6; version++) {
+            var input = File.ReadAllBytes($"Shared/Fixtures/Profiles/mac-v{version}.json");
+            var profile = Archive.Import(input);
+            Check(profile.name == "旧方案 " + version, "historical name");
+            Check(profile.actions[0].kind == (version == 6 ? "window" : "unassigned"), "historical action");
+            Check(profile.actions[1].target == "~/Downloads" && profile.actions[1].name == "下载 👩‍💻", "portable location");
+            Check(profile.actions[2].kind == "unassigned" && profile.actions[2].target == "" &&
+                  profile.actions[2].name == "Cafe\u0301", "private directory and spelling");
+            var bytes = Archive.Export(profile);
+            var envelope = Json.Read<Archive>(bytes, Archive.Limit);
+            Check(envelope.version == 7 && envelope.portable == true && envelope.platform == "windows",
+                  "export current version");
+            var text = Encoding.UTF8.GetString(bytes);
+            foreach (var forbidden in new[] { "Work Space", "Safari", "browserID", "chord", "clipboardHistory" })
+                Check(!text.Contains(forbidden), "omit native payload");
+            var copy = Archive.Import(bytes);
+            Check(!copy.All.Select(s => s.id).Intersect(profile.All.Select(s => s.id)).Any() &&
+                  copy.All.SelectMany(ItemFields).SequenceEqual(profile.All.SelectMany(ItemFields)), "fresh IDs and stable order");
+        }
+        var archive = new Archive { profile = Profile.Default() };
+        archive.profile.actions[0] = new Sector("futureAction", "保留图标", "private") { symbol = "star" };
+        var pending = Archive.Import(Json.Write(archive)).actions[0];
+        Check(pending.kind == "unassigned" && pending.name == "保留图标" && pending.symbol == "star" &&
+              pending.target == "", "unknown local action");
+        archive.profile.actions[1].id = archive.profile.actions[0].id.ToUpperInvariant();
+        Invalid(() => Archive.Import(Json.Write(archive)));
+        archive.profile = Profile.Default();
+        archive.version = 8;
+        Invalid(() => Archive.Import(Json.Write(archive)));
+        archive.version = 5;
+        Invalid(() => Archive.Import(Json.Write(archive)));
+        Invalid(() => Archive.Import(Encoding.UTF8.GetBytes("{")));
+        Invalid(() => Archive.Import(Array.Empty<byte>()));
     }
 
     private static void UnicodeTests()

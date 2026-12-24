@@ -199,6 +199,10 @@ namespace OrbitRing
 
         public static string UniqueName(string original, IEnumerable<Profile> existing)
         {
+            if (RustCore.Enabled) {
+                var input = new[] { original }.Concat(existing.Select(p => p.name)).ToArray();
+                return Encoding.UTF8.GetString(RustCore.Config(RustCore.ConfigOp.UniqueName, Json.Write(input)));
+            }
             var names = new HashSet<string>(existing.Select(p => p.name.Normalize()), StringComparer.OrdinalIgnoreCase);
             string basis = original.Trim();
             string candidate = basis;
@@ -287,21 +291,44 @@ namespace OrbitRing
     [DataContract]
     internal sealed class Archive
     {
+        internal const int Limit = 512 * 1024;
         [DataMember] public string format = "OrbitRing";
+        [DataMember(EmitDefaultValue = false)] public bool? portable;
         [DataMember] public int version = 7;
         [DataMember] public string platform = "windows";
         [DataMember] public Profile profile;
 
         public static Profile Import(byte[] data)
         {
-            var archive = Json.Read<Archive>(data, 512 * 1024);
+            if (data == null || data.Length == 0 || data.Length > Limit) throw new InvalidDataException("文件大小无效。");
+            if (RustCore.Enabled) data = RustCore.Config(RustCore.ConfigOp.ImportWindows, data);
+            Archive archive;
+            try { archive = Json.Read<Archive>(data, Limit); }
+            catch (Exception error) when (error is SerializationException || error is System.Xml.XmlException ||
+                                           error is FormatException || error is ArgumentException) {
+                throw new InvalidDataException("方案 JSON 无效。", error);
+            }
             if (archive.format != "OrbitRing" || archive.version < 1 || archive.version > 7 || archive.profile == null ||
-                (archive.version == 7 && archive.platform != "windows" && archive.platform != "macOS"))
+                (archive.version == 7 && archive.platform != "windows" && archive.platform != "macOS") ||
+                (archive.version < 7 && (archive.platform != null || archive.portable != null)))
                 throw new InvalidDataException("不支持这个方案版本。");
             archive.profile.Validate(true);
-            Guid old;
-            if (!Guid.TryParse(archive.profile.id, out old)) throw new InvalidDataException("方案标识无效。");
-            return new Profile(archive.profile.name, archive.profile.actions.Select(item => item.Portable()).ToList());
+            if (!Guid.TryParse(archive.profile.id, out _)) throw new InvalidDataException("方案标识无效。");
+            if (!RustCore.Enabled)
+                return new Profile(archive.profile.name, archive.profile.actions.Select(item => item.Portable()).ToList());
+            // Rust returned a portable tree. Keep platform URL checks and create fresh local identities.
+            var profile = archive.profile;
+            profile.Validate(false);
+            if (profile.All.Any(item => item.kind == "website" && !Sector.ValidWeb(item.target)))
+                throw new InvalidDataException("方案包含无效网址。");
+            RenewIds(profile);
+            return profile;
+        }
+
+        private static void RenewIds(Profile profile)
+        {
+            profile.id = Guid.NewGuid().ToString();
+            foreach (var item in profile.All) item.id = Guid.NewGuid().ToString();
         }
 
         public static byte[] Export(Profile profile)
@@ -309,10 +336,16 @@ namespace OrbitRing
             profile.Validate(false);
             if (profile.All.Any(item => item.kind != "unassigned" && item.kind != "plugin" && item.InvalidReason != null))
                 throw new InvalidDataException("请先完善方案中的目标地址。");
+            if (RustCore.Enabled) {
+                var copy = profile.Snapshot();
+                RenewIds(copy);
+                return RustCore.Config(RustCore.ConfigOp.ExportPortable,
+                    Json.Write(new Archive { profile = copy, portable = true }));
+            }
             var share = new Profile(profile.name, profile.actions.Select(item => item.Portable()).ToList());
             share.Validate(true);
-            var data = Json.Write(new Archive { profile = share });
-            if (data.Length > 512 * 1024) throw new InvalidDataException("导出文件超过 512 KB。");
+            var data = Json.Write(new Archive { profile = share, portable = true });
+            if (data.Length > Limit) throw new InvalidDataException("导出文件超过 512 KB。");
             return data;
         }
     }

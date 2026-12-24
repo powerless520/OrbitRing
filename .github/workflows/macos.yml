@@ -10,6 +10,7 @@ on:
       - 'Windows/**'
       - 'Shared/**'
       - 'Core/**'
+      - 'Docs/OrbitRingProfile.schema.json'
       - 'Scripts/**'
       - 'Resources/**'
       - 'Package.swift'
@@ -66,6 +67,29 @@ jobs:
           ORBITRING_BUILD_RUST=1 ./Scripts/package-macos.sh
           mkdir -p .build/rust/package
           mv dist/*-macOS-rust-universal.dmg* .build/rust/package/
+      - uses: actions/setup-dotnet@v4
+        if: github.event_name != 'push'
+        with:
+          dotnet-version: '8.0.x'
+      - name: Round-trip a portable wheel through the C# and Swift adapters
+        if: github.event_name != 'push'
+        run: |
+          set -euo pipefail
+          export ORBIT_INTERCHANGE_INPUT="$PWD/.build/windows.orbitring.json"
+          dotnet run --project Windows/Tests/Tests.csproj -- --exchange Shared/Example.orbitring.json "$ORBIT_INTERCHANGE_INPUT"
+          for engine in native rust; do
+            export ORBIT_INTERCHANGE_OUTPUT="$PWD/.build/mac-$engine.orbitring.json"
+            ORBITRING_ENGINE=$engine swift test --scratch-path .build/swift-rust --skip-build \
+              --filter CrossPlatformTests/testWindowsRunnerExportAndSwiftRoundTrip
+            test -s "$ORBIT_INTERCHANGE_OUTPUT"
+            dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange "$ORBIT_INTERCHANGE_OUTPUT" ".build/returned-$engine.json"
+          done
+      - name: Validate portable exports against the v7 schema
+        if: github.event_name != 'push'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/orbit-schema" --no-save --ignore-scripts --no-audit --no-fund ajv@8.20.0
+          NODE_PATH="$RUNNER_TEMP/orbit-schema/node_modules" node Scripts/check-profile-schema.cjs \
+            .build/windows.orbitring.json .build/mac-{native,rust}.orbitring.json .build/returned-{native,rust}.json
       - name: Build universal disk image
         run: ./Scripts/package-macos.sh
       - name: Verify license in the app and installer

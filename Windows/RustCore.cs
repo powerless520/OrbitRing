@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Runtime.InteropServices;
 
 namespace OrbitRing
 {
-    // All state travels by value. Never keep a pointer into a managed object.
+    // Gesture state travels by value. Config buffers are borrowed for a single call.
     internal static class RustCore
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -47,6 +49,25 @@ namespace OrbitRing
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "orbit_v1_flick")]
         internal static extern uint Flick(double ms, double dx, double dy, double diameter);
 
+        internal enum ConfigOp : uint { ImportWindows = 1, ExportPortable = 3, UniqueName = 4 }
+
+        [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "orbit_v1_config")]
+        private static extern int Transform(ConfigOp op, [In] byte[] input, uint length,
+                                            [Out] byte[] output, uint capacity);
+
+        internal static byte[] Config(ConfigOp op, byte[] input)
+        {
+            if (input == null || input.Length == 0) throw new InvalidDataException("方案内容为空。");
+            var output = new byte[op == ConfigOp.UniqueName ? 512 : Archive.Limit];
+            int count = Transform(op, input, (uint)input.Length, output, (uint)output.Length);
+            if (count == -2) throw new InvalidDataException("不支持这个方案版本。");
+            if (count == -3) throw new InvalidDataException("方案文件过大。");
+            if (count <= 0 || count > output.Length) throw new InvalidDataException("请检查方案格式、分区层级、名称与网址。");
+            Array.Resize(ref output, count);
+            return output;
+        }
+
         // Resolve every symbol before opting in. The engine stays fixed for the process.
         public static readonly bool Enabled = Probe();
 
@@ -56,14 +77,16 @@ namespace OrbitRing
             if (Environment.GetEnvironmentVariable("ORBITRING_ENGINE") == "native" || IntPtr.Size != 8)
                 return false;
             try {
-                if (orbit_abi_version() != 2 || Marshal.SizeOf<State>() != 56 || Marshal.SizeOf<Input>() != 64)
+                if (orbit_abi_version() != 3 || Marshal.SizeOf<State>() != 56 || Marshal.SizeOf<Input>() != 64)
                     return false;
+                var name = Config(ConfigOp.UniqueName, Encoding.UTF8.GetBytes("[\"A\",\"a\"]"));
+                if (Encoding.UTF8.GetString(name) != "A (2)") return false;
                 var result = Step(0x010104, State.Empty, new Input { Dy = -100, Travel = 100, Diameter = 330, DwellMs = 250 });
                 return result.Root == 0 && result.OpenMs == 250 && result.Branch == -1 && result.Leaf == -1 &&
                     Direction(100, 0, 4, -1) == 1 && Fit(330, 1, 720, 300, 0) == 330 &&
                     Flick(100, 110, 0, 330) == 1;
             } catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException ||
-                                         ex is BadImageFormatException) {
+                                         ex is BadImageFormatException || ex is InvalidDataException) {
                 return false;
             }
 #else

@@ -424,7 +424,7 @@ namespace OrbitRing
             try {
                 var file = new OpenFileDialog { Filter = "OrbitRing 方案|*.json" };
                 if (file.ShowDialog(this) != true) return;
-                if (new FileInfo(file.FileName).Length > 512 * 1024) throw new InvalidDataException("文件过大。");
+                if (new FileInfo(file.FileName).Length > Archive.Limit) throw new InvalidDataException("文件过大。");
                 var profile = Archive.Import(File.ReadAllBytes(file.FileName));
                 profile.name = ProfileText.UniqueName(profile.name, model.profiles);
                 int pending = profile.All.Count(a => a.kind == "unassigned");

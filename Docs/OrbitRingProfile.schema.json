@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OrbitRing portable wheel v7",
+  "description": "Portable exports only. The reader also checks the 512 KiB byte limit, NFC scalar counts, sibling UUID uniqueness and URL validity.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "platform", "profile"],
+  "properties": {
+    "format": { "const": "OrbitRing" },
+    "version": { "const": 7 },
+    "platform": { "enum": ["windows", "macOS"] },
+    "portable": { "const": true },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "actions"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/label", "type": "string", "pattern": "\\S", "description": "At most 24 NFC scalars" },
+        "actions": {
+          "type": "array", "minItems": 3, "maxItems": 8,
+          "items": { "$ref": "#/$defs/action" }
+        }
+      }
+    }
+  },
+  "if": { "properties": { "platform": { "const": "macOS" } } },
+  "then": { "properties": { "portable": true }, "required": ["portable"] },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$"
+    },
+    "label": {
+      "type": "string",
+      "description": "At most 128 NFC scalars, preserving original spelling",
+      "pattern": "^(?:[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]|[\\u200c\\u200d])*$"
+    },
+    "location": { "enum": ["~", "~/Desktop", "~/Documents", "~/Downloads"] },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "name", "symbol", "target"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/label" },
+        "symbol": { "$ref": "#/$defs/label" },
+        "kind": { "enum": ["screenshot", "captureClipboard", "trash", "browser", "website", "folder", "terminal", "window", "group", "unassigned"] },
+        "target": { "type": "string", "maxLength": 8192 },
+        "placement": { "enum": ["left", "right", "top", "bottom", "topLeft", "topRight", "bottomLeft", "bottomRight", "maximize", "center", "previousDisplay", "nextDisplay", "restore"] },
+        "children": {
+          "type": "array", "minItems": 3, "maxItems": 8,
+          "items": { "$ref": "#/$defs/action", "type": "object", "properties": { "kind": { "not": { "const": "group" } } } }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "group" } } },
+          "then": { "properties": { "children": true }, "required": ["children"] },
+          "else": { "properties": { "children": false } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "window" } } },
+          "then": { "properties": { "placement": true }, "required": ["placement"] },
+          "else": { "properties": { "placement": false } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "folder" } } },
+          "then": { "properties": { "target": { "$ref": "#/$defs/location" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "terminal" } } },
+          "then": { "properties": { "target": { "anyOf": [{ "const": "" }, { "$ref": "#/$defs/location" }] } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "website" } } },
+          "then": { "properties": { "target": { "type": "string", "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#@\\s\\\\]+(?:[/?#][^\\\\]*)?$" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "not": { "enum": ["website", "folder", "terminal"] } } } },
+          "then": { "properties": { "target": { "const": "" } } }
+        }
+      ]
+    }
+  }
+}
