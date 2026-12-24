@@ -2,10 +2,14 @@
 <h1 align="center">OrbitRing</h1>
 <p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-6547ec.svg" alt="MIT License"></a> · <a href="CONTRIBUTING.md">参与贡献</a> · <a href="https://github.com/powerless520/OrbitRing/issues/new/choose">反馈问题</a></p>
 <p align="center">按住快捷键，指向工具，松开执行。<br>A radial launcher for macOS and Windows. Hold, point, release.</p>
-<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/OrbitRing-2.5.2-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/OrbitRing-2.5.2-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.5.2 与校验文件</a></p>
+<p align="center"><a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/OrbitRing-2.5.3-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/OrbitRing-2.5.3-Windows-portable.zip"><strong>下载 Windows 预览版</strong></a> · <a href="https://github.com/powerless520/OrbitRing/releases/latest">v2.5.3 与校验文件</a></p>
 <p align="center"><a href="#安装">安装</a> · <a href="#插件与工作流">插件与工作流</a> · <a href="#分享主题">分享主题</a> · <a href="#跨平台方案">方案迁移</a> · <a href="#快捷操作">快捷操作</a> · <a href="Docs/Platforms.md">平台支持</a> · <a href="Docs/English.md">English</a></p>
 
-![OrbitRing 轮盘编辑器](Docs/Editor.png)
+默认轮盘只有五个分区。指向右上方的「选区截图」，松键后框选区域，按 **⌘V** 或 **Ctrl+V** 粘贴。桌面不会生成文件。
+
+已有方案和截图保存方式保持不变。使用 v2.0 及以上版本，可以直接[下载五分区方案](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/Five.orbitring.json)，导入后在「轮盘方案」中选择「设为默认」。
+
+![OrbitRing 五分区轮盘编辑器](Docs/Editor.png)
 
 ## 安装
 
@@ -115,11 +119,11 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
 ### 直接使用示例插件
 
-1. 下载[日常工作台](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/Desk.plugin.json)，在轮盘编辑器里选中准备替换的分区，点击「插件 → 导入文件」。
+1. 下载[日常工作台](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/Desk.plugin.json)，在轮盘编辑器里选中准备替换的分区，点击「插件 → 导入文件」。
 2. 核对预览中的步骤和网址，点击「安装插件」，再手动启用。安装和启用都不会运行工作流。
 3. 在「下载工作区」旁点击「绑定当前分区」，确认替换。下次划向该分区并松手，就会打开下载文件夹，等待 350 毫秒，再在同一目录打开终端。
 
-另一个示例[开发助手](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/Developer.plugin.json)提供「开始开发」和「项目入口」。前者需要先给 `editor` 选择本机编辑器，后者会打开项目主页和问题列表。可从菜单栏或系统托盘选择「停止工作流」取消剩余步骤。
+另一个示例[开发助手](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/Developer.plugin.json)提供「开始开发」和「项目入口」。前者需要先给 `editor` 选择本机编辑器，后者会打开项目主页和问题列表。可从菜单栏或系统托盘选择「停止工作流」取消剩余步骤。
 
 ![macOS 插件管理](Docs/Plugins.png)
 
@@ -137,8 +141,8 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
 | 示例主题 | 外观 | 动效 | 内置音色 |
 | --- | --- | --- | --- |
-| [下载极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/PolarNight.theme.json) | 霓虹、自选蓝色 | 旋入 190 ms | 电子脉冲 |
-| [下载玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.5.2/RoseGlass.theme.json) | 磨砂玻璃、玫红色、54% 不透明度 | 淡入 220 ms | 轻机械 |
+| [下载极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/PolarNight.theme.json) | 霓虹、自选蓝色 | 旋入 190 ms | 电子脉冲 |
+| [下载玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/RoseGlass.theme.json) | 磨砂玻璃、玫红色、54% 不透明度 | 淡入 220 ms | 轻机械 |
 
 主题对当前设备上的所有轮盘生效。导入只更新外观、高亮色、动效、不透明度和内置音色。不会更改分区、应用规则、触发键、静音、音量和本机音频。主题文件上限为 16 KB，与「导出方案」生成的动作配置分开使用。
 
@@ -164,7 +168,7 @@ Windows 构建命令见 [Windows 说明](Windows/README.md)。
 
 跨平台方案名最多 24 个字符。两端按相同的[字符计数规则](Docs/Platforms.md#方案迁移)处理中文、重音字母和表情。例如 😀 占 1 个字符，👩‍💻 占 3 个。
 
-可先试用[通用示例方案](Shared/Example.orbitring.json)。Windows 也能读取旧版 macOS 方案 1–6。通用方案格式 7 需使用 OrbitRing 2.0 或更高版本。
+可导入[五分区基础方案](Shared/Five.orbitring.json)，也可以用[含二级轮盘的旧版示例](Shared/Example.orbitring.json)验证兼容性。Windows 也能读取旧版 macOS 方案 1–6。通用方案格式 7 需使用 OrbitRing 2.0 或更高版本。
 
 ## 检查更新
 
@@ -177,12 +181,12 @@ macOS 从菜单栏或「偏好设置」进入，Windows 从编辑器或托盘进
 轮盘设置改动后立即生效。连续拖动滑块或输入文字时，两端会合并更改，通常在停下约 250 毫秒后提交保存。一直编辑时约每秒提交一次。关闭编辑器也会提交待保存的更改，正常退出前会等待最后一次写入完成。
 
 - **macOS** 关闭编辑器会释放界面。输入监控未授权时会逐步延长重试间隔，最长约 30 秒。在系统设置中授权后，切回 OrbitRing 或打开菜单栏菜单即可立即复查。
-- **Windows** 关闭编辑器会释放页面控件，双击托盘图标可重新打开。锁屏和休眠期间停止检查触发键，返回后仍遵循原先的暂停设置。
+- **Windows** 关闭编辑器会释放页面控件，双击托盘图标可重新打开。锁屏和休眠期间停止检查触发键，返回后仍遵循原先的暂停设置。快速划选关闭、按住时长至少为 200 毫秒时，空闲约 30 秒后检查间隔由 32 毫秒变为 64 毫秒。此时首次长按可能稍晚识别。按住期间和开启快速划选时仍为 16 毫秒。
 - **Windows 设置恢复** 每次替换设置时，上一版会保留为 `%LOCALAPPDATA%\OrbitRing\settings.json.bak`。启动时若主文件缺失或损坏，程序会提示是否恢复可用备份。没有可用备份时，重置损坏的设置需要确认。选择「否」可直接退出，保留原文件。[查看恢复说明](Windows/README.md)
 
 ### 快速划选与取消
 
-Mac 和 Windows 都可以在「偏好设置」开启「快速划选」，默认关闭。先在屏幕中间试试，按下触发键，迅速向右上方划出一段再松开。使用默认六分区时，这会打开「下载」文件夹。熟悉方向后，无需等轮盘显示完毕。
+Mac 和 Windows 都可以在「偏好设置」开启「快速划选」，默认关闭。先在屏幕中间试试，按下触发键，迅速向左上方划出一段再松开。使用默认五分区时，这会打开「下载」文件夹。熟悉方向后，无需等轮盘显示完毕。
 
 - **切换分区**。在两区分界线附近轻微抖动时，轮盘保留上一次高亮。回到圆心会立即取消选择。再次向外移动时，圆心边缘有 4 个逻辑单位的缓冲，减少松键前的误选。
 - **屏幕边缘**。轮盘会按可用空间向内移动并适当缩小。此时请正常长按，把指针移入可见分区再松键。在内移后的轮盘外松开会取消。
@@ -209,12 +213,13 @@ Mac 和 Windows 都可以在「偏好设置」开启「快速划选」，默认�
 
 | 默认方向 | 动作 |
 | --- | --- |
-| 上 | 框选截图，PNG 保存至桌面 |
-| 右上 | 打开下载文件夹 |
-| 右下 | 打开系统终端，可指定工作目录 |
-| 下 | 打开浏览器，新建轮盘默认跟随系统，可单独指定 Safari 或第三方浏览器 |
+| 上 | 打开系统终端，可指定工作目录 |
+| 右上 | 选区截图，框选后复制到剪贴板 |
+| 右下 | 打开浏览器，默认跟随系统，可单独指定 Safari 或第三方浏览器 |
 | 左下 | 在访达打开主目录 |
-| 左上 | 框选截图并复制到剪贴板 |
+| 左上 | 打开下载文件夹 |
+
+要把图片保存为文件，可在分区的「动作类型」中选择「截图存桌面」。要让现有分区改成只复制，选择「截图到剪贴板」。截图无需开启剪贴板历史。
 
 首次截图可能需要在「隐私与安全性 → 屏幕与系统录音」中另行授权。不使用截图时，无需授予该权限。
 
