@@ -151,11 +151,15 @@ The global listener doesn’t record what you type. Automatic selection and clip
 
 ## Build and run
 
+This branch tests a shared Rust gesture core with the existing SwiftUI and WPF interfaces. Downloads at the top are the stable v2.5.3 release. See the [comparison and raw measurements](Performance-v2.6.md). Building from source requires stable Rust and Cargo. End users do not need a Rust installation.
+
 For macOS, install Xcode or the command line tools with Swift 5.9 or later.
 
 ```sh
-git clone https://github.com/powerless520/OrbitRing.git
+git clone --branch feature/v2.6-rust-core https://github.com/powerless520/OrbitRing.git
 cd OrbitRing
+cargo test --manifest-path Core/Cargo.toml --locked --offline
+./Scripts/build-core.sh
 swift test
 ./build.sh
 open OrbitRing.app

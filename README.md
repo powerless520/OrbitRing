@@ -9,6 +9,8 @@
   <a href="https://github.com/powerless520/OrbitRing/releases/tag/v2.5.3">v2.5.3 发布说明与校验文件</a>
 </p>
 
+> **v2.6 实验分支** · Mac 和 Windows 共用 Rust 手势核心，界面仍为 SwiftUI 和 WPF。上方下载链接指向正式版 v2.5.3。[性能对照](Docs/Performance-v2.6.md) · [从本分支构建](CONTRIBUTING.md#本地开发)
+
 ![按住 Option 在鼠标旁唤出轮盘，划向左上方的「下载」，松键后打开下载文件夹](Docs/OrbitRing.gif)
 
 按住 <kbd>⌥ Option</kbd>（Mac）或 <kbd>左 Alt</kbd>（Windows），向左上方划到「下载」，松开就能打开下载文件夹。想发张截图？划向右上方的相机，松键后框选，再粘贴到对话里。

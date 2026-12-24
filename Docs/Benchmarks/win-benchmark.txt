@@ -1,0 +1,10 @@
+base trace=64 digest=166605165 checksum=1152260336 p50_ns=53.6296875 p95_ns=63.10859375 cpu_ms_per_M=55.1285282258064 open_MiB=55.9375 idle_MiB=57.07421875 idle_cpu_ms_s=0
+new trace=64 digest=166605165 checksum=1152260336 p50_ns=52.63984375 p95_ns=55.08359375 cpu_ms_per_M=51.1907762096774 open_MiB=55.91015625 idle_MiB=56.2890625 idle_cpu_ms_s=0
+new trace=64 digest=166605165 checksum=1152260336 p50_ns=52.0828125 p95_ns=55.31796875 cpu_ms_per_M=51.1907762096774 open_MiB=56.23046875 idle_MiB=56.45703125 idle_cpu_ms_s=0
+base trace=64 digest=166605165 checksum=1152260336 p50_ns=53.5453125 p95_ns=54.3578125 cpu_ms_per_M=51.1907762096774 open_MiB=56.82421875 idle_MiB=56.8828125 idle_cpu_ms_s=0
+base trace=64 digest=166605165 checksum=1152260336 p50_ns=53.59609375 p95_ns=55.01640625 cpu_ms_per_M=55.1285282258064 open_MiB=56.8515625 idle_MiB=56.9140625 idle_cpu_ms_s=0
+new trace=64 digest=166605165 checksum=1152260336 p50_ns=52.24921875 p95_ns=52.78203125 cpu_ms_per_M=51.1907762096774 open_MiB=57.08203125 idle_MiB=57.1484375 idle_cpu_ms_s=0
+new trace=64 digest=166605165 checksum=1152260336 p50_ns=52.58984375 p95_ns=53.92421875 cpu_ms_per_M=51.1907762096774 open_MiB=57.23828125 idle_MiB=58.19140625 idle_cpu_ms_s=0
+base trace=64 digest=166605165 checksum=1152260336 p50_ns=53.66171875 p95_ns=54.6484375 cpu_ms_per_M=51.1907762096774 open_MiB=55.80859375 idle_MiB=55.88671875 idle_cpu_ms_s=0
+base trace=64 digest=166605165 checksum=1152260336 p50_ns=53.67265625 p95_ns=54.62109375 cpu_ms_per_M=55.1285282258064 open_MiB=56.83203125 idle_MiB=57.07421875 idle_cpu_ms_s=0
+new trace=64 digest=166605165 checksum=1152260336 p50_ns=52.35625 p95_ns=54.4375 cpu_ms_per_M=51.1907762096774 open_MiB=57.16015625 idle_MiB=57.2265625 idle_cpu_ms_s=0
