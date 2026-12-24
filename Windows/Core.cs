@@ -92,6 +92,14 @@ namespace OrbitRing
             return copy;
         }
 
+        internal Sector Duplicate()
+        {
+            var copy = (Sector)MemberwiseClone();
+            copy.id = Guid.NewGuid().ToString();
+            copy.children = children?.Select(child => child.Duplicate()).ToList();
+            return copy;
+        }
+
         public Sector ChangeType(string type)
         {
             var next = new Sector(type) { id = id };

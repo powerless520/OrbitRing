@@ -61,6 +61,32 @@ Windows 本地运行通过 845 项检查，原生与 Rust 分别回放 57 和 75
 
 Windows 本地已验证原生与 Rust 互换文件、JSON Schema、打包和回退。Mac 两个目标的静态库已交叉编译，Swift 编译、原生与 Rust 双路径往返及真机验收仍待 Mac 环境执行。v2.8.0 是开发里程碑，未更改应用版本或创建标签。
 
+## 第五阶段开发与验收
+
+| 编号 | 实现与结果 |
+| --- | --- |
+| T33 | [插件清单](../Core/crates/orbit-core/src/plugin.rs)保留 v1 格式，校验字段、标识、名称、六种步骤和文件上限 |
+| T34 | [工作流状态机](../Core/crates/orbit-core/src/workflow.rs)处理顺序、等待预算、失败和取消，拒绝过期回调 |
+| T35 | [ABI v4](FFI.md) 增加插件读写、动作选择和按值传递的工作流状态。引擎在进程启动时确定 |
+| T36 | [Windows](../Windows/Plugins.cs) 和 [Mac](../Sources/OrbitRing/PluginManifest.swift) 在正式运行前解析所有本机绑定。逐步试运行复用动作转换，错误保留原步骤编号 |
+| T37 | [21 个共享样例](../Shared/Fixtures/plugins.json)和模拟执行测试。加入 [C# 与 Swift 插件往返检查](Development.md#插件与工作流检查) |
+| T38 | Rust 23 项测试与 Clippy 通过，Windows 原生与 Rust 各 962 项检查通过。两个 Windows 包和 Rust 包的四种加载场景自检通过 |
+
+Windows 本地验证了开发助手插件在原生与 Rust 之间往返一致。Mac 两种架构的 Rust 静态库已交叉编译。Swift 编译、跨端往返以及真实应用启动和取消仍待验收。v2.9.0 是开发里程碑，应用仍为 2.5.3，默认使用原生引擎。
+
+## 第六阶段开发与验收
+
+| 编号 | 实现与结果 |
+| --- | --- |
+| T39 | [Windows](../Windows/WheelHistory.cs) 与 [Mac](../Sources/OrbitRing/AppModel.swift) 提供当前轮盘最近 32 次分区编辑的撤销、重做。历史只存于内存 |
+| T40 | [复制分区](Guide.md#分区复制与撤销开发版)支持整个二级轮盘，递归创建独立标识，自动选中顺时针插入的副本 |
+| T41 | [Windows 编辑器](../Windows/Wheel.cs)支持拖动交换、目标高亮、移出取消和 Esc。Mac 在手势结束或中断时清除目标高亮 |
+| T42 | 双端编辑按钮、快捷键、容量提示和删除分组确认。输入框保留文字编辑快捷键，连续输入合并为一次分区编辑 |
+| T43 | 历史随方案切换、插件安装或卸载、编辑器关闭而清空。撤销时恢复编辑层级和选中位置，保留规则及其他设置 |
+| T44 | Windows 两种引擎各 1,012 项检查通过，已加入 WPF 编辑控件自检和 [Swift 测试](../Tests/OrbitRingTests/WorkspaceTests.swift) |
+
+Windows 两个包和 Rust 包的四种加载场景自检通过。Rust 23 项测试与 Clippy 通过，Mac 双架构静态库交叉编译通过。Swift 已做语法检查，仍待 Mac 编译及[双端真机交互验收](Development.md#第六阶段编辑器检查)。本阶段沿用 2.5.3 版本号，尚未发布 v3.0.0 beta。
+
 ## 切换默认构建前
 
 在 Mac 上验证 Swift 测试、探针、基准和通用包。记录执行架构，区分链接验证与真实硬件运行。任何未解释的手势差异都应先加入样本，再决定是否修改规则。普通构建继续使用原生算法，直到可选 Rust 版本完成验收。

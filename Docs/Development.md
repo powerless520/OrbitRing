@@ -95,6 +95,33 @@ npm install --prefix .build/profile-schema --no-save --ignore-scripts --no-audit
 NODE_PATH="$PWD/.build/profile-schema/node_modules" node Scripts/check-profile-schema.cjs .build/returned.json
 ```
 
+## 插件与工作流检查
+
+Rust、Windows 和 Mac 共用 [21 个插件样例](../Shared/Fixtures/plugins.json)，覆盖六种步骤、8 步和 5 秒边界、无效目标、隐藏格式字符等。运行各端现有测试即可。工作流测试注入模拟执行器，检查缺少绑定时零调用、失败中断、取消和试运行的步骤编号。
+
+在 Mac 项目根目录运行以下命令。C# 导出开发助手，Swift 读入并绑定模拟路径，导出后由 C# 对照原始清单。CI 对两种 Swift 引擎各执行一次。
+
+```sh
+mkdir -p .build
+export ORBIT_PLUGIN_INPUT="$PWD/.build/windows.plugin.json"
+export ORBIT_PLUGIN_OUTPUT="$PWD/.build/mac.plugin.json"
+dotnet run --project Windows/Tests/Tests.csproj -- --exchange-plugin Shared/Plugins/Developer.plugin.json "$ORBIT_PLUGIN_INPUT"
+swift test --filter PluginTests/testWindowsExportCanBeEditedAndSharedWithoutLocalBindings
+dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange-plugin "$ORBIT_PLUGIN_OUTPUT" .build/returned.plugin.json
+unset ORBIT_PLUGIN_INPUT ORBIT_PLUGIN_OUTPUT
+```
+
+真机验收时，在两端各试一次「打开文档、等待 3 秒、打开下载」。等待期间停止工作流，应保留文档窗口且不打开下载。再将最后一步改为未绑定的本机应用，确认正式运行时第一步也不会执行。逐步试运行应只执行确认过的单步，临时应用选择不应写入插件。
+
+## 第六阶段编辑器检查
+
+Windows 的核心测试与 Mac 的 WorkspaceTests 覆盖二级轮盘复制、独立标识、容量限制、输入合并、历史上限及切换方案。Windows 的 `--self-test` 通过 WPF 控件执行复制、撤销、重做，并调用交换回调，输出 `windows-history.png`。坐标测试独立检查 3～8 个分区的中心方向、圆心和外缘。
+
+1. 在原生与 Rust 构建分别打开五分区轮盘，复制含子分区的分组。进入副本、改名、调整顺序，确认原组不变。逐步撤销直到回到主轮盘，再重做。检查选中项与子分区名称。
+2. 编辑名称时按撤销，确认由文本框处理。退出输入框后使用轮盘快捷键，检查连续输入合并为一步。切换方案、卸载插件、关闭后重开均不应留下可恢复的旧记录。
+3. 在不同缩放比例下拖动跨分区交换，检查高亮和松开位置。回到圆心、移出轮盘、Windows 按 Esc 或切换窗口时应取消。试用、外观页面和实际唤起轮盘均不应修改布局。检查快捷键录制窗口仍能捕获编辑器使用的组合键。
+4. 复制到 8 项、移除至 3 项，检查按钮可用状态。退出后重新打开，确认自动保存的是最后一次编辑结果，文件中不含历史。
+
 ## 第三阶段真机检查
 
 1. 在试用轮盘中建一个右侧含四个子项的分组。打开连续划选，先向右移动约 110 个逻辑单位，再向上移动 60。确认外圈上方高亮，回心无动作。关闭开关后同一轨迹应等待悬停。试用不得执行动作。

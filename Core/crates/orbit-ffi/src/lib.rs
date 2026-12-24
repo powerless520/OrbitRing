@@ -1,12 +1,54 @@
 use orbit_core::{
+    plugin,
     profile::{self, Mode},
-    Sample, State,
+    Sample, State, Workflow,
 };
 use std::panic::catch_unwind;
 
 #[no_mangle]
 pub extern "C" fn orbit_abi_version() -> u32 {
-    3
+    4
+}
+
+#[no_mangle]
+pub extern "C" fn orbit_v1_workflow(
+    state: Workflow,
+    event: u32,
+    index: u32,
+    delay_ms: u32,
+) -> Workflow {
+    catch_unwind(|| state.advance(event, index, delay_ms)).unwrap_or(Workflow { phase: 6, ..state })
+}
+
+fn transform(op: u32, bytes: &[u8]) -> Result<Vec<u8>, i32> {
+    if matches!(op, 5..=7) {
+        return match op {
+            5 => plugin::read(bytes),
+            6 => plugin::encode(bytes),
+            _ => plugin::plan(bytes),
+        }
+        .map_err(|error| match error {
+            plugin::Error::Size => -3,
+            plugin::Error::Malformed => -1,
+            plugin::Error::Metadata => -10,
+            plugin::Error::Command => -11,
+            plugin::Error::Step => -12,
+            plugin::Error::Duration => -13,
+            plugin::Error::Unavailable => -14,
+        });
+    }
+    match op {
+        1 => profile::convert(bytes, Mode::ImportWindows),
+        2 => profile::convert(bytes, Mode::ImportMac),
+        3 => profile::convert(bytes, Mode::ExportPortable),
+        4 => profile::unique_name(bytes),
+        _ => return Err(-2),
+    }
+    .map_err(|error| match error {
+        profile::Error::Invalid => -1,
+        profile::Error::Unsupported => -2,
+        profile::Error::TooLarge => -3,
+    })
 }
 
 /// Bounded UTF-8 transport. No heap allocation crosses the ABI.
@@ -31,18 +73,9 @@ pub unsafe extern "C" fn orbit_v1_config(
     catch_unwind(|| {
         // SAFETY: caller owns the input for this synchronous call, length bounded above.
         let bytes = unsafe { std::slice::from_raw_parts(input, len as usize) };
-        let result = match op {
-            1 => profile::convert(bytes, Mode::ImportWindows),
-            2 => profile::convert(bytes, Mode::ImportMac),
-            3 => profile::convert(bytes, Mode::ExportPortable),
-            4 => profile::unique_name(bytes),
-            _ => return -2,
-        };
-        let data = match result {
+        let data = match transform(op, bytes) {
             Ok(data) => data,
-            Err(profile::Error::Invalid) => return -1,
-            Err(profile::Error::Unsupported) => return -2,
-            Err(profile::Error::TooLarge) => return -3,
+            Err(code) => return code,
         };
         if capacity > 0 {
             if data.len() > capacity as usize {
@@ -126,10 +159,34 @@ fn config_buffers() {
 }
 
 #[test]
+fn plugin_transport() {
+    let dev = include_bytes!("../../../../Shared/Plugins/Developer.plugin.json");
+    let compact = transform(5, dev).unwrap();
+    assert_eq!(transform(6, &compact).unwrap(), compact);
+    let request = format!(
+        r#"{{"manifest":{},"command":"missing"}}"#,
+        std::str::from_utf8(dev).unwrap()
+    );
+    assert_eq!(transform(7, request.as_bytes()), Err(-14));
+    let mut output = [0xAA; 8];
+    let rc = unsafe { orbit_v1_config(5, dev.as_ptr(), dev.len() as u32, output.as_mut_ptr(), 8) };
+    assert_eq!(rc, -4);
+    assert_eq!(output, [0xAA; 8]);
+    let state = Workflow {
+        count: 1,
+        ..Default::default()
+    };
+    let waiting = orbit_v1_workflow(state, 0, 0, 200);
+    assert_eq!((waiting.phase, waiting.waited_ms), (2, 200));
+    assert_eq!(orbit_v1_workflow(waiting, 3, 0, 0).phase, 5);
+}
+
+#[test]
 fn abi_contract() {
     assert_eq!(std::mem::size_of::<State>(), 56);
     assert_eq!(std::mem::size_of::<Sample>(), 64);
-    assert_eq!(orbit_abi_version(), 3);
+    assert_eq!(std::mem::size_of::<Workflow>(), 16);
+    assert_eq!(orbit_abi_version(), 4);
     let sample = Sample {
         ms: 0.,
         dx: 0.,

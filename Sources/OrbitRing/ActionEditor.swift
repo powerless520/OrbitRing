@@ -34,6 +34,13 @@ struct ActionEditor: View {
                     .background(Color.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 6))
                 Spacer()
                 HStack(spacing: 0) {
+                    historyButton(redo: false)
+                    Color.line.frame(width: 1, height: 14)
+                    historyButton(redo: true)
+                }
+                .padding(2)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.line))
+                HStack(spacing: 0) {
                     moveButton(-1, icon: "arrow.counterclockwise", title: "逆时针移动一个分区")
                     Color.line.frame(width: 1, height: 14)
                     moveButton(1, icon: "arrow.clockwise", title: "顺时针移动一个分区")
@@ -42,7 +49,7 @@ struct ActionEditor: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.line))
             }
             ActionFields(action: binding, allowGroup: model.parent == nil, recordingChanged: model.pauseForLocalInput,
-                         plugins: model.plugins, showPlugins: { model.showsPlugins = true })
+                         plugins: model.plugins, showPlugins: { model.showsPlugins = true }, endTyping: model.endTyping)
                 .id(selected.id)
                 .padding(.top, 24)
             Spacer(minLength: 12)
@@ -60,7 +67,20 @@ struct ActionEditor: View {
                 .alert("移除「\(selected.displayName)」？", isPresented: $confirmRemoval) {
                     Button("取消", role: .cancel) { }
                     Button("移除", role: .destructive) { model.removeAction() }
-                } message: { Text("只会从轮盘中移除这个分区。") }
+                } message: { Text(selected.kind == .group ? "将同时移除全部子分区。" : "只会从轮盘中移除这个分区。") }
+                Button {
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                    model.duplicateAction()
+                } label: {
+                    Image(systemName: "plus.square.on.square")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Color.secondaryInk).frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("复制分区")
+                .help("复制分区和子分区（⌘D，每层最多 8 个）")
+                .disabled(model.items.count >= Configuration.capacity.upperBound)
                 Spacer()
                 if selected.kind == .unassigned {
                     Text("请先选择本机动作").foregroundStyle(Color.secondaryInk)
@@ -89,6 +109,22 @@ struct ActionEditor: View {
         }
     }
 
+    private func historyButton(redo: Bool) -> some View {
+        let title = redo ? "重做分区编辑 (⇧⌘Z)" : "撤销分区编辑 (⌘Z)"
+        let enabled = redo ? model.canRedoEdit : model.canUndoEdit
+        return Button {
+            NSApp.keyWindow?.makeFirstResponder(nil)
+            model.restoreEdit(redo: redo)
+        } label: {
+            Image(systemName: redo ? "arrow.uturn.forward" : "arrow.uturn.backward")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color.secondaryInk)
+                .frame(width: 31, height: 25).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(title).accessibilityLabel(title)
+        .disabled(!enabled).opacity(enabled ? 1 : 0.4)
+    }
+
     private func moveButton(_ offset: Int, icon: String, title: String) -> some View {
         Button { model.reorder(by: offset) } label: {
             Image(systemName: icon).font(.system(size: 13, weight: .medium))
@@ -104,6 +140,7 @@ private struct ActionFields: View {
     let recordingChanged: (Bool) -> Void
     let plugins: PluginLibrary
     let showPlugins: () -> Void
+    let endTyping: () -> Void
     @FocusState private var focused: Field?
     @State private var choosingKind = false
     @State private var choosingIcon = false
@@ -245,6 +282,7 @@ private struct ActionFields: View {
             }
             if action.kind != .window { icons }
         }
+        .onChange(of: focused) { _, _ in endTyping() }
     }
 
     private var icons: some View {

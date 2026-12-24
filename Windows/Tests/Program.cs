@@ -65,6 +65,13 @@ internal static class Tests
         string expected = Environment.GetEnvironmentVariable("ORBITRING_EXPECT_ENGINE");
         if (!string.IsNullOrEmpty(expected) && expected != engine)
             throw new Exception($"Expected {expected} engine, got {engine}");
+        if (args.Length == 3 && args[0] == "--exchange-plugin") {
+            var source = Plugin.Read(args[1]);
+            var expectedPlugin = Plugin.Read("Shared/Plugins/Developer.plugin.json");
+            Check(Json.Write(source).SequenceEqual(Json.Write(expectedPlugin)), "cross-platform plugin round trip");
+            File.WriteAllBytes(args[2], source.Export());
+            return 0;
+        }
         if (args.Length == 3 && args[0] == "--exchange") {
             var source = Archive.Import(File.ReadAllBytes(args[1]));
             var original = Archive.Import(File.ReadAllBytes("Shared/Example.orbitring.json"));
@@ -153,6 +160,7 @@ internal static class Tests
         ThemeTests();
         PluginTests();
         WorkflowTests();
+        WheelHistoryTests();
         WheelMotionTests();
         PrecisionTests();
         SettingsWriterTests();
@@ -551,9 +559,11 @@ internal static class Tests
         Check(draft.Problem().Contains("5 秒"), "combined wait limit");
         steps[4].value = "2000";
         Check(draft.Problem() == null, "wait boundary");
+        Invalid(() => draft.TrialStep(-1, null, _ => true));
+        Invalid(() => draft.TrialStep(draft.Current.steps.Count, null, _ => true));
         Invalid(() => draft.TrialStep(5, null, _ => true));
         Invalid(() => draft.TrialStep(5, @"C:\Apps\demo.exe", _ => false));
-        Check(draft.TrialStep(5, @"C:\Apps\demo.exe", _ => true).target == @"C:\Apps\demo.exe" &&
+        Check(draft.TrialStep(5, @"C:\Apps\demo.exe", _ => true).Target == @"C:\Apps\demo.exe" &&
             !draft.File.EditableSource().Contains("demo.exe"), "ephemeral trial application");
         var effects = new List<string>();
         PluginFlow.Execute(new[] { draft.TrialStep(3, null, _ => false) }, a => effects.Add(a.target),
@@ -579,8 +589,127 @@ internal static class Tests
     }
 
 
+    private static void WheelHistoryTests()
+    {
+        var profile = Profile.Default();
+        var original = new Sector("group", "目录");
+        original.children[0] = new Sector("website", "文档", "https://example.org/") { symbol = "star" };
+        profile.actions[1] = original;
+        Check(WheelMotion.EditorHit(0, 0, 400, 5) == -1 && WheelMotion.EditorHit(0, -68, 400, 5) == -1 &&
+              WheelMotion.EditorHit(0, -201, 400, 5) == -1, "hub and outside cancel editor drag");
+        Check(WheelMotion.EditorHit(0, -200, 400, 5) == 0 && WheelMotion.EditorHit(0, -69, 400, 5) == 0,
+              "editor drag includes rim and excludes neutral zone");
+        for (int count = 3; count <= 8; count++) for (int i = 0; i < count; i++) {
+            double angle = 2 * Math.PI * i / count - Math.PI / 2;
+            Check(WheelMotion.EditorHit(120 * Math.Cos(angle), 120 * Math.Sin(angle), 380, count) == i,
+                  "editor clockwise hit " + count + "/" + i);
+        }
+        var edits = new WheelHistory();
+        int selected = 1;
+        Sector group = null;
+        Check(!edits.Swap(profile, group, ref selected, -1, 0) &&
+              !edits.Swap(profile, group, ref selected, 2, 2) && !edits.CanUndo, "ignore cancelled drag");
+        Check(edits.Duplicate(profile, group, ref selected) && selected == 2, "select clockwise duplicate");
+        var copy = profile.actions[2];
+        Check(copy.id != original.id && profile.All.Select(a => a.id).Distinct().Count() == profile.All.Count(),
+              "fresh group and child ids");
+        Check(copy.children[0].target == "https://example.org/" && copy.children[0].symbol == "star",
+              "copy retains action fields");
+        string copyID = copy.id;
+        group = copy;
+        selected = 0;
+        foreach (var name in new[] { "A", "AB", "ABC" }) {
+            edits.Record(profile, group, selected, "name");
+            group.children[selected].name = name;
+        }
+        Check(original.children[0].name == "文档", "independent children");
+        Check(edits.Swap(profile, group, ref selected, 0, 3) && selected == 3 &&
+              group.children[3].name == "ABC", "nested swap selects moved action");
+        profile.name = "Other name";
+        Check(edits.Restore(profile, ref group, ref selected, false) && group == profile.actions[2] &&
+              group.children[0].name == "ABC" && selected == 0 && profile.name == "Other name", "undo nested swap");
+        Check(edits.Restore(profile, ref group, ref selected, false) && group.children[0].name == "文档",
+              "coalesce typing");
+        Check(edits.Restore(profile, ref group, ref selected, false) && group == null && profile.actions.Count == 5 &&
+              selected == 1 && !edits.CanUndo, "undo duplicate at parent");
+        Check(edits.Restore(profile, ref group, ref selected, true) && group.id == copyID &&
+              group == profile.actions[2] && selected == 0, "redo preserves IDs and location");
+        Check(edits.Duplicate(profile, group, ref selected) && selected == 1 && !edits.CanRedo, "branch after undo");
+        while (group.children.Count < 8) edits.Duplicate(profile, group, ref selected);
+        Check(!edits.Duplicate(profile, group, ref selected) && group.children.Count == 8, "duplicate respects capacity");
+        var other = Profile.Default();
+        Check(!edits.Restore(other, ref group, ref selected, false) && !edits.CanUndo && !edits.CanRedo &&
+              other.actions.Count == 5, "history cannot cross profiles");
+        group = null;
+        selected = 0;
+        for (int n = 0; n < 40; n++) {
+            edits.Record(other, group, selected);
+            other.actions[0].name = n.ToString();
+        }
+        int depth = 0;
+        while (edits.Restore(other, ref group, ref selected, false)) depth++;
+        Check(depth == 32 && other.actions[0].name == "7", "history bounded at 32 steps");
+        edits.Reset();
+        Check(!edits.CanRedo && !edits.CanUndo, "discard both stacks on plugin changes or close");
+    }
+
+    private static void SharedPluginTests()
+    {
+        using var fixture = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes("Shared/Fixtures/plugins.json"));
+        foreach (var row in fixture.RootElement.EnumerateArray()) {
+            var file = Plugin.Read("Shared/Plugins/Desk.plugin.json");
+            var bytes = Encoding.UTF8.GetBytes(row.GetProperty("steps").GetRawText());
+            var steps = Json.Read<List<PluginStep>>(bytes, Plugin.Limit);
+            file.commands[0].steps = steps;
+            if (!row.GetProperty("valid").GetBoolean()) {
+                Invalid(() => Plugin.Parse(Json.Write(file)));
+                Invalid(() => file.Steps("documents"));
+                continue;
+            }
+            var installed = new InstalledPlugin { enabled = true, manifest = Plugin.Parse(file.Export()) };
+            const string app = @"C:\Local\Editor.exe";
+            if (file.Slots.Any()) installed.bindings["editor"] = app;
+            var plan = installed.Plan("downloads", _ => true);
+            Check(plan.Count == steps.Count && plan.Select((op, i) => op.Kind == steps[i].kind &&
+                op.Delay == steps[i].Validate() && op.Target == (op.Kind == "application" ? app : steps[i].value))
+                .All(ok => ok), "plugin fixture " + row.GetProperty("name").GetString());
+        }
+    }
+
+    private static void WorkflowStopTests()
+    {
+        var step = new PluginStep { kind = "browser", value = "" };
+        var open = new PluginOperation(step, null, null);
+        step.kind = "folder";
+        using var stop = new System.Threading.CancellationTokenSource();
+        try {
+            PluginFlow.Execute(new[] { open }, a => {
+                Check(a.kind == "browser", "plan is a snapshot");
+                stop.Cancel();
+            }, stop.Token).GetAwaiter().GetResult();
+            throw new Exception("final action ignored cancellation");
+        } catch (OperationCanceledException) { Check(stop.IsCancellationRequested, "final step cancellation"); }
+        var wait = new PluginOperation(new PluginStep { kind = "wait", value = "3000" }, null, null);
+        using var waiting = new System.Threading.CancellationTokenSource();
+        var task = PluginFlow.Execute(new[] { wait, open }, _ => throw new Exception("unexpected dispatch"), waiting.Token);
+        waiting.Cancel();
+        try {
+            task.GetAwaiter().GetResult();
+            throw new Exception("wait ignored cancellation");
+        } catch (OperationCanceledException) { Check(task.IsCanceled, "cancel pending timer"); }
+        try {
+            PluginFlow.Execute(new[] { open }, _ => throw new IOException("offline"),
+                System.Threading.CancellationToken.None, 4).GetAwaiter().GetResult();
+            throw new Exception("trial ignored failure");
+        } catch (InvalidOperationException ex) {
+            Check(ex.Message.Contains("第 5 步") && ex.InnerException is IOException, "trial step number");
+        }
+    }
+
     private static void PluginTests()
     {
+        SharedPluginTests();
+        WorkflowStopTests();
         var desk = Plugin.Read("Shared/Plugins/Desk.plugin.json");
         var dev = Plugin.Read("Shared/Plugins/Developer.plugin.json");
         Check(desk.commands.Count == 2 && dev.Slots.Single() == "editor", "plugin examples");

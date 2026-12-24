@@ -1,6 +1,29 @@
 import AppKit
 import SwiftUI
 
+// The field editor keeps its own UndoManager and keyboard shortcuts.
+private final class StudioWindow: NSWindow {
+    weak var wheelModel: AppModel?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard isKeyWindow, attachedSheet == nil, !(firstResponder is NSTextView),
+              let editor = wheelModel, editor.acceptsWheelShortcuts, event.type == .keyDown else {
+            return super.performKeyEquivalent(with: event)
+        }
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        if key == "z", modifiers == .command || modifiers == [.command, .shift] {
+            editor.restoreEdit(redo: modifiers.contains(.shift))
+            return true
+        }
+        if key == "d", modifiers == .command {
+            if !event.isARepeat { editor.duplicateAction() }
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 @main
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
@@ -290,8 +313,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func makeStudio() {
         let rect = NSRect(x: 0, y: 0, width: StudioView.width, height: StudioView.height)
-        let window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
-                              backing: .buffered, defer: false)
+        let window = StudioWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+                                  backing: .buffered, defer: false)
+        window.wheelModel = model
         window.title = "OrbitRing"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -330,6 +354,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             lastStudioFrame = closing.frame
             closing.delegate = nil
             closing.contentView = nil
+            model.clearWheelHistory()
             model.submitSettings()
             studio = nil
             NSApp.setActivationPolicy(.accessory)

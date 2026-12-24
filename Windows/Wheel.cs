@@ -56,6 +56,10 @@ namespace OrbitRing
         public double Diameter;
         public ThemeSpec Look;
         public Action<int> Pick;
+        public Action<int, int> Exchange;
+        private int source = -1, destination = -1;
+        private Point pressed;
+        private bool dragging;
 
         public Dial(List<Sector> items, double size, bool editor, string trigger, ThemeSpec look)
         {
@@ -64,13 +68,62 @@ namespace OrbitRing
             SnapsToDevicePixels = true;
             if (editor) {
                 Cursor = Cursors.Hand;
-                MouseLeftButtonUp += (s, e) => {
-                    Point p = e.GetPosition(this);
-                    double x = p.X - ActualWidth / 2, y = p.Y - ActualHeight / 2;
-                    double r = Math.Sqrt(x * x + y * y) / Diameter;
-                    if (r > .17 && r <= .5) Pick?.Invoke(Aim.Direction(x, y, Items.Count));
+                Focusable = true;
+                MouseLeftButtonDown += (s, e) => {
+                    pressed = e.GetPosition(this);
+                    int hit = HitSector(pressed);
+                    if (hit < 0) return;
+                    Focus();
+                    if (!CaptureMouse()) return;
+                    source = hit;
+                    e.Handled = true;
                 };
+                MouseMove += (s, e) => {
+                    if (source < 0 || Exchange == null) return;
+                    if (e.LeftButton != MouseButtonState.Pressed) { CancelDrag(); return; }
+                    TrackDrag(e.GetPosition(this));
+                };
+                MouseLeftButtonUp += (s, e) => {
+                    if (source < 0) return;
+                    var point = e.GetPosition(this);
+                    if (Exchange != null) TrackDrag(point);
+                    int from = source, to = HitSector(point);
+                    bool swap = dragging;
+                    CancelDrag();
+                    e.Handled = true;
+                    if (swap) {
+                        if (to >= 0 && from != to) Exchange(from, to);
+                    } else if (from == to) Pick?.Invoke(from);
+                };
+                MouseRightButtonDown += (s, e) => CancelDrag();
+                LostMouseCapture += (s, e) => CancelDrag();
             }
+        }
+
+        private int HitSector(Point point)
+        {
+            double x = point.X - ActualWidth / 2, y = point.Y - ActualHeight / 2;
+            return WheelMotion.EditorHit(x, y, Diameter, Items.Count);
+        }
+
+        private void TrackDrag(Point point)
+        {
+            if (!dragging && Math.Abs(point.X - pressed.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(point.Y - pressed.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            int hit = HitSector(point);
+            if (dragging && destination == hit) return;
+            dragging = true;
+            destination = hit;
+            InvalidateVisual();
+        }
+
+        internal void CancelDrag()
+        {
+            if (source < 0) return;
+            source = destination = -1;
+            dragging = false;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            InvalidateVisual();
         }
 
         public void Update(Aim aim)
@@ -125,6 +178,8 @@ namespace OrbitRing
                 double radius = s * ((outer ? .79 : .50) - (hot ? 0 : .015));
                 var shape = Slice(a, entries.Count, inner, radius, s * .005);
                 style.Draw(dc, shape, hot, a);
+                if (dragging && i == destination && i != source)
+                    dc.DrawGeometry(null, new Pen(Paint.Accent, 4), shape);
                 Point center = At(a, s * (outer ? .64 : hot ? .339 : .327));
                 if (s < 210) {
                     if (s > 88) Text(dc, Paint.Glyph(entries[i]), center, s * .098, style.Foreground(hot, true), s * .15, true);
@@ -152,7 +207,7 @@ namespace OrbitRing
                     dc.DrawLine(tick, At(a, s * .538), At(a, s * (i % 5 == 0 ? .515 : .528)));
                 }
             }
-            Sectors(dc, Items, Selected, false, 0, style);
+            Sectors(dc, Items, dragging ? source : Selected, false, 0, style);
             if (Branch >= 0 && Branch < Items.Count && Items[Branch].children != null)
                 Sectors(dc, Items[Branch].children, Leaf, true, Math.PI * 2 * Branch / Items.Count, style);
             var target = Selected >= 0 && Selected < Items.Count ? Items[Selected] : null;
@@ -161,7 +216,8 @@ namespace OrbitRing
             if (Leaf >= 0 && Leaf < children) target = target.children[Leaf];
             string center = Editor ? Trigger : target == null ? "取消" : target.kind == "unassigned" ? "待配置" :
                 target.kind == "group" ? (Branch < 0 ? (Continuous ? "转弯或停留" : "停留展开") : "滑向外圈") : Trigger;
-            if (s > 88) Text(dc, center, new Point(), s * (Editor ? (Trigger.Length > 6 ? .029 : .053) : .036), style.Text, s * .265);
+            if (dragging) center = destination < 0 ? "取消" : destination == source ? "拖动交换" : "松开交换";
+            if (s > 88) Text(dc, center, new Point(), s * (dragging ? .043 : Editor ? (Trigger.Length > 6 ? .029 : .053) : .036), style.Text, s * .265);
             dc.Pop();
         }
     }

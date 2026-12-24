@@ -303,6 +303,7 @@ final class ActionRunner {
                 }
                 return url
             }.value
+            try Task.checkCancellation()
             if action.kind == .terminal {
                 try await workspace.open([url], withApplicationAt: terminal, configuration: config)
             } else {
