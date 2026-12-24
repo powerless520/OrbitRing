@@ -37,6 +37,12 @@ struct ProfileArchive: Codable {
         var portable = source
         portable.actions = source.actions.map { normalized($0, home: home) }
         if crossPlatform {
+            #if canImport(OrbitCore)
+            if GestureEngine.rust {
+                let archive = Self(format: "OrbitRing", version: 7, profile: portable, platform: "macOS", portable: true)
+                return try CoreConfig.transform(.exportPortable, JSONEncoder().encode(archive))
+            }
+            #endif
             portable.actions = portable.actions.map(shared)
             try validate(portable, sharedFormat: true)
         }
@@ -68,14 +74,19 @@ struct ProfileArchive: Codable {
 
     static func decode(_ data: Data, existing: [WheelProfile]) throws -> WheelProfile {
         guard data.count <= limit else { throw Issue.tooLarge }
-        guard let archive = try? JSONDecoder().decode(Self.self, from: data),
+        var input = data
+        #if canImport(OrbitCore)
+        if GestureEngine.rust { input = try CoreConfig.transform(.importMac, data) }
+        #endif
+        let decoded = try? JSONDecoder().decode(Self.self, from: input)
+        guard let archive = decoded ?? (GestureEngine.rust ? nil : recoverForeignActions(input)),
               archive.format == "OrbitRing", (1...7).contains(archive.version) else { throw Issue.unsupported }
         var original = archive.profile
         let sharedFormat = archive.platform == "windows" || archive.portable == true
         if archive.version == 7 {
             guard let platform = archive.platform, ["macOS", "windows"].contains(platform),
                   original.isValid else { throw Issue.unsupported }
-            if sharedFormat {
+            if sharedFormat && !GestureEngine.rust {
                 original.actions = original.actions.map(shared)
             }
         } else if archive.platform != nil || archive.portable != nil { throw Issue.unsupported }
@@ -89,7 +100,20 @@ struct ProfileArchive: Codable {
         if archive.version == 1 {
             original.actions = original.actions.map { $0.upgradingLegacyBrowser() }
         }
-        let base = original.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = try importedName(original.name, existing: existing, sharedFormat: sharedFormat)
+        return WheelProfile(name: name, actions: original.actions.map { normalized($0, home: "").duplicate() })
+    }
+
+    private static func importedName(_ requested: String, existing: [WheelProfile], sharedFormat: Bool) throws -> String {
+        #if canImport(OrbitCore)
+        if GestureEngine.rust && sharedFormat {
+            let names = try JSONEncoder().encode([requested] + existing.map(\.name))
+            let result = try CoreConfig.transform(.uniqueName, names)
+            guard let name = String(data: result, encoding: .utf8) else { throw Issue.invalid }
+            return name
+        }
+        #endif
+        let base = requested.trimmingCharacters(in: .whitespacesAndNewlines)
         var name = base
         var n = 2
         while existing.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
@@ -101,7 +125,48 @@ struct ProfileArchive: Codable {
             name = prefix.trimmingCharacters(in: .whitespacesAndNewlines) + suffix
             n += 1
         }
-        return WheelProfile(name: name, actions: original.actions.map { normalized($0, home: "").duplicate() })
+        return name
+    }
+
+    // Swift's enum decoder rejects unfamiliar actions before shared() can map
+    // them. Only the native fallback needs this retry, and only for shared v7.
+    private static func recoverForeignActions(_ data: Data) -> Self? {
+        typealias Object = [String: Any]
+        guard var archive = try? JSONSerialization.jsonObject(with: data) as? Object,
+              archive["version"] as? Int == 7,
+              archive["platform"] as? String == "windows" || archive["portable"] as? Bool == true,
+              var profile = archive["profile"] as? Object, var items = profile["actions"] as? [Object]
+        else { return nil }
+
+        func repair(_ actions: inout [Object], nested: Bool) -> Bool {
+            guard Configuration.capacity.contains(actions.count) else { return false }
+            for index in actions.indices {
+                var item = actions[index]
+                guard let kind = item["kind"] as? String, !kind.isEmpty, kind.utf8.count <= 40 else { return false }
+                if kind == "group" {
+                    guard !nested, var children = item["children"] as? [Object],
+                          repair(&children, nested: true) else { return false }
+                    item["children"] = children
+                } else if ActionKind(rawValue: kind) == nil ||
+                            (kind == "window" && WindowPlacement(rawValue: item["placement"] as? String ?? "") == nil) {
+                    guard item["children"] == nil, let target = item["target"] as? String,
+                          target.utf8.count <= 8192, target.rangeOfCharacter(from: .controlCharacters) == nil else { return false }
+                    item["kind"] = "unassigned"
+                    item["target"] = ""
+                    item["placement"] = nil
+                    item["browserID"] = nil
+                    item["chord"] = nil
+                }
+                actions[index] = item
+            }
+            return true
+        }
+
+        guard repair(&items, nested: false) else { return nil }
+        profile["actions"] = items
+        archive["profile"] = profile
+        guard let repaired = try? JSONSerialization.data(withJSONObject: archive) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: repaired)
     }
 
     // Only portable actions can cross the platform boundary. Do not guess a local
@@ -118,7 +183,7 @@ struct ProfileArchive: Codable {
         default: transferable = false
         }
         guard transferable else {
-            let label = item.name.isEmpty ? item.kind.title : item.name
+            let label = item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "待配置" : item.name
             return RingAction(id: item.id, kind: .unassigned, name: label, symbol: item.symbol)
         }
         var copy = item

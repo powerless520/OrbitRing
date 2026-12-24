@@ -244,8 +244,8 @@ namespace OrbitRing
         }
     }
 
-    // Poll only modifier/button state. During a hold the temporary event callbacks look
-    // exclusively at message types, never at the keys typed by the user.
+    // Keyboard activation polls modifier state. Mouse mode additionally reserves one
+    // button. The temporary keyboard hook observes message types, never typed keys.
     internal sealed class Monitor : IDisposable
     {
         private delegate IntPtr Callback(int code, IntPtr message, IntPtr data);
@@ -261,7 +261,10 @@ namespace OrbitRing
         private readonly Func<bool> blocked;
         private readonly Action<Sector, IntPtr> finished;
         private readonly Callback keyboard, mouse;
-        private static readonly int[] Keys = { 0xA4, 0xA2, 0xA0 };
+        private readonly TriggerGate gate = new TriggerGate();
+        private readonly Callback buttonCallback;
+        private IntPtr buttonHook, buttonWindow;
+        private int capturedButton, configured = -1;
         private IntPtr keyHook, mouseHook, foreground;
         private bool held, interrupted, sessionLocked, sleeping, disposed;
         private readonly Stopwatch watch = new Stopwatch();
@@ -271,7 +274,7 @@ namespace OrbitRing
         private Rectangle work;
         private double scale, clearance, factor;
         private bool fast;
-        private int heldTrigger;
+
 
         public Monitor(Settings settings, CuePlayer audio, Func<bool> blocked, Action<Sector, IntPtr> finished)
         {
@@ -284,10 +287,55 @@ namespace OrbitRing
                 if (code >= 0 && msg.ToInt32() != 0x200) interrupted = true;
                 return CallNextHookEx(IntPtr.Zero, code, msg, data);
             };
+            buttonCallback = ButtonEvent;
             timer.Tick += Tick;
             SystemEvents.SessionSwitch += SessionChanged;
             SystemEvents.PowerModeChanged += PowerChanged;
             Refresh();
+        }
+
+        private int PressedMask()
+        {
+            int mask = (Native.Pressed(0xA4) ? 1 : 0) | (Native.Pressed(0xA2) ? 2 : 0) |
+                       (Native.Pressed(0xA0) ? 4 : 0) | capturedButton;
+            if (mask == 0 && !held && !TriggerBinding.IsMouse(configured)) return 0;
+            if (Native.Pressed(1) || Native.Pressed(2) || Native.Pressed(27) ||
+                Native.Pressed(0x5B) || Native.Pressed(0x5C) || Native.Pressed(0xA1) ||
+                Native.Pressed(0xA3) || Native.Pressed(0xA5) ||
+                (capturedButton != 8 && Native.Pressed(4)) || (capturedButton != 16 && Native.Pressed(5)) ||
+                (capturedButton != 32 && Native.Pressed(6))) mask |= 64;
+            return mask;
+        }
+
+        // Reserve only the selected, unmodified button in eligible applications.
+        // Keep its release paired with its press even if another input cancels.
+        private IntPtr ButtonEvent(int code, IntPtr msg, IntPtr data)
+        {
+            int message = msg.ToInt32();
+            if (code >= 0 && message != 0x200) {
+                int button = TriggerBinding.MouseMask(message, Marshal.ReadInt32(data, 8));
+                bool down = message == 0x207 || message == 0x20B;
+                if (button != 0 && button == capturedButton) {
+                    if (!down) {
+                        capturedButton = 0;
+                        timer.Dispatcher.BeginInvoke(new Action(() => Tick(null, EventArgs.Empty)));
+                    }
+                    return new IntPtr(1);
+                }
+                if (down && button == TriggerBinding.Mask(settings.trigger) && !held &&
+                    PressedMask() == 0 && !blocked() && !settings.paused && !sleeping && !sessionLocked) {
+                    buttonWindow = Native.GetForegroundWindow();
+                    if (buttonWindow != IntPtr.Zero && (settings.rules.Count == 0 ||
+                        settings.Resolve(Native.ExecutableFor(buttonWindow)) != null)) {
+                        gate.Reset(false);
+                        capturedButton = button;
+                        timer.Dispatcher.BeginInvoke(new Action(() => Tick(null, EventArgs.Empty)));
+                        return new IntPtr(1);
+                    }
+                }
+                if (capturedButton != 0 || held) interrupted = true;
+            }
+            return CallNextHookEx(IntPtr.Zero, code, msg, data);
         }
 
         private void SessionChanged(object sender, SessionSwitchEventArgs e)
@@ -312,19 +360,22 @@ namespace OrbitRing
         {
             if (disposed) return;
             int ms = PollInterval();
-            if (ms == 0) {
+            if (ms == 0 || configured != settings.trigger) {
+                configured = settings.trigger;
+                ReleaseButton();
                 timer.Stop();
                 ReleaseHooks();
                 held = false; heldProfile = null;
                 var active = overlay;
                 overlay = null;
                 active?.Complete(false);
-                return;
+                if (ms == 0) return;
             }
             if (!timer.IsEnabled) {
                 // Resuming with the trigger down must not arm a new gesture mid-shortcut.
-                interrupted = held = Native.Pressed(Keys[settings.trigger]);
-                heldTrigger = Keys[settings.trigger];
+                gate.Reset(PressedMask() != 0);
+                if (TriggerBinding.IsMouse(configured))
+                    buttonHook = SetWindowsHookExW(14, buttonCallback, GetModuleHandle(null), 0);
             }
             SetInterval(ms);
             if (!timer.IsEnabled) timer.Start();
@@ -346,7 +397,7 @@ namespace OrbitRing
             scale = Native.Scale(origin.X, origin.Y);
             clearance = Math.Min(Math.Min(origin.X - work.Left, work.Right - origin.X),
                                  Math.Min(origin.Y - work.Top, work.Bottom - origin.Y)) / scale;
-            factor = heldProfile.actions.Any(a => a.kind == "group") ? 1.64 : 1.08;
+            factor = WheelMotion.SpanFactor(heldProfile.actions.Any(a => a.kind == "group"));
         }
 
         private bool IsFlick(Point p) => fast && WheelMotion.Flick(watch.ElapsedMilliseconds,
@@ -357,7 +408,7 @@ namespace OrbitRing
             // No transient window, animation or hover sound when release beats the next draw.
             var aim = new Aim();
             aim.Track(heldProfile.actions, (p.X - origin.X) / (scale * settings.size),
-                      (p.Y - origin.Y) / (scale * settings.size), double.MaxValue, false, watch.ElapsedMilliseconds);
+                      (p.Y - origin.Y) / (scale * settings.size), double.MaxValue, false, watch.ElapsedMilliseconds, settings.size);
             var choice = aim.Selected(heldProfile.actions);
             audio.Play(choice == null ? SoundSlot.Cancel : SoundSlot.Confirm);
             if (choice != null) finished(choice, foreground);
@@ -365,20 +416,23 @@ namespace OrbitRing
 
         private void Tick(object sender, EventArgs args)
         {
-            int trigger = Keys[settings.trigger];
-            bool down = Native.Pressed(trigger);
+            if (disposed || !timer.IsEnabled) return;
+            int trigger = settings.trigger;
+            bool mouseMode = TriggerBinding.IsMouse(trigger);
+            if (mouseMode && !held && capturedButton == 0) return;
+            bool down = gate.Down(TriggerBinding.Mask(trigger), PressedMask(), held, out bool conflict);
             if (!held && !down) {
                 if (!settings.quickFlick && settings.delay >= 200) SetInterval(PollInterval());
                 return;
             }
             if (held && interrupted && down && overlay == null && keyHook == IntPtr.Zero && mouseHook == IntPtr.Zero) return;
-            if (held && trigger != heldTrigger) interrupted = true;
             if (down && !held) {
-                held = true; heldTrigger = trigger;
+                held = true;
                 fast = settings.quickFlick;
                 Refresh();
                 foreground = Native.GetForegroundWindow();
-                interrupted = settings.paused || blocked() || foreground == IntPtr.Zero;
+                interrupted = settings.paused || blocked() || foreground == IntPtr.Zero ||
+                    (mouseMode && foreground != buttonWindow);
                 if (!interrupted) {
                     string path = settings.rules.Count == 0 ? null : Native.ExecutableFor(foreground);
                     heldProfile = settings.Resolve(path);
@@ -389,14 +443,11 @@ namespace OrbitRing
                     if (fast) BeginFlick();
                     IntPtr module = GetModuleHandle(null);
                     keyHook = SetWindowsHookExW(13, keyboard, module, 0);
-                    mouseHook = SetWindowsHookExW(14, mouse, module, 0);
-                    if (keyHook == IntPtr.Zero || mouseHook == IntPtr.Zero) interrupted = true;
+                    if (!mouseMode) mouseHook = SetWindowsHookExW(14, mouse, module, 0);
+                    if (keyHook == IntPtr.Zero || (mouseMode ? buttonHook : mouseHook) == IntPtr.Zero) interrupted = true;
                 }
             }
-            if (interrupted || settings.paused || blocked() || foreground != Native.GetForegroundWindow() ||
-                Native.Pressed(1) || Native.Pressed(2) || Native.Pressed(4) || Native.Pressed(27) ||
-                Native.Pressed(0x5B) || Native.Pressed(0x5C) || Native.Pressed(0xA1) ||
-                Native.Pressed(0xA3) || Native.Pressed(0xA5) || OtherModifierHeld(trigger))
+            if (interrupted || settings.paused || blocked() || foreground != Native.GetForegroundWindow() || conflict)
                 interrupted = true;
 
             if (interrupted || !down) {
@@ -420,11 +471,11 @@ namespace OrbitRing
             overlay.Show();
         }
 
-        private static bool OtherModifierHeld(int trigger)
+        private void ReleaseButton()
         {
-            foreach (int key in Keys)
-                if (key != trigger && Native.Pressed(key)) return true;
-            return false;
+            if (buttonHook != IntPtr.Zero) UnhookWindowsHookEx(buttonHook);
+            buttonHook = IntPtr.Zero;
+            capturedButton = 0;
         }
 
         private void ReleaseHooks()
@@ -438,7 +489,7 @@ namespace OrbitRing
             disposed = true;
             SystemEvents.SessionSwitch -= SessionChanged;
             SystemEvents.PowerModeChanged -= PowerChanged;
-            timer.Stop(); ReleaseHooks(); overlay?.Complete(false); overlay = null;
+            timer.Stop(); ReleaseHooks(); ReleaseButton(); overlay?.Complete(false); overlay = null;
         }
     }
 }

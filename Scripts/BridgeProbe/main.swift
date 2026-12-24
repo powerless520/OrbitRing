@@ -1,0 +1,5 @@
+let input = OrbitSample(elapsed_ms: 4_294_967_296, dx: -12.5, dy: 4.25, sector: -1)
+let result = orbit_probe_sample(input)
+precondition(orbit_probe_version() == 1 && MemoryLayout<OrbitSample>.stride == 32)
+precondition(result.elapsed_ms == 4_294_967_297 && result.dx == 4.25 && result.dy == -12.5 && result.sector == 0)
+print("Swift/Rust ABI probe passed")

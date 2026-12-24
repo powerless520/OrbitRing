@@ -116,14 +116,11 @@ namespace OrbitRing
             catch (InvalidDataException e) { return e.Message; }
         }
 
-        internal Sector TrialStep(int index, string selectedApp, Func<string, bool> exists)
+        internal PluginOperation TrialStep(int index, string selectedApp, Func<string, bool> exists)
         {
             File.Export();
-            var step = Current.steps[index];
-            if (step.kind != "application") return new Sector(step.kind, "", step.value);
-            string path = LocalApp.Canonical(selectedApp);
-            if (path == null || !exists(path)) throw new InvalidDataException("请先为本次试运行选择有效的本机应用。");
-            return new Sector("application", "", path);
+            if (index < 0 || index >= Current.steps.Count) throw new InvalidDataException("试运行步骤不存在。");
+            return new PluginOperation(Current.steps[index], _ => selectedApp, exists);
         }
     }
 }

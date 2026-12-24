@@ -3,23 +3,43 @@ import CoreGraphics
 
 enum TriggerKey: String, CaseIterable, Codable, Identifiable {
     case option, control, shift, optionCommand
+    case optionControl, optionShift, controlShift, controlCommand, shiftCommand
+    case optionControlShift, optionControlCommand, optionShiftCommand, controlShiftCommand
+    case middle, side1, side2
 
     var id: String { rawValue }
-    var title: String {
+    var button: Int? {
         switch self {
-        case .option: return "⌥ Option"
-        case .control: return "⌃ Control"
-        case .shift: return "⇧ Shift"
-        case .optionCommand: return "⌥ Option + ⌘ Command"
+        case .middle: return 2
+        case .side1: return 3
+        case .side2: return 4
+        default: return nil
         }
     }
-
+    var title: String {
+        switch self {
+        case .middle: return "鼠标中键"
+        case .side1: return "鼠标侧键 1"
+        case .side2: return "鼠标侧键 2"
+        default: return glyph + " " + label
+        }
+    }
     var flags: CGEventFlags {
         switch self {
         case .option: return .maskAlternate
         case .control: return .maskControl
         case .shift: return .maskShift
         case .optionCommand: return [.maskAlternate, .maskCommand]
+        case .optionControl: return [.maskAlternate, .maskControl]
+        case .optionShift: return [.maskAlternate, .maskShift]
+        case .controlShift: return [.maskControl, .maskShift]
+        case .controlCommand: return [.maskControl, .maskCommand]
+        case .shiftCommand: return [.maskShift, .maskCommand]
+        case .optionControlShift: return [.maskAlternate, .maskControl, .maskShift]
+        case .optionControlCommand: return [.maskAlternate, .maskControl, .maskCommand]
+        case .optionShiftCommand: return [.maskAlternate, .maskShift, .maskCommand]
+        case .controlShiftCommand: return [.maskControl, .maskShift, .maskCommand]
+        case .middle, .side1, .side2: return []
         }
     }
 }
@@ -37,6 +57,7 @@ struct HoldGesture {
     private var phase = Phase.idle
 
     mutating func flagsChanged(_ flags: CGEventFlags, trigger: TriggerKey) -> Effect {
+        guard trigger.button == nil else { return .none }
         let held = flags.modifiers
         if phase == .blocked {
             if held.isEmpty { phase = .idle }
@@ -53,6 +74,20 @@ struct HoldGesture {
         let effect: Effect = phase == .visible ? .release : .disarm
         phase = held.isEmpty ? .idle : .blocked
         return effect
+    }
+
+    mutating func buttonChanged(down: Bool) -> Effect {
+        if down {
+            guard phase == .idle else { return .none }
+            phase = .pending
+            return .arm
+        }
+        defer { phase = .idle }
+        switch phase {
+        case .pending: return .disarm
+        case .visible: return .release
+        case .idle, .blocked: return .none
+        }
     }
 
     mutating func delayElapsed() -> Effect {
@@ -85,7 +120,11 @@ struct ConnectionRetry {
 @MainActor
 final class TriggerMonitor: NSObject {
     var trigger: TriggerKey = .option {
-        didSet { if oldValue != trigger { cancel() } }
+        didSet {
+            guard oldValue != trigger else { return }
+            disconnect()
+            recheck()
+        }
     }
     var delay: Double = 0.2
     var quickFlick = false
@@ -104,7 +143,7 @@ final class TriggerMonitor: NSObject {
             if isEnabled { recheck() } else { disconnect() }
         }
     }
-    var hasPermission: Bool { CGPreflightListenEventAccess() }
+    var hasPermission: Bool { CGPreflightListenEventAccess() && (trigger.button == nil || KeySender.hasAccess) }
     var isListening: Bool {
         guard let tap, CFMachPortIsValid(tap) else { return false }
         return CGEvent.tapIsEnabled(tap: tap)
@@ -119,6 +158,13 @@ final class TriggerMonitor: NSObject {
     private var retryTimer: Timer?
     private var gestureTimer: Timer?
     private var gesture = HoldGesture()
+    private var captured = false
+    private var stillHeld: Bool {
+        if let button = trigger.button {
+            return captured && currentFlags.isEmpty && NSEvent.pressedMouseButtons & ~(1 << button) == 0
+        }
+        return currentFlags == trigger.flags && NSEvent.pressedMouseButtons == 0
+    }
     private var lastPoint = NSPoint.zero
     private var mismatchedFrames = 0
     private var currentFlags: CGEventFlags {
@@ -171,11 +217,11 @@ final class TriggerMonitor: NSObject {
     }
 
     func cancel() {
-        apply(gesture.interrupt(block: !currentFlags.isEmpty))
+        apply(gesture.interrupt(block: trigger.button == nil ? !currentFlags.isEmpty : captured))
     }
 
     func requestPermission() {
-        if !hasPermission { _ = CGRequestListenEventAccess() }
+        if !CGPreflightListenEventAccess() { _ = CGRequestListenEventAccess() }
         recheck()
     }
 
@@ -196,6 +242,7 @@ final class TriggerMonitor: NSObject {
         retryTimer = nil
         if let tap { CFMachPortInvalidate(tap) }
         tap = nil
+        captured = false
         apply(gesture.interrupt(block: false))
     }
 
@@ -205,21 +252,23 @@ final class TriggerMonitor: NSObject {
         let permission = hasPermission
         defer { onConnection(permission) }
         guard permission else { retryLater(); return }
-        let events: [CGEventType] = [.flagsChanged, .keyDown, .keyUp, .scrollWheel,
+        var events: [CGEventType] = [.flagsChanged, .keyDown, .keyUp, .scrollWheel,
                                      .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        if trigger.button != nil { events += [.otherMouseUp, .otherMouseDragged] }
         let mask = events.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         // The tap source runs only on the main run loop. Never read key codes or characters.
         let callback: CGEventTapCallBack = { _, type, event, context in
             if let context {
-                MainActor.assumeIsolated {
+                let consume = MainActor.assumeIsolated {
                     let monitor = Unmanaged<TriggerMonitor>.fromOpaque(context).takeUnretainedValue()
-                    monitor.receive(type, event: event)
+                    return monitor.receive(type, event: event)
                 }
+                if consume { return nil }
             }
             return Unmanaged.passUnretained(event)
         }
         guard let port = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,
+            tap: .cgSessionEventTap, place: .tailAppendEventTap, options: trigger.button == nil ? .listenOnly : .defaultTap,
             eventsOfInterest: mask, callback: callback, userInfo: Unmanaged.passUnretained(self).toOpaque()
         ), let source = CFMachPortCreateRunLoopSource(nil, port, 0) else {
             retryLater()
@@ -244,33 +293,56 @@ final class TriggerMonitor: NSObject {
         }
     }
 
-    private func receive(_ type: CGEventType, event: CGEvent) {
-        if type != .flagsChanged && type != .keyUp { interruptDelivery() }
-        switch type {
-        case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            cancel()
-            if let tap, hasPermission { CGEvent.tapEnable(tap: tap, enable: true) }
+    private func receive(_ type: CGEventType, event: CGEvent) -> Bool {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            disconnect()
             connect()
-        case .flagsChanged where NSEvent.pressedMouseButtons == 0:
-            let effect = gesture.flagsChanged(event.flags, trigger: trigger)
-            if (effect == .release || effect == .disarm), let screen = NSScreen.screens.first {
-                let atRelease = NSPoint(x: event.location.x, y: screen.frame.maxY - event.location.y)
-                if effect == .disarm, let flick, canFlick(flick, to: atRelease) {
-                    // Both events can arrive in one run-loop cycle, before the next animation frame.
-                    apply(.disarm)
-                    onShow(flick.start, true, atRelease)
-                } else {
-                    apply(effect, at: atRelease)
+            return false
+        }
+        if type != .flagsChanged && type != .keyUp && type != .otherMouseDragged { interruptDelivery() }
+        if let button = trigger.button {
+            if type == .otherMouseDown || type == .otherMouseUp || type == .otherMouseDragged,
+               event.getIntegerValueField(.mouseEventButtonNumber) == Int64(button) {
+                if type == .otherMouseDown {
+                    if captured { return true }
+                    guard event.flags.modifiers.isEmpty,
+                          NSEvent.pressedMouseButtons & ~(1 << button) == 0 else { return false }
+                    apply(gesture.buttonChanged(down: true))
+                    captured = gestureTimer != nil
+                } else if type == .otherMouseUp && captured {
+                    captured = false
+                    if !event.flags.modifiers.isEmpty { cancel() }
+                    finishInput(gesture.buttonChanged(down: false), event: event)
+                    return true
                 }
-            } else {
-                apply(effect)
+                return captured
             }
-        default:
-            // Arrow key-up events can carry a synthetic Fn flag. Only a held trigger
-            // or a pending key-up should keep the gesture blocked after interruption.
+            if captured { cancel() }
+            return false
+        }
+        if type == .flagsChanged && NSEvent.pressedMouseButtons == 0 {
+            let effect = gesture.flagsChanged(event.flags, trigger: trigger)
+            if event.flags.modifiers.isSubset(of: trigger.flags) {
+                finishInput(effect, event: event)
+            } else { apply(effect) }
+        } else {
+            // Arrow key-up events can carry a synthetic Fn flag.
             let block = type == .keyDown || !event.flags.isDisjoint(with: trigger.flags)
             apply(gesture.interrupt(block: block))
         }
+        return false
+    }
+
+    private func finishInput(_ effect: HoldGesture.Effect, event: CGEvent) {
+        guard effect == .release || effect == .disarm, let screen = NSScreen.screens.first else {
+            apply(effect)
+            return
+        }
+        let point = NSPoint(x: event.location.x, y: screen.frame.maxY - event.location.y)
+        if effect == .disarm, let flick, canFlick(flick, to: point) {
+            apply(.disarm)
+            onShow(flick.start, true, point)
+        } else { apply(effect, at: point) }
     }
 
     private func canFlick(_ candidate: Flick, to point: NSPoint) -> Bool {
@@ -299,8 +371,7 @@ final class TriggerMonitor: NSObject {
             }
             let inspecting = flick != nil
             gestureTimer = timer(after: inspecting ? 1.0 / 60 : delay, repeats: inspecting) { monitor in
-                guard monitor.currentFlags == monitor.trigger.flags,
-                      NSEvent.pressedMouseButtons == 0 else { return monitor.cancel() }
+                guard monitor.stillHeld else { return monitor.cancel() }
                 let elapsed = ProcessInfo.processInfo.systemUptime - start.time
                 let fast = inspecting && elapsed <= 0.28 && monitor.canFlick(start, to: NSEvent.mouseLocation)
                 if inspecting && !fast && elapsed < monitor.delay {
@@ -330,7 +401,7 @@ final class TriggerMonitor: NSObject {
 
     private func trackPointer() {
         // Give the flagsChanged callback time to arrive. A lost release must never run an action.
-        if currentFlags != trigger.flags || NSEvent.pressedMouseButtons != 0 || !isListening {
+        if !stillHeld || !isListening {
             mismatchedFrames += 1
             if mismatchedFrames >= 5 { cancel() }
             return

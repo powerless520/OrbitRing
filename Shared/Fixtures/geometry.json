@@ -1,0 +1,14 @@
+[
+  {"count":3, "dx":-90, "dy":50, "expected":2},
+  {"count":4, "dx":0, "dy":-100, "expected":0},
+  {"count":4, "dx":100, "dy":0, "expected":1},
+  {"count":4, "dx":0, "dy":100, "expected":2},
+  {"count":4, "dx":-100, "dy":0, "expected":3},
+  {"count":5, "dx":95, "dy":-31, "expected":1},
+  {"count":6, "dx":-85, "dy":-50, "expected":5},
+  {"count":7, "dx":-43, "dy":90, "expected":4},
+  {"count":8, "dx":71, "dy":71, "expected":3},
+  {"count":4, "dx":101, "dy":-100, "previous":0, "expected":0},
+  {"count":4, "dx":110, "dy":-100, "previous":0, "expected":1},
+  {"count":4, "dx":-101, "dy":-100, "previous":0, "expected":0}
+]

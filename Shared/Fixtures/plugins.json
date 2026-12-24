@@ -1,0 +1,23 @@
+[
+  {"name":"all-six","valid":true,"steps":[{"kind":"folder","value":"~/Downloads"},{"kind":"wait","value":"3000"},{"kind":"terminal","value":"~/Documents"},{"kind":"website","value":"https://example.org/项目?q=2"},{"kind":"application","value":"editor"},{"kind":"wait","value":"2000"},{"kind":"browser","value":""},{"kind":"folder","value":"~"}]},
+  {"name":"minimum","valid":true,"steps":[{"kind":"browser","value":""}]},
+  {"name":"short-wait","valid":true,"steps":[{"kind":"wait","value":"1"},{"kind":"website","value":"https://example.org/项目?q=2"}]},
+  {"name":"empty","valid":false,"steps":[]},
+  {"name":"nine-steps","valid":false,"steps":[{"kind":"browser","value":""},{"kind":"browser","value":""},{"kind":"browser","value":""},{"kind":"browser","value":""},{"kind":"browser","value":""},{"kind":"browser","value":""},{"kind":"browser","value":""},{"kind":"browser","value":""},{"kind":"browser","value":""}]},
+  {"name":"over-budget","valid":false,"steps":[{"kind":"wait","value":"3000"},{"kind":"wait","value":"2001"},{"kind":"browser","value":""}]},
+  {"name":"trailing-wait","valid":false,"steps":[{"kind":"browser","value":""},{"kind":"wait","value":"1"}]},
+  {"name":"zero","valid":false,"steps":[{"kind":"wait","value":"0"},{"kind":"browser","value":""}]},
+  {"name":"too-long","valid":false,"steps":[{"kind":"wait","value":"3001"},{"kind":"browser","value":""}]},
+  {"name":"padded","valid":false,"steps":[{"kind":"wait","value":"01"},{"kind":"browser","value":""}]},
+  {"name":"unknown","valid":false,"steps":[{"kind":"script","value":""}]},
+  {"name":"path","valid":false,"steps":[{"kind":"folder","value":"~/Desktop/.."}]},
+  {"name":"terminal-args","valid":false,"steps":[{"kind":"terminal","value":"~/Documents -a"}]},
+  {"name":"app-path","valid":false,"steps":[{"kind":"application","value":"/Applications/Local.app"}]},
+  {"name":"bad-slot","valid":false,"steps":[{"kind":"application","value":"Editor"}]},
+  {"name":"browser-args","valid":false,"steps":[{"kind":"browser","value":"https://example.org/"}]},
+  {"name":"http","valid":false,"steps":[{"kind":"website","value":"http://example.org/"}]},
+  {"name":"userinfo","valid":false,"steps":[{"kind":"website","value":"https://name@example.org/"}]},
+  {"name":"backslash","valid":false,"steps":[{"kind":"website","value":"https://example.org/\\a"}]},
+  {"name":"format","valid":false,"steps":[{"kind":"website","value":"https://example.org/\udb40\udc01"}]},
+  {"name":"space","valid":false,"steps":[{"kind":"website","value":"https://example.org/a b"}]}
+]

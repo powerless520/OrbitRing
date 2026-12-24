@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 mkdir -p dist .build
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
 base="OrbitRing-$version-macOS-universal"
+if [[ ${ORBITRING_BUILD_RUST:-0} == 1 ]]; then base="OrbitRing-$version-macOS-rust-universal"; fi
 stage=$(mktemp -d "$PWD/.build/package.XXXXXX")
 ORBIT_OUTPUT="$stage" ./build.sh --universal
 archs=$(xcrun lipo -archs "$stage/OrbitRing.app/Contents/MacOS/OrbitRing")

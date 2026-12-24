@@ -12,9 +12,14 @@ esac
 slices=()
 for arch in "${architectures[@]}"; do
     echo "Compiling OrbitRing ($arch)"
+    inputs=(Sources/OrbitRing/*.swift)
+    if [[ ${ORBITRING_BUILD_RUST:-0} == 1 ]]; then
+        bash Scripts/rust-macos.sh "$arch"
+        inputs+=(-I "$PWD/Core/include" "$PWD/.build/rust/$arch.a")
+    fi
     xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -O -whole-module-optimization \
         -target "$arch-apple-macosx14.0" -module-cache-path "$bin/ModuleCache" \
-        -module-name OrbitRing Sources/OrbitRing/*.swift -o "$bin/OrbitRing-$arch"
+        -module-name OrbitRing "${inputs[@]}" -o "$bin/OrbitRing-$arch"
     slices+=("$bin/OrbitRing-$arch")
 done
 xcrun lipo -create "${slices[@]}" -output "$bin/OrbitRing"

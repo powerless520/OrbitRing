@@ -1,0 +1,140 @@
+# 开发检查
+
+从仓库根目录运行。常规构建不依赖 Rust。可选 Rust 构建需要稳定版 Rust、Cargo 和对应目标的链接工具。工具输出放在 .build、win-out 或各项目的 bin 和 obj 中。
+
+## Windows x64
+
+准备 .NET 8 SDK、.NET Framework 4.8 运行时及编译引用。探针另需 Rust MSVC 工具链、Visual C++ x64 链接器、CRT 与 Windows SDK 库。使用已加载 MSVC 环境的 PowerShell。
+
+```powershell
+dotnet run --project Windows/Tests/Tests.csproj -c Release
+dotnet build Windows/OrbitRing.csproj -c Release -o win-out
+./Scripts/BridgeProbe/windows.ps1
+./Scripts/package-windows.ps1
+```
+
+在交互式桌面运行自检，程序会在工作目录生成演示截图。使用新目录可排除历史文件干扰，先复制 Shared/Plugins 下的示例到相同相对路径。
+
+```powershell
+$p = Start-Process -FilePath ./win-out/OrbitRing.exe -WorkingDirectory (Get-Location).Path -ArgumentList '--self-test' -WindowStyle Hidden -PassThru
+if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0 -or !(Test-Path windows-preview.png) -or (Test-Path smoke-error.txt)) {
+    throw 'WPF self-test failed'
+}
+```
+
+## macOS
+
+准备支持 macOS 14 目标的 Xcode 工具链，完整功能需要 Swift 6。探针编译两套静态库和调用端，检查通用二进制并运行本机架构。
+
+```sh
+swift test
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+bash Scripts/BridgeProbe/macos.sh
+bash Scripts/Benchmarks/macos.sh --build-only
+./Scripts/package-macos.sh
+```
+
+## 第二阶段可选 Rust 构建
+
+在 Core 目录执行以下命令。运行时两个 crate 只使用标准库。serde_json 仅用于测试。
+
+```sh
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+```
+
+Windows 从仓库根目录执行下列命令。验证脚本自动构建核心和 WPF，生成独立的 Windows-rust-x64.zip，并在新目录里检查默认 Rust、强制原生、缺少 DLL 和不兼容版本。测试使用演示数据。
+
+构建多架构包时需安装 MSVC x86、x64 和 ARM64 工具及对应 Windows SDK。执行 `rustup target add i686-pc-windows-msvc aarch64-pc-windows-msvc`，再运行 `./Scripts/check-rust-windows.ps1 -MultiArch`。脚本检查三份 DLL 的 PE 架构，在 x64 主机上额外以 32 位 WPF 进程验证 x86 包。ARM64 真机验证独立进行。
+
+```powershell
+./Scripts/check-rust-windows.ps1
+dotnet build Windows/Benchmarks/Baseline.csproj -c Release -p:OrbitRust=true
+```
+
+单独构建桌面程序时，使用 `dotnet build Windows/OrbitRing.csproj -c Release -p:OrbitRust=true -o .build/windows-rust`。打包使用 `./Scripts/package-windows.ps1 -BuildDirectory .build/windows-rust -WithRust`。保持 DLL 与 EXE 在一起。
+
+Mac 从仓库根目录执行以下命令。SwiftPM 测试使用独立的 scratch 目录，避免和原生构建共用缓存。
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+bash Scripts/rust-macos.sh test
+ORBITRING_BUILD_RUST=1 ./Scripts/package-macos.sh
+```
+
+Rust 构建默认使用共享核心。启动前设置环境变量 `ORBITRING_ENGINE=native` 可切回原生，重启生效。测试进程可另设 `ORBITRING_EXPECT_ENGINE=rust`，意外回退时必须报错。普通构建与发布标签保持原生路径。
+
+## 共享手势回放
+
+[Windows 测试](../Windows/Tests/GestureReplay.cs)与[Swift 测试](../Tests/OrbitRingTests/GestureReplayTests.swift)调用本次构建选择的引擎。每次修改预期前先核对调用方的实际坐标、跨度和时间单位。
+
+- [geometry.json](../Shared/Fixtures/geometry.json) 覆盖 3～8 分区，正上方为 0，顺时针递增。previous 只在测试防抖时提供。
+- [flicks.json](../Shared/Fixtures/flicks.json) 使用 1200 × 1000 工作区，默认起点为 (600, 500)。startX 改变横向位置，hasGroup 选择含子菜单的跨度。只有已记录的平台差异可使用 macExpected。
+- [gestures.json](../Shared/Fixtures/gestures.json) 和 [navigation.json](../Shared/Fixtures/navigation.json) 采用直径 330 的四分区轮盘，父分区有四个子项。group 和 pending 是可选分区索引。每条轨迹重新初始化状态，按数组顺序比较每一步。
+- [turns.json](../Shared/Fixtures/turns.json) 覆盖自定义停留时长、转弯、沿第二段改选、抖动、越界和回心。仅 Rust 路径执行 continuous 为 true 的轨迹。原生测试回放 57 个采样点，Rust 版回放 75 个。
+- dx、dy 是从圆心出发的逻辑位移，向右、向下为正。ms 是相对时间，允许静止时重复坐标。root 为 -1 表示回到空选，branch、leaf 缺省表示无展开或无子选项。高亮父项或待配置项时，选中动作应为空。预览只检查候选，不执行动作。
+
+## 方案交换检查
+
+[历史格式样本](../Shared/Fixtures/Profiles) 为手工构造的 Mac v1～v6 最小文件，覆盖原预设 Safari、指定浏览器、按键、剪贴板历史、划词和窗口布局。三个测试入口共用这些文件，验证本机保留与跨平台降级。v7 使用 Shared 下的五分区、Mac 和 Windows 文件。
+
+在 macOS 安装 .NET 8 后，可从仓库根目录运行下面的原生往返检查。Rust 版本由 CI 在独立 SwiftPM 构建中复用同一测试。
+
+```sh
+mkdir -p .build
+export ORBIT_INTERCHANGE_INPUT="$PWD/.build/windows.orbitring.json"
+export ORBIT_INTERCHANGE_OUTPUT="$PWD/.build/mac.orbitring.json"
+dotnet run --project Windows/Tests/Tests.csproj -- --exchange Shared/Example.orbitring.json "$ORBIT_INTERCHANGE_INPUT"
+swift test --filter CrossPlatformTests/testWindowsRunnerExportAndSwiftRoundTrip
+dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange "$ORBIT_INTERCHANGE_OUTPUT" .build/returned.json
+```
+
+通过 Node.js 22 与 Ajv 8 验证[导出格式](OrbitRingProfile.schema.json)。检查不需要访问个人设置。NFC 标量数、同层 ID 唯一性、目标地址有效性和实际字节数由导入器检查。
+
+```sh
+npm install --prefix .build/profile-schema --no-save --ignore-scripts --no-audit --no-fund ajv@8.20.0
+NODE_PATH="$PWD/.build/profile-schema/node_modules" node Scripts/check-profile-schema.cjs .build/returned.json
+```
+
+## 插件与工作流检查
+
+Rust、Windows 和 Mac 共用 [21 个插件样例](../Shared/Fixtures/plugins.json)，覆盖六种步骤、8 步和 5 秒边界、无效目标、隐藏格式字符等。运行各端现有测试即可。工作流测试注入模拟执行器，检查缺少绑定时零调用、失败中断、取消和试运行的步骤编号。
+
+在 Mac 项目根目录运行以下命令。C# 导出开发助手，Swift 读入并绑定模拟路径，导出后由 C# 对照原始清单。CI 对两种 Swift 引擎各执行一次。
+
+```sh
+mkdir -p .build
+export ORBIT_PLUGIN_INPUT="$PWD/.build/windows.plugin.json"
+export ORBIT_PLUGIN_OUTPUT="$PWD/.build/mac.plugin.json"
+dotnet run --project Windows/Tests/Tests.csproj -- --exchange-plugin Shared/Plugins/Developer.plugin.json "$ORBIT_PLUGIN_INPUT"
+swift test --filter PluginTests/testWindowsExportCanBeEditedAndSharedWithoutLocalBindings
+dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange-plugin "$ORBIT_PLUGIN_OUTPUT" .build/returned.plugin.json
+unset ORBIT_PLUGIN_INPUT ORBIT_PLUGIN_OUTPUT
+```
+
+真机验收时，在两端各试一次「打开文档、等待 3 秒、打开下载」。等待期间停止工作流，应保留文档窗口且不打开下载。再将最后一步改为未绑定的本机应用，确认正式运行时第一步也不会执行。逐步试运行应只执行确认过的单步，临时应用选择不应写入插件。
+
+## 第六阶段编辑器检查
+
+Windows 的核心测试与 Mac 的 WorkspaceTests 覆盖二级轮盘复制、独立标识、容量限制、输入合并、历史上限及切换方案。Windows 的 `--self-test` 通过 WPF 控件执行复制、撤销、重做，并调用交换回调，输出 `windows-history.png`。坐标测试独立检查 3～8 个分区的中心方向、圆心和外缘。
+
+1. 在原生与 Rust 构建分别打开五分区轮盘，复制含子分区的分组。进入副本、改名、调整顺序，确认原组不变。逐步撤销直到回到主轮盘，再重做。检查选中项与子分区名称。
+2. 编辑名称时按撤销，确认由文本框处理。退出输入框后使用轮盘快捷键，检查连续输入合并为一步。切换方案、卸载插件、关闭后重开均不应留下可恢复的旧记录。
+3. 在不同缩放比例下拖动跨分区交换，检查高亮和松开位置。回到圆心、移出轮盘、Windows 按 Esc 或切换窗口时应取消。试用、外观页面和实际唤起轮盘均不应修改布局。检查快捷键录制窗口仍能捕获编辑器使用的组合键。
+4. 复制到 8 项、移除至 3 项，检查按钮可用状态。退出后重新打开，确认自动保存的是最后一次编辑结果，文件中不含历史。
+
+## 第三阶段真机检查
+
+1. 在试用轮盘中建一个右侧含四个子项的分组。打开连续划选，先向右移动约 110 个逻辑单位，再向上移动 60。确认外圈上方高亮，回心无动作。关闭开关后同一轨迹应等待悬停。试用不得执行动作。
+2. 用三种鼠标键分别长按、短按、滚动中断、按 Esc、切换前台应用。独占时不应同时触发浏览器后退或中键关闭标签。改用修饰键加点击、暂停监听和在指定应用停用时应透传。Mac 另测只给输入监控权限时键盘可用，未授辅助功能时不接管鼠标。
+3. 分别按不同顺序按下和松开组合键，第一次松开只执行一次。保持部分键按下再补齐，不得重触发。加入其他键后松开、锁屏后返回和切换触发方式都应取消。
+4. 在两台显示器边缘及不同缩放下检查圆心内移时只使用悬停，跨屏取消。还需实测鼠标厂商将侧键重映射为系统快捷键的情形。
+
+## CI
+
+指向 master 的相关 PR 通过 macos.yml 复用 windows.yml，并行验证双端。手动运行 macos.yml 可检查同一套流程。基准程序仅编译，性能采样在固定桌面执行。标签发布沿用原有流程，不依赖实验探针。Windows 合入 master 后还会对相关路径独立执行检查。
+
+- [性能采样](Performance.md)
+- [Rust 迁移](RustMigration.md)
+- [当前进度](Roadmap.md)

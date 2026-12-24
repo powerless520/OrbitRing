@@ -36,6 +36,8 @@ Windows 版使用 C#、WPF 和 .NET Framework 4.8。请按 [Windows 构建说明
 
 ### 代码导航
 
+开发环境、共享手势回放和 Rust 接口验证见[开发检查](Docs/Development.md)。[迁移路线](Docs/Roadmap.md)列出了当前阶段的验收状态。
+
 Mac 代码位于 [Sources/OrbitRing](Sources/OrbitRing)，Windows 代码位于 [Windows](Windows)。以下是常用的入口文件。
 
 | 功能 | macOS | Windows |

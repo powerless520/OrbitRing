@@ -1,0 +1,13 @@
+<Project>
+  <!-- Explicit opt-in also works for the test runner and isolated benchmark. -->
+  <PropertyGroup Condition="'$(OrbitRust)' == 'true'">
+    <DefineConstants>$(DefineConstants);ORBIT_RUST</DefineConstants>
+  </PropertyGroup>
+  <Target Name="BuildOrbitCore" AfterTargets="Build" Condition="'$(OrbitRust)' == 'true'">
+    <PropertyGroup>
+      <OrbitCoreDir>$(MSBuildThisFileDirectory)..\Core</OrbitCoreDir>
+    </PropertyGroup>
+    <Exec WorkingDirectory="$(OrbitCoreDir)" Command="cargo build --release --locked --target x86_64-pc-windows-msvc -p orbit-ffi --target-dir target" />
+    <Copy SourceFiles="$(OrbitCoreDir)\target\x86_64-pc-windows-msvc\release\orbit_ffi.dll" DestinationFolder="$(TargetDir)" />
+  </Target>
+</Project>

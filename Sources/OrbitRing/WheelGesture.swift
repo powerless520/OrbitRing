@@ -1,4 +1,47 @@
 import Foundation
+#if canImport(OrbitCore)
+import OrbitCore
+#endif
+
+enum GestureEngine {
+    #if canImport(OrbitCore)
+    static let rust = ProcessInfo.processInfo.environment["ORBITRING_ENGINE"] != "native" &&
+        orbit_abi_version() == 4 && MemoryLayout<OrbitWorkflow>.stride == 16 &&
+        MemoryLayout<OrbitState>.stride == 56 && MemoryLayout<OrbitInput>.stride == 64
+
+    static let empty = OrbitState(last_ms: 0, open_ms: -1, root: -1, branch: -1, leaf: -1, returned: 0,
+                                  anchor_x: 0, anchor_y: 0, turned: 0)
+
+    static func layout(_ items: [RingAction]) -> UInt64 {
+        guard (3...8).contains(items.count) else { return 0 }
+        var layout: UInt64 = 0
+        for (index, item) in items.enumerated() {
+            var width = 1
+            if item.kind == .group {
+                guard let count = item.children?.count, (3...8).contains(count) else { return 0 }
+                width = count
+            }
+            layout |= UInt64(width) << (8 * index)
+        }
+        return layout
+    }
+    #else
+    static let rust = false
+    #endif
+}
+
+struct GestureSettings: Codable, Equatable {
+    var continuous = false
+    var dwellMs: Double = 250
+    var turnAngle: Double = 60
+    var turnDistance: Double = 44
+
+    mutating func normalize() {
+        if !(100...600).contains(dwellMs) { dwellMs = 250 }
+        if !(35...90).contains(turnAngle) { turnAngle = 60 }
+        if !(24...80).contains(turnDistance) { turnDistance = 44 }
+    }
+}
 
 struct Flick {
     let start: CGPoint
@@ -7,6 +50,13 @@ struct Flick {
     func qualifies(at point: CGPoint, time now: TimeInterval, size: CGFloat, screen: CGRect,
                    span: CGFloat? = nil) -> Bool {
         let elapsed = now - time
+        #if canImport(OrbitCore)
+        if GestureEngine.rust {
+            return screen.contains(point) &&
+                RingGeometry.center(near: start, frame: screen, diameter: span ?? size) == start &&
+                orbit_v1_flick(elapsed * 1000, Double(point.x - start.x), Double(start.y - point.y), Double(size)) == 1
+        }
+        #endif
         let distance = hypot(point.x - start.x, point.y - start.y)
         return (0.055...0.28).contains(elapsed) && distance >= max(80, size * 0.28)
             && screen.contains(point)
@@ -34,7 +84,8 @@ struct WheelGesture {
             return leaf ?? root
         }
     }
-    static let dwell: TimeInterval = 0.25
+    private let settings: GestureSettings
+    var dwellInterval: TimeInterval { settings.dwellMs / 1000 }
     private(set) var aim = Aim()
     let items: [RingAction]
     let size: CGFloat
@@ -45,27 +96,53 @@ struct WheelGesture {
     private let frame: CGRect
     private var hoverStart: TimeInterval?
     private var returnedToHub = false
+    #if canImport(OrbitCore)
+    private var core = GestureEngine.empty
+    private let layout: UInt64
+    #endif
 
-    init(items: [RingAction], size: CGFloat, origin: CGPoint, frame: CGRect, preview: Bool) {
+    init(items: [RingAction], size: CGFloat, origin: CGPoint, frame: CGRect, preview: Bool,
+         settings: GestureSettings = GestureSettings()) {
+        var tuning = settings
+        tuning.normalize()
+        self.settings = tuning
         self.items = items
         self.origin = origin
         self.preview = preview
         self.frame = frame
+        #if canImport(OrbitCore)
+        layout = GestureEngine.layout(items)
+        #endif
         let factor = Self.diameter(1, items: items)
-        let normal = min(size, max(1, (min(frame.width, frame.height) - 40) / factor))
-        let clearance = min(origin.x - frame.minX, frame.maxX - origin.x, origin.y - frame.minY, frame.maxY - origin.y)
-        let margin = normal * factor / 2 + 16
-        let blend = max(0, min(1, 1 - clearance / margin))
-        self.size = min(normal, max(240, normal * (1 - 0.18 * blend)))
+        self.size = Self.fittedSize(size, factor: factor, origin: origin, frame: frame)
         span = self.size * factor
         center = RingGeometry.center(near: origin, frame: frame, diameter: span)
+    }
+
+    private static func fittedSize(_ size: CGFloat, factor: CGFloat, origin: CGPoint, frame: CGRect) -> CGFloat {
+        let usable = min(frame.width, frame.height) - 40
+        let clearance = min(origin.x - frame.minX, frame.maxX - origin.x, origin.y - frame.minY, frame.maxY - origin.y)
+        #if canImport(OrbitCore)
+        if GestureEngine.rust {
+            return CGFloat(orbit_v1_fit(Double(size), Double(factor), Double(usable), Double(clearance), 16))
+        }
+        #endif
+        let normal = min(size, max(1, usable / factor))
+        let margin = normal * factor / 2 + 16
+        let blend = max(0, min(1, 1 - clearance / margin))
+        return min(normal, max(240, normal * (1 - 0.18 * blend)))
     }
 
     static func diameter(_ size: CGFloat, items: [RingAction]) -> CGFloat {
         items.contains(where: { $0.kind == .group }) ? size * 1.58 : size
     }
 
-    var awaitingBranch: Bool { hoverStart != nil }
+    var awaitingBranch: Bool {
+        #if canImport(OrbitCore)
+        if GestureEngine.rust { return core.open_ms >= 0 }
+        #endif
+        return hoverStart != nil
+    }
 
     var selection: RingAction? {
         guard let target = aim.target(in: items), target.kind != .group, target.kind != .unassigned else { return nil }
@@ -79,16 +156,35 @@ struct WheelGesture {
         fresh.aim = Aim()
         fresh.hoverStart = nil
         fresh.returnedToHub = false
+        #if canImport(OrbitCore)
+        fresh.core = GestureEngine.empty
+        #endif
         fresh.track(cursor, time: 0)
         return fresh.selection
     }
 
     mutating func track(_ cursor: CGPoint, time: TimeInterval) {
         let dx = cursor.x - center.x, dy = center.y - cursor.y
-        let distance = hypot(dx, dy)
         let constrained = origin != center || preview
-        let limit = aim.branch == nil ? size/2 : span/2
         let radius = hypot(cursor.x - origin.x, cursor.y - origin.y)
+        #if canImport(OrbitCore)
+        if GestureEngine.rust {
+            guard core.root != -2 else { return }
+            let sample = OrbitInput(ms: time * 1000, dx: Double(dx), dy: Double(dy),
+                                    travel: frame.contains(cursor) ? Double(radius) : 0,
+                                    diameter: Double(size), bounded: constrained ? 1 : 0,
+                                    shifted: origin != center ? 1 : 0, dwell_ms: UInt32(settings.dwellMs),
+                                    turn_angle: settings.continuous ? UInt32(settings.turnAngle) : 0,
+                                    turn_distance: settings.turnDistance)
+            core = orbit_v2_step(layout, core, sample)
+            aim = Aim(root: core.root < 0 ? nil : Int(core.root),
+                      branch: core.branch < 0 ? nil : Int(core.branch),
+                      leaf: core.leaf < 0 ? nil : Int(core.leaf))
+            return
+        }
+        #endif
+        let distance = hypot(dx, dy)
+        let limit = aim.branch == nil ? size/2 : span/2
         let hub = size * RingGeometry.neutralRatio
         // Apply the extra margin only after a deliberate return, never to the initial aim.
         if distance <= hub, aim.root != nil { returnedToHub = true }
@@ -118,7 +214,7 @@ struct WheelGesture {
             hoverStart = index.flatMap { items[$0].kind == .group ? time : nil }
         } else {
             aim.leaf = nil
-            if let start = hoverStart, time - start >= Self.dwell, distance <= size * 0.5 {
+            if let start = hoverStart, time - start >= dwellInterval, distance <= size * 0.5 {
                 aim.branch = index
                 hoverStart = nil
             }
