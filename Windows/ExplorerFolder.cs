@@ -37,7 +37,7 @@ namespace OrbitRing
                    browser.GetWindow(out var handle) == 0 && handle == tab;
         }
 
-        public static string Current(IntPtr original)
+        public static string Current(IntPtr original, bool includeDesktop = true)
         {
             if (original == IntPtr.Zero) return null;
             var name = new StringBuilder(64);
@@ -45,7 +45,7 @@ namespace OrbitRing
             string kind = name.ToString();
             if (kind == "Progman" || (kind == "WorkerW" &&
                 FindWindowEx(original, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero))
-                return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                return includeDesktop ? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory) : null;
             if (kind != "CabinetWClass" && kind != "ExploreWClass") return null;
 
             try {

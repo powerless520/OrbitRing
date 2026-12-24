@@ -171,9 +171,9 @@ namespace OrbitRing
             throw new InvalidOperationException("没有找到默认浏览器。请在 Windows 中设置默认浏览器，或改用「打开应用」。");
         }
 
-        // Browsers can have many processes and multiple windows per process.
+        // An application can have many processes and multiple windows per process.
         // Prefer the frontmost normal window, falling back to a minimized one.
-        internal static IntPtr FindBrowserWindow(string path)
+        internal static IntPtr FindApplicationWindow(string path)
         {
             var candidates = new HashSet<uint>();
             foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path))) {
@@ -197,7 +197,7 @@ namespace OrbitRing
             return match;
         }
 
-        private static void ActivateBrowser(IntPtr window, string path)
+        internal static void ActivateWindow(IntPtr window, string path, System.Threading.CancellationToken token = default)
         {
             const int SW_RESTORE = 9;
             var previous = GetForegroundWindow();
@@ -210,7 +210,7 @@ namespace OrbitRing
             Task.Run(() => {
                 try {
                     var target = AutomationElement.FromHandle(window);
-                    if (target != null && LocalApp.Comparer.Equals(ExecutableFor(window), path) &&
+                    if (!token.IsCancellationRequested && target != null && LocalApp.Comparer.Equals(ExecutableFor(window), path) &&
                         GetForegroundWindow() == previous && LastInputTime() == input)
                         target.SetFocus();
                 } catch (ElementNotAvailableException) { }
@@ -221,8 +221,8 @@ namespace OrbitRing
 
         private static void OpenBrowser(string path)
         {
-            var window = FindBrowserWindow(path);
-            if (window != IntPtr.Zero) { ActivateBrowser(window, path); return; }
+            var window = FindApplicationWindow(path);
+            if (window != IntPtr.Zero) { ActivateWindow(window, path); return; }
 
             // A background browser process may hand off to another process.
             // Wait for its first window without blocking the gesture dispatcher.
@@ -237,12 +237,12 @@ namespace OrbitRing
                     return;
                 }
                 IntPtr created;
-                try { created = FindBrowserWindow(path); }
+                try { created = FindApplicationWindow(path); }
                 catch (InvalidOperationException) { timer.Stop(); return; }
                 catch (System.ComponentModel.Win32Exception) { timer.Stop(); return; }
                 if (created == IntPtr.Zero) return;
                 timer.Stop();
-                if (GetForegroundWindow() == previous && LastInputTime() == input) ActivateBrowser(created, path);
+                if (GetForegroundWindow() == previous && LastInputTime() == input) ActivateWindow(created, path);
             };
             timer.Start();
         }
@@ -259,14 +259,14 @@ namespace OrbitRing
                     new Snip(sector.kind == "captureClipboard").Show(); return;
                 case "folder":
                     if (!Directory.Exists(value)) throw new DirectoryNotFoundException("文件夹不存在。");
-                    Process.Start(new ProcessStartInfo(value) { UseShellExecute = true }); return;
+                    Process.Start(new ProcessStartInfo(value) { UseShellExecute = true })?.Dispose(); return;
                 case "terminal":
                     Process.Start(Terminal.StartInfo(terminalPath, value, original))?.Dispose(); return;
                 case "application": case "browser":
                     string app = sector.kind == "browser" ? (browser?.Path ?? DefaultBrowser()) : value;
                     if (!File.Exists(app)) throw new FileNotFoundException("找不到指定程序。");
                     if (sector.kind == "browser") { OpenBrowser(app); return; }
-                    Process.Start(new ProcessStartInfo(app) { UseShellExecute = false }); return;
+                    Process.Start(new ProcessStartInfo(app) { UseShellExecute = false })?.Dispose(); return;
                 case "website":
                     if (browser == null) Process.Start(new ProcessStartInfo(new Uri(value).AbsoluteUri) { UseShellExecute = true });
                     else Process.Start(new ProcessStartInfo(browser.Path, Browser.WebArgument(value)) { UseShellExecute = false });

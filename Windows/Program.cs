@@ -141,7 +141,10 @@ namespace OrbitRing
             menu.Items.Add("我的场景", null, (s, e) => { ShowEditor(); studio.ShowScenes(); });
             menu.Items.Add("插件管理", null, (s, e) => { ShowEditor(); studio.ShowPlugins(); });
             var stopFlow = menu.Items.Add("停止工作流", null, (s, e) => studio.StopPlugin());
-            menu.Opening += (s, e) => stopFlow.Enabled = studio.PluginRunning;
+            menu.Opening += (s, e) => {
+                stopFlow.Text = studio.SceneRunning ? "停止场景" : "停止工作流";
+                stopFlow.Enabled = studio.PluginRunning;
+            };
             menu.Items.Add("退出", null, (s, e) => {
                 studio.StopPlugin();
                 studio.Exiting = true; tray.Visible = false; Shutdown();
@@ -300,8 +303,8 @@ namespace OrbitRing
                         var handle = new System.Windows.Interop.WindowInteropHelper(test).Handle;
                         var own = Native.ExecutableFor(handle);
                         if (own == null || !File.Exists(own)) throw new InvalidDataException("Cannot resolve test window");
-                        if (Native.FindBrowserWindow(own) == IntPtr.Zero ||
-                            Native.FindBrowserWindow(Path.Combine(Path.GetTempPath(), "missing", Path.GetFileName(own))) != IntPtr.Zero)
+                        if (Native.FindApplicationWindow(own) == IntPtr.Zero ||
+                            Native.FindApplicationWindow(Path.Combine(Path.GetTempPath(), "missing", Path.GetFileName(own))) != IntPtr.Zero)
                             throw new InvalidDataException("Window lookup must match the full executable path");
                         var cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe");
                         var terminal = Terminal.StartInfo(cmd, Environment.SystemDirectory, handle);
@@ -418,7 +421,10 @@ namespace OrbitRing
         {
             // Exercise the real editor and workflow scheduler without launching other apps.
             var calls = new System.Collections.Generic.List<string>();
-            test.DispatchSceneStep = (step, _, __) => calls.Add(step.kind);
+            test.DispatchSceneStep = (step, _, __, reuse, token) => {
+                calls.Add(step.kind);
+                return Task.FromResult(true);
+            };
             async Task Finish()
             {
                 for (int i = 0; i < 100 && test.PluginRunning; i++) await Task.Delay(10);
@@ -468,9 +474,16 @@ namespace OrbitRing
             dev.recipe.steps.Insert(0, WorkflowDraft.NewStep("wait"));
             test.ShowScenes();
             ClickEditorButton(test, "运行场景");
+            ClickEditorButton(test, "从模板开始");
             ClickEditorButton(test, "停止场景");
             await Finish();
             if (calls.Count != 0) throw new InvalidDataException("Stopped scene dispatched later steps");
+            test.UpdateLayout();
+            var row = FindEditorControl<System.Windows.Controls.Button>(test, b =>
+                b.Content is System.Windows.Controls.StackPanel && FindEditorControl<System.Windows.Controls.TextBlock>(b,
+                    text => text.Text == dev.recipe.name) != null);
+            if (row == null) throw new InvalidDataException("Missing scene after stopping");
+            row.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             dev.recipe.steps[0] = new PluginStep { kind = "application", value = "editor" };
             test.ShowScenes();
             Snapshot(test, "windows-scene-unbound.png");
@@ -479,6 +492,14 @@ namespace OrbitRing
                 throw new InvalidDataException("Unbound scene looked ready");
             dev.bindings["editor"] = Assembly.GetExecutingAssembly().Location;
             test.ShowScenes();
+            Edit("编辑", dialog => {
+                var reuse = FindEditorControl<System.Windows.Controls.CheckBox>(dialog, b => b.IsVisible);
+                if (reuse?.IsChecked != true) throw new InvalidDataException("Missing application reuse option");
+                Snapshot(dialog, "windows-scene-app.png");
+                reuse.IsChecked = false;
+                ClickEditorButton(dialog, "保存场景");
+            });
+            if (config.scenes.Last().reuseApps) throw new InvalidDataException("Window reuse choice was lost");
             ClickEditorButton(test, "运行场景");
             await Finish();
             if (string.Join(",", calls) != "application,folder,terminal,website") throw new InvalidDataException("Bound scene did not run");

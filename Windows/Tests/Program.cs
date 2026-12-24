@@ -187,6 +187,11 @@ internal static class Tests
         settings.scenes.Add(scene);
         settings.Active.actions[0] = new Sector("scene", scene.recipe.name, scene.id);
         var restored = Settings.Load(Json.Write(settings.Snapshot())).scenes.Single();
+        Check(restored.reuseApps, "new scenes prefer existing windows");
+        var legacy = System.Text.Json.Nodes.JsonNode.Parse(Json.Write(scene)).AsObject();
+        Check(legacy.Remove("reuseApps"), "local launch policy serialized");
+        var oldScene = Json.Read<Scene>(Encoding.UTF8.GetBytes(legacy.ToJsonString()), Settings.MaxBytes);
+        Check(!oldScene.reuseApps && !oldScene.Snapshot().reuseApps, "legacy scene launch policy preserved");
         Check(restored.shortcut == 2 && restored.copyText && restored.bindings["editor"] == scene.bindings["editor"],
             "local scene persistence");
         var detached = restored.Snapshot();
@@ -201,8 +206,9 @@ internal static class Tests
         var shared = ImportDraft.Parse(ImportLink.Decode(ImportLink.ForWheel(settings.Active)), settings);
         Check(shared.Wheel.actions[0].kind == "unassigned" && shared.Wheel.actions[0].target == "",
             "direct wheel link strips device scene reference");
-        Check(!json.Contains("Local Tools") && !json.Contains("shortcut") && !json.Contains("copyText") &&
+        Check(!json.Contains("Local Tools") && !json.Contains("shortcut") && !json.Contains("copyText") && !json.Contains("reuseApps") &&
               !json.Contains("prefill"), "private fields stripped");
+        Invalid(() => SceneRecipe.Parse("{\"reuseApps\":true," + json.Substring(1)));
         Invalid(() => SceneRecipe.Parse("{\"prefill\":true," + json.Substring(1)));
         var fill = scene.Snapshot();
         fill.prefill = true;
@@ -872,6 +878,21 @@ internal static class Tests
             throw new Exception("final action ignored cancellation");
         } catch (OperationCanceledException) { Check(stop.IsCancellationRequested, "final step cancellation"); }
         var wait = new PluginOperation(new PluginStep { kind = "wait", value = "3000" }, null, null);
+        using (var launching = new System.Threading.CancellationTokenSource()) {
+            var gate = new System.Threading.Tasks.TaskCompletionSource<bool>();
+            var progress = new List<int>();
+            var launch = PluginFlow.ExecuteAsync(new[] { open, open }, _ => gate.Task, launching.Token,
+                onStep: progress.Add);
+            Check(!launch.IsCompleted && progress.SequenceEqual(new[] { 0 }), "wait for first application before advancing");
+            launching.Cancel();
+            gate.SetResult(true);
+            try {
+                launch.GetAwaiter().GetResult();
+                throw new Exception("launch ignored cancellation");
+            } catch (OperationCanceledException) {
+                Check(launch.IsCanceled && progress.Count == 1, "stop while application starts");
+            }
+        }
         using var waiting = new System.Threading.CancellationTokenSource();
         var task = PluginFlow.Execute(new[] { wait, open }, _ => throw new Exception("unexpected dispatch"), waiting.Token);
         waiting.Cancel();
