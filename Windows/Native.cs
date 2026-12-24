@@ -16,6 +16,7 @@ namespace OrbitRing
     {
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInputInfo info);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr window, int index);
         [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetWindowLong(IntPtr window, int index, int value);
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insert, int x, int y, int w, int h, uint flags);
@@ -36,6 +37,15 @@ namespace OrbitRing
 
         [StructLayout(LayoutKind.Sequential)]
         private struct Rect { public int Left, Top, Right, Bottom; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LastInputInfo { public uint Size, Time; }
+
+        public static uint? LastInputTime()
+        {
+            var info = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
+            return GetLastInputInfo(ref info) ? info.Time : (uint?)null;
+        }
 
         public static bool Pressed(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
         public static void MakePassive(IntPtr hwnd) =>
@@ -245,6 +255,7 @@ namespace OrbitRing
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string name);
 
         private readonly DispatcherTimer timer = new DispatcherTimer();
+        private readonly TriggerPolling polling = new TriggerPolling(Native.LastInputTime);
         private readonly Settings settings;
         private readonly CuePlayer audio;
         private readonly Func<bool> blocked;
@@ -300,7 +311,7 @@ namespace OrbitRing
         public void Refresh()
         {
             if (disposed) return;
-            int ms = WheelMotion.PollMilliseconds(settings.paused || sessionLocked || sleeping, held, settings.quickFlick);
+            int ms = PollInterval();
             if (ms == 0) {
                 timer.Stop();
                 ReleaseHooks();
@@ -315,9 +326,17 @@ namespace OrbitRing
                 interrupted = held = Native.Pressed(Keys[settings.trigger]);
                 heldTrigger = Keys[settings.trigger];
             }
+            SetInterval(ms);
+            if (!timer.IsEnabled) timer.Start();
+        }
+
+        private int PollInterval() => polling.Interval(settings.paused || sessionLocked || sleeping,
+            held, settings.quickFlick, settings.delay, unchecked((uint)Environment.TickCount));
+
+        private void SetInterval(int ms)
+        {
             var interval = TimeSpan.FromMilliseconds(ms);
             if (interval != timer.Interval) timer.Interval = interval;
-            if (!timer.IsEnabled) timer.Start();
         }
 
         private void BeginFlick()
@@ -348,7 +367,10 @@ namespace OrbitRing
         {
             int trigger = Keys[settings.trigger];
             bool down = Native.Pressed(trigger);
-            if (!held && !down) return;
+            if (!held && !down) {
+                if (!settings.quickFlick && settings.delay >= 200) SetInterval(PollInterval());
+                return;
+            }
             if (held && interrupted && down && overlay == null && keyHook == IntPtr.Zero && mouseHook == IntPtr.Zero) return;
             if (held && trigger != heldTrigger) interrupted = true;
             if (down && !held) {

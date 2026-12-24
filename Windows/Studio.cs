@@ -374,7 +374,6 @@ namespace OrbitRing
         private void Rename()
         {
             var box = Input(model.Active.name, _ => {}, 310);
-            box.MaxLength = 24;
             var dialog = new Window { Title = "重命名方案", Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 ResizeMode = ResizeMode.NoResize, Width = 385, Height = 185, Content = new StackPanel {
                     Margin = new Thickness(23), Children = { box }
@@ -382,7 +381,15 @@ namespace OrbitRing
             box.SelectAll();
             ((StackPanel)dialog.Content).Children.Add(Gap(Button("保存", () => {
                 var value = box.Text.Trim();
-                if (value.Length == 0 || model.profiles.Any(p => p != model.Active && p.name == value)) return;
+                if (value.Length == 0 || !ProfileText.Fits(value, ProfileText.NameLimit)) {
+                    MessageBox.Show(dialog, "请输入有效的方案名，最多 24 个字符。组合表情可能占多个字符。", "重命名方案");
+                    return;
+                }
+                if (model.profiles.Any(p => p != model.Active &&
+                    StringComparer.OrdinalIgnoreCase.Equals(p.name.Normalize(), value.Normalize()))) {
+                    MessageBox.Show(dialog, "此名称已被使用。", "重命名方案");
+                    return;
+                }
                 model.Active.name = value; dialog.DialogResult = true;
             }, true), 16));
             modal = true;
@@ -397,6 +404,7 @@ namespace OrbitRing
                 if (file.ShowDialog(this) != true) return;
                 if (new FileInfo(file.FileName).Length > 512 * 1024) throw new InvalidDataException("文件过大。");
                 var profile = Archive.Import(File.ReadAllBytes(file.FileName));
+                profile.name = ProfileText.UniqueName(profile.name, model.profiles);
                 int pending = profile.All.Count(a => a.kind == "unassigned");
                 var text = new StringBuilder("导入「" + profile.name + "」为独立副本？\n不会自动切换或执行。\n\n");
                 foreach (var item in profile.All)
@@ -412,9 +420,6 @@ namespace OrbitRing
                     Gap(Button("导入副本", () => confirm.DialogResult = true, true), 0, 8)), 15));
                 confirm.Content = column;
                 if (confirm.ShowDialog() != true) return;
-                string basis = profile.name.Length > 18 ? profile.name.Substring(0, 18).TrimEnd() : profile.name;
-                if (basis.Length > 0 && char.IsHighSurrogate(basis[basis.Length-1])) basis = basis.Substring(0, basis.Length-1);
-                for (int n = 2; model.profiles.Any(p => p.name == profile.name); ++n) profile.name = basis + " (" + n + ")";
                 model.profiles.Add(profile); model.current = model.profiles.Count - 1;
                 Reset(); Note("已导入「" + profile.name + "」，默认轮盘未改变。待配置 " + pending + " 项。");
             } catch (Exception ex) { MessageBox.Show(this, ex.Message, "导入失败"); }

@@ -20,8 +20,34 @@ namespace OrbitRing
             double threshold = Math.Max(80, size * .28);
             return dx * dx + dy * dy >= threshold * threshold;
         }
+    }
 
-        public static int PollMilliseconds(bool paused, bool held, bool quick) =>
-            paused ? 0 : held || quick ? 16 : 32;
+    // Only back off ordinary long holds. A fast flick can finish between two idle ticks.
+    internal sealed class TriggerPolling
+    {
+        private readonly Func<uint?> lastInput;
+        private uint? sampledAt;
+        private bool idle;
+
+        public TriggerPolling(Func<uint?> lastInput) { this.lastInput = lastInput; }
+
+        public int Interval(bool paused, bool held, bool quick, int delay, uint now)
+        {
+            if (paused || held || quick || delay < 200) {
+                sampledAt = null;
+                idle = false;
+                return paused ? 0 : held || quick ? 16 : 32;
+            }
+
+            // Sample at most once a second while active and four times a second while idle.
+            // A trigger press always takes priority. Both timestamps wrap at 32 bits.
+            if (!sampledAt.HasValue || unchecked(now - sampledAt.Value) >= (idle ? 250u : 1000u)) {
+                sampledAt = now;
+                uint? last = lastInput();
+                uint age = last.HasValue ? unchecked(now - last.Value) : 0;
+                idle = age >= 30000 && age <= int.MaxValue;
+            }
+            return idle ? 64 : 32;
+        }
     }
 }

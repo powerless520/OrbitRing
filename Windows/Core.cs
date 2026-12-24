@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
@@ -156,6 +157,62 @@ namespace OrbitRing
         }
     }
 
+    internal static class ProfileText
+    {
+        public const int NameLimit = 24;
+        public const int LabelLimit = 128;
+
+        // Count NFC Unicode scalars, preserving the original spelling in the archive.
+        public static bool Fits(string text, int limit)
+        {
+            if (text == null) return false;
+            string normalized;
+            try { normalized = text.Normalize(); }
+            catch (ArgumentException) { return false; }
+            for (int i = 0; i < normalized.Length; i++) {
+                char c = normalized[i];
+                if (--limit < 0 || char.IsControl(c) || c == '\u2028' || c == '\u2029') return false;
+                if (CharUnicodeInfo.GetUnicodeCategory(normalized, i) == UnicodeCategory.Format &&
+                    c != '\u200c' && c != '\u200d') return false;
+                if (char.IsHighSurrogate(c)) i++;
+            }
+            return true;
+        }
+
+        // Framework 4.8 can report text-element boundaries inside newer emoji sequences.
+        private static bool CanCut(string text, int at)
+        {
+            if (at == 0 || at == text.Length) return true;
+            if (text[at] == '\u200d' || text[at - 1] == '\u200d') return false;
+            int next = char.ConvertToUtf32(text, at);
+            if (next >= 0x1F3FB && next <= 0x1F3FF) return false;
+            if (next < 0x1F1E6 || next > 0x1F1FF) return true;
+            // Regional indicators pair from the start of each run.
+            int preceding = 0;
+            for (int i = at - 2; i >= 0 && char.IsSurrogatePair(text, i); i -= 2) {
+                int code = char.ConvertToUtf32(text, i);
+                if (code < 0x1F1E6 || code > 0x1F1FF) break;
+                preceding++;
+            }
+            return preceding % 2 == 0;
+        }
+
+        public static string UniqueName(string original, IEnumerable<Profile> existing)
+        {
+            var names = new HashSet<string>(existing.Select(p => p.name.Normalize()), StringComparer.OrdinalIgnoreCase);
+            string basis = original.Trim();
+            string candidate = basis;
+            for (int n = 2; names.Contains(candidate.Normalize()); n++) {
+                string suffix = " (" + n + ")";
+                int end = Fits(basis, NameLimit - suffix.Length) ? basis.Length :
+                    StringInfo.ParseCombiningCharacters(basis).Last(start =>
+                        CanCut(basis, start) && Fits(basis.Substring(0, start), NameLimit - suffix.Length));
+                candidate = basis.Substring(0, end).TrimEnd() + suffix;
+            }
+            return candidate;
+        }
+    }
+
     [DataContract]
     internal sealed class Profile
     {
@@ -196,10 +253,15 @@ namespace OrbitRing
 
         public void Validate(bool imported)
         {
-            if (string.IsNullOrWhiteSpace(name) || name.Length > 48 || name.Any(char.IsControl))
+            // Keep older local settings readable even when their names exceed the portable limit.
+            if (string.IsNullOrWhiteSpace(name) || !ValidText(name, imported, ProfileText.NameLimit, 48))
                 throw new InvalidDataException("方案名称无效。");
             ValidateItems(actions, false, imported);
         }
+
+        private static bool ValidText(string text, bool imported, int limit, int localLimit) =>
+            (!imported && text != null && text.Length <= localLimit && !text.Any(char.IsControl)) ||
+            ProfileText.Fits(text, limit);
 
         private static void ValidateItems(List<Sector> items, bool nested, bool imported)
         {
@@ -209,8 +271,8 @@ namespace OrbitRing
                 Guid guid;
                 if (item == null || !Guid.TryParse(item.id, out guid) || !seen.Add(guid) ||
                     string.IsNullOrEmpty(item.kind) || item.kind.Length > 40 ||
-                    item.name == null || item.name.Length > 128 || item.name.Any(char.IsControl) ||
-                    item.symbol == null || item.symbol.Length > 128 || item.symbol.Any(char.IsControl) ||
+                    !ValidText(item.name, imported, ProfileText.LabelLimit, 128) ||
+                    !ValidText(item.symbol, imported, ProfileText.LabelLimit, 128) ||
                     item.target == null || Encoding.UTF8.GetByteCount(item.target) > 8192 || item.target.Any(char.IsControl))
                     throw new InvalidDataException("分区内容无效。");
                 if (item.kind == "group" && !nested) ValidateItems(item.children, true, imported);
@@ -247,8 +309,8 @@ namespace OrbitRing
             profile.Validate(false);
             if (profile.All.Any(item => item.kind != "unassigned" && item.kind != "plugin" && item.InvalidReason != null))
                 throw new InvalidDataException("请先完善方案中的目标地址。");
-            if (profile.name.Length > 24) throw new InvalidDataException("跨平台方案名最多 24 个字符。");
             var share = new Profile(profile.name, profile.actions.Select(item => item.Portable()).ToList());
+            share.Validate(true);
             var data = Json.Write(new Archive { profile = share });
             if (data.Length > 512 * 1024) throw new InvalidDataException("导出文件超过 512 KB。");
             return data;
