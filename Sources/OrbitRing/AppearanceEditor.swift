@@ -258,8 +258,7 @@ struct MiniWheel: View {
                     .overlay(shape.stroke(paint.border(index == 0), lineWidth: 0.65))
                     .overlay {
                         if items.indices.contains(index) {
-                            Image(systemName: items[index].displaySymbol).font(.system(size: size * 0.094))
-                                .foregroundStyle(paint.icon(index == 0))
+                            SectorIconView(action: items[index], size: size * 0.094, tint: paint.icon(index == 0), weight: .regular)
                                 .offset(x: size * 0.33 * cos(angle), y: size * 0.33 * sin(angle))
                         }
                     }

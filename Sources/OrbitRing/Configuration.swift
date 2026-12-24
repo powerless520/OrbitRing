@@ -176,9 +176,26 @@ struct Configuration: Codable, Equatable {
         return config
     }
 
-    func save(to defaults: UserDefaults = .standard) {
-        if let encoded = try? JSONEncoder().encode(self) {
-            defaults.set(encoded, forKey: Self.storageKey)
+    var customIconIDs: Set<UUID> {
+        var ids = Set<UUID>()
+        for profile in profiles {
+            for action in profile.actions {
+                if let id = action.customIconID { ids.insert(id) }
+                for child in action.children ?? [] {
+                    if let id = child.customIconID { ids.insert(id) }
+                }
+            }
+        }
+        return ids
+    }
+
+    func save(to defaults: UserDefaults = .standard, retiring prior: Set<UUID> = [],
+              icons: SectorIconLibrary = .standard) {
+        guard let encoded = try? JSONEncoder().encode(self) else { return }
+        defaults.set(encoded, forKey: Self.storageKey)
+        // A duplicate profile can still use the same image, even in a collapsed submenu.
+        if !prior.isEmpty {
+            for id in prior.subtracting(customIconIDs) { icons.remove(id) }
         }
     }
 

@@ -131,6 +131,9 @@ struct ProfileArchive: Codable {
             return RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol)
         }
         var result = item
+        // Never serialize a local thumbnail reference or resolve one supplied by an archive.
+        result.customIconID = nil
+        if result.iconMode == .custom { result.iconMode = .minimal }
         if !item.kind.needsTarget {
             result.target = ""
         } else if !home.isEmpty, [.application, .folder, .terminal].contains(item.kind),

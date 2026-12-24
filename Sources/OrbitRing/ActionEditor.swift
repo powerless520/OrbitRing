@@ -110,12 +110,6 @@ private struct ActionFields: View {
     @State private var replaceWith: ActionKind?
     enum Field { case name, target }
 
-    private let symbols = [
-        "camera.viewfinder", "folder", "terminal", "safari", "doc.on.clipboard", "tray.and.arrow.down",
-        "app", "globe", "square.stack.3d.up", "trash", "house", "star",
-        "bolt", "paperplane", "music.note", "pencil", "message", "gearshape"
-    ]
-
     var body: some View {
         VStack(alignment: .leading, spacing: action.kind == .window ? 14 : 18) {
             VStack(alignment: .leading, spacing: 8) {
@@ -169,7 +163,7 @@ private struct ActionFields: View {
                 }
                 .alert(item: $replaceWith) { kind in
                     Alert(title: Text("移除当前二级轮盘？"), message: Text("改为「\(kind.title)」会同时移除全部子分区。"),
-                          primaryButton: .destructive(Text("更换动作")) { action = RingAction(id: action.id, kind: kind) },
+                          primaryButton: .destructive(Text("更换动作")) { action = action.rebound(to: RingAction(id: action.id, kind: kind)) },
                           secondaryButton: .cancel(Text("取消")))
                 }
                 if !action.kind.needsTarget && ![.browser, .keyPress, .window].contains(action.kind) {
@@ -225,9 +219,12 @@ private struct ActionFields: View {
                     Spacer()
                     if action.kind == .window {
                         Button { choosingIcon = true } label: {
-                            Label("更改图标", systemImage: action.displaySymbol)
+                            HStack(spacing: 5) {
+                                SectorIconView(action: action, size: 13, tint: .accent)
+                                Text("更改图标")
+                            }
                         }.buttonStyle(.link).font(.system(size: 12))
-                            .popover(isPresented: $choosingIcon) { icons.frame(width: 290).padding(14) }
+                            .popover(isPresented: $choosingIcon) { SectorIconPicker(action: $action).frame(width: 290).padding(14) }
                     }
                 }
                 HStack {
@@ -243,41 +240,7 @@ private struct ActionFields: View {
                     }
                 }.inputFrame(focused == .name)
             }
-            if action.kind != .window { icons }
-        }
-    }
-
-    private var icons: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                fieldTitle("图标")
-                Spacer()
-                if !action.symbol.isEmpty && action.symbol != action.kind.symbol {
-                    Button("默认图标") { action.symbol = "" }
-                        .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Color.accent)
-                }
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 6), spacing: 9) {
-                ForEach(symbols, id: \.self) { symbol in
-                    let chosen = action.displaySymbol == symbol
-                    Button { action.symbol = symbol } label: {
-                        Image(systemName: symbol)
-                            .font(.system(size: 17, weight: .regular))
-                            .foregroundStyle(chosen ? Color.accent : Color(hex: 0x52536a))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 37)
-                            .background(chosen ? Color.accent.opacity(0.10) : Color.faint,
-                                        in: RoundedRectangle(cornerRadius: 8))
-                            .overlay {
-                                if chosen { RoundedRectangle(cornerRadius: 8).stroke(Color.accent, lineWidth: 1.5) }
-                            }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(symbol)
-                    .accessibilityAddTraits(chosen ? .isSelected : [])
-                }
-            }
+            if action.kind != .window { SectorIconPicker(action: $action).id(action.kind) }
         }
     }
 

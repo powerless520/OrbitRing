@@ -130,8 +130,8 @@ struct ProfilesView: View {
             let safe = current.name.components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")
             panel.nameFieldStringValue = portable ? "OrbitRing-\(safe)-portable.json" : "OrbitRing-\(safe).json"
             panel.prompt = "导出"
-            panel.message = portable ? "仅导出通用动作。显示名称和网址仍会保留，请在分享前检查内容。" :
-                "只导出当前轮盘。文件包含动作路径、网址和快捷指令名称，分享前请检查内容。"
+            panel.message = portable ? "只导出通用动作，不含自定义图片。分享前请检查名称和网址。" :
+                "自定义图片仅保存在本机。请检查动作路径、网址和快捷指令名称。"
             guard panel.runModal() == .OK, let url = panel.url else { return }
             try data.write(to: url, options: .atomic)
         } catch { self.error = error.localizedDescription }

@@ -4,20 +4,28 @@ import Foundation
 @MainActor
 final class ConfigurationSaver {
     private let queue = DispatchQueue(label: "OrbitRing.settings", qos: .utility)
-    private let save: @Sendable (Configuration) -> Void
+    private let save: @Sendable (Configuration, Set<UUID>) -> Void
+    private var priorIcons = Set<UUID>()
     private var pending: Configuration?
     private var timer: Timer?
     private var firstEdit: TimeInterval = 0
 
-    init(save: @escaping @Sendable (Configuration) -> Void = { $0.save() }) {
-        self.save = save
+    init() {
+        self.save = { value, prior in value.save(retiring: prior) }
+    }
+
+    init(save: @escaping @Sendable (Configuration) -> Void) {
+        self.save = { value, _ in save(value) }
     }
 
     static func delay(sinceFirstEdit elapsed: TimeInterval) -> TimeInterval {
         max(0, min(0.25, 1 - elapsed))
     }
 
-    func schedule(_ value: Configuration) {
+    func schedule(_ value: Configuration, replacing previous: Configuration? = nil) {
+        if let previous, previous.profiles != value.profiles {
+            priorIcons.formUnion(previous.customIconIDs)
+        }
         pending = value
         let now = ProcessInfo.processInfo.systemUptime
         if let timer {
@@ -39,7 +47,9 @@ final class ConfigurationSaver {
         timer = nil
         guard let value = pending else { return }
         pending = nil
-        queue.async { [save] in save(value) }
+        let prior = priorIcons
+        priorIcons = []
+        queue.async { [save] in save(value, prior) }
     }
 
     func finish() {
