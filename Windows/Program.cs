@@ -13,8 +13,8 @@ using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("OrbitRing")]
-[assembly: AssemblyVersion("2.5.3.0")]
-[assembly: AssemblyFileVersion("2.5.3.0")]
+[assembly: AssemblyVersion("2.6.0.0")]
+[assembly: AssemblyFileVersion("2.6.0.0")]
 
 namespace OrbitRing
 {
@@ -41,7 +41,7 @@ namespace OrbitRing
                 var app = new Program { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 if (test) return app.Smoke();
                 try { return app.Start() ? app.Run() : 0; }
-                catch (Exception error) { MessageBox.Show(error.Message, "OrbitRing"); return 1; }
+                catch (Exception error) { MessageBox.Show(error.GetBaseException().Message, "OrbitRing"); return 1; }
                 finally {
                     app.monitor?.Dispose();
                     app.saveTimer?.Stop();

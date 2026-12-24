@@ -9,11 +9,13 @@ case "${1:-}" in
     *) echo "Usage: ./build.sh [--universal]" >&2; exit 2 ;;
 esac
 
+./Scripts/build-core.sh "$@"
 slices=()
 for arch in "${architectures[@]}"; do
     echo "Compiling OrbitRing ($arch)"
     xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -O -whole-module-optimization \
         -target "$arch-apple-macosx14.0" -module-cache-path "$bin/ModuleCache" \
+        -I Core/include -L .build/orbit-core -lorbit_core -Xlinker -dead_strip \
         -module-name OrbitRing Sources/OrbitRing/*.swift -o "$bin/OrbitRing-$arch"
     slices+=("$bin/OrbitRing-$arch")
 done

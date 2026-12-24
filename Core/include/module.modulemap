@@ -1,0 +1,5 @@
+module COrbitCore {
+    header "orbit_core.h"
+    link "orbit_core"
+    export *
+}

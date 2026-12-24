@@ -1,0 +1,13 @@
+<Project>
+  <!-- Use Cargo's host library for local builds and .NET tests. The portable packager adds all Windows architectures. -->
+  <Target Name="CopyOrbitCore" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <OrbitRoot>$(MSBuildThisFileDirectory)../Core</OrbitRoot>
+      <OrbitLib Condition="$([MSBuild]::IsOSPlatform('Windows'))">orbit_core.dll</OrbitLib>
+      <OrbitLib Condition="$([MSBuild]::IsOSPlatform('OSX'))">liborbit_core.dylib</OrbitLib>
+      <OrbitLib Condition="$([MSBuild]::IsOSPlatform('Linux'))">liborbit_core.so</OrbitLib>
+    </PropertyGroup>
+    <Exec Command="cargo build --release --locked --offline --manifest-path &quot;$(OrbitRoot)/Cargo.toml&quot; --target-dir &quot;$(OrbitRoot)/target&quot;" />
+    <Copy SourceFiles="$(OrbitRoot)/target/release/$(OrbitLib)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

@@ -11,7 +11,7 @@ namespace OrbitRing
 {
     internal static class Product
     {
-        public const string Version = "2.5.3";
+        public const string Version = "2.6.0";
         public const string Releases = "https://github.com/powerless520/OrbitRing/releases/";
         public static Version ReleaseVersion(Uri location)
         {
@@ -523,62 +523,38 @@ namespace OrbitRing
 
     internal sealed class Aim
     {
-        public int Index = -1, Branch = -1, Child = -1;
-        private bool returnedToHub;
-        public long? OpenAt { get; private set; }
+        private OrbitState state = OrbitState.Empty;
+        private List<Sector> layout;
+        private uint groups;
+        public int Index { get => state.Root; set => state.Root = value; }
+        public int Branch { get => state.Branch; set => state.Branch = value; }
+        public int Child { get => state.Leaf; set => state.Leaf = value; }
+        public long? OpenAt => state.OpenAt < 0 ? (long?)null : (long)state.OpenAt;
 
-        private void Clear()
-        {
-            Index = Branch = Child = -1;
-            OpenAt = null;
-        }
+        public static double Bearing(int index, int count, int child, int children) =>
+            OrbitCore.orbit_bearing(index, count, child, children);
 
-        public static double Bearing(int index, int count, int child, int children)
-        {
-            double turns = (double)index / count;
-            if (child >= 0 && child < children) turns += (double)child / children;
-            return 2 * Math.PI * turns - Math.PI / 2;
-        }
-        public static int Direction(double dx, double dy, int count, int previous = -1, double diameter = 330)
-        {
-            var turn = (Math.Atan2(dy, dx) + Math.PI / 2) / (2 * Math.PI);
-            int next = ((int)Math.Floor(turn * count + 0.5) + count) % count;
-            if (previous < 0 || previous == next || previous >= count) return next;
-            double distance = Math.Abs(turn - Math.Floor(turn) - (double)previous / count);
-            distance = Math.Min(distance, 1 - distance) * 2 * Math.PI;
-            double buffer = Math.Min(Math.PI / 60, 4 / (diameter * Math.Sqrt(dx * dx + dy * dy)));
-            return distance < Math.PI / count + buffer ? previous : next;
-        }
+        public static int Direction(double dx, double dy, int count, int previous = -1, double diameter = 330) =>
+            OrbitCore.orbit_direction(dx * diameter, dy * diameter, count, previous);
 
-        public void Track(List<Sector> items, double dx, double dy, double distanceFromStart, bool bounded, long ms, double diameter = 330, bool shifted = false)
+        public void Track(List<Sector> items, double dx, double dy, double distanceFromStart, bool bounded,
+                          long ms, double diameter = 330, bool shifted = false)
         {
-            double radius = Math.Sqrt(dx * dx + dy * dy);
-            // Crossing into the hub cancels immediately. Require a small deliberate move to re-arm.
-            if (radius <= .17 && Index >= 0) returnedToHub = true;
-            if (distanceFromStart < (shifted ? 28 : 10) || radius <= .17 + (returnedToHub ? 4 / diameter : 0) ||
-                (bounded && radius > (Branch < 0 ? .50 : .79))) {
-                Clear();
-                return;
+            // The active overlay owns a fixed layout. Only child counts cross the ABI.
+            if (items != layout) {
+                groups = 0;
+                for (int i = 0; i < items.Count && i < 8; ++i) {
+                    if (items[i].kind != "group") continue;
+                    int n = items[i].children?.Count ?? 0;
+                    groups |= (uint)(n >= 3 && n <= 8 ? n : 15) << (4 * i);
+                }
+                if (layout != null) state = OrbitState.Empty;
+                layout = items;
             }
-            returnedToHub = false;
-            if (Branch >= 0 && radius >= .49) {
-                double a = 2 * Math.PI * Branch / items.Count;
-                Child = radius < .51 ? -1 : Direction(dx * Math.Cos(a) + dy * Math.Sin(a),
-                    dy * Math.Cos(a) - dx * Math.Sin(a), items[Branch].children.Count, Child, diameter);
-                return;
-            }
-            int next = Direction(dx, dy, items.Count, Index, diameter);
-            bool group = items[next].kind == "group";
-            if (group && radius > .5) { Clear(); return; }
-            Child = -1;
-            if (next != Index) {
-                Index = next;
-                Branch = -1;
-                OpenAt = group ? (long?)(ms + 250) : null;
-            } else if (OpenAt.HasValue && ms >= OpenAt.Value) {
-                Branch = Index;
-                OpenAt = null;
-            }
+            uint bounds = (bounded ? 1u : 0u) | (shifted ? 2u : 0u);
+            state = OrbitCore.orbit_track(state, groups, items.Count, dx * diameter, dy * diameter,
+                                          diameter, distanceFromStart, ms, bounds);
+            if (state.Root < 0) layout = null;
         }
 
         public Sector Selected(List<Sector> items)
