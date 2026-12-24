@@ -1,6 +1,6 @@
 # OrbitRing for Windows · Preview
 
-Windows 10/11 桌面预览版，使用 .NET Framework 4.8 或更高版本。解压完整 ZIP，保留同目录中的配置文件和许可证，双击 `OrbitRing.exe`。无需管理员权限。二进制文件未进行 Authenticode 签名。
+Windows 10/11 桌面预览版，使用 .NET Framework 4.8 或更高版本。解压完整 ZIP，保留同目录中的配置文件、许可证和 `native` 文件夹，双击 `OrbitRing.exe`。无需管理员权限。二进制文件未进行 Authenticode 签名。
 
 - 新建的通用轮盘从正上方起顺时针为终端、选区截图、浏览器、主目录、下载。截图完成后按 Ctrl+V 粘贴。需要文件时可手动选择「截图存桌面」。已有方案保持原样，导入随包的 Five.orbitring.json 可添加新版布局。
 - 默认按住左 Alt 约 220 ms，移向目标，松键执行。回到中心、按 Esc、点击鼠标或使用其他组合键取消。
@@ -26,11 +26,13 @@ Windows 10/11 桌面预览版，使用 .NET Framework 4.8 或更高版本。解�
 - 插件只接受固定动作类型和常用目录，不运行插件脚本。访问网址会由浏览器向对应站点发起正常请求。替换相同 ID 的插件将清除旧绑定并停用。卸载插件会将引用它的分区标记为待配置。
 - 不读取剪贴板历史或选中的文字。按住触发键时只判断其他键鼠事件是否打断手势，不记录按键内容。「检查更新」仅在点击后查询公开 GitHub Release，不自动下载安装。
 
-开发时在仓库根目录运行以下命令。需要 .NET 8 SDK 和 .NET Framework 4.8 开发包或对应编译引用。
+使用便携包无需安装 Rust。v2.6 的 WPF 界面和系统监听保持原生实现，手势由随包的 Rust 动态库计算。请勿混用不同版本的 EXE 和 DLL。
+
+开发需要 .NET 8 SDK、.NET Framework 4.8 开发包、Rust stable（MSVC 工具链）、Windows SDK 与 Visual Studio C++ 构建工具。在仓库根目录运行以下命令。MSBuild 会自动构建本机的 Rust 动态库。
 
 ```powershell
 dotnet run --project Windows/Tests/Tests.csproj
-dotnet build Windows/OrbitRing.csproj -c Release
+dotnet build Windows/OrbitRing.csproj -c Release -o win-out
 ```
 
 Windows 验证工作流还会执行 `OrbitRing.exe --self-test`，使用默认示例绘制编辑器、打开并取消悬浮轮盘。自检不注册全局输入监听，不读写实际设置，不执行分区动作。
