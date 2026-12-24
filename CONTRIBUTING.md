@@ -1,6 +1,6 @@
 # 参与 OrbitRing
 
-欢迎报告问题、讨论新的轮盘动作、改进安装文档或提交代码。跨平台工作可先看[平台支持和移植计划](Docs/Platforms.md)。
+欢迎报告问题、讨论新的轮盘动作、改进安装文档或提交代码。跨平台工作可先看[平台支持与安装说明](Docs/Platforms.md)。
 
 ## 报告问题
 
@@ -14,12 +14,50 @@
 
 ## 本地开发
 
-1. Fork 仓库，从最新的 `master` 创建分支。用 Xcode 打开 `Package.swift` 或在项目目录使用命令行。
-2. 运行 `swift test`。修改动作、手势、方案格式时，请给对应行为添加测试。
-3. 运行 `./build.sh` 生成应用。通过「试用轮盘」检查指向、取消、屏幕边缘与二级分区。需要测试全局监听时，先退出其他版本，确保只有一份应用在运行。
-4. 提交前运行 `git diff --check`。在 Pull Request 中写明用户能感受到的变化、测试结果和未验证的平台。界面变更欢迎附上使用演示数据的截图。
+如果只想在本机运行，可以直接克隆仓库。准备提交改动时，请在自己的 Fork 中从最新的 `master` 创建分支。
 
-Windows 开发可参考 [Windows 构建说明](Docs/Platforms.md#windows)。修改方案格式时请运行两端测试，并使用 Shared 目录下的示例检查兼容性。
+### macOS
+
+使用 Xcode 打开 `Package.swift`，或安装含 Swift 5.9 及以上版本的命令行工具。系统翻译需要包含 Translation 框架的 Swift 6 工具链。
+
+```sh
+git clone https://github.com/powerless520/OrbitRing.git
+cd OrbitRing
+swift test
+./build.sh
+open OrbitRing.app
+```
+
+`./build.sh` 在项目根目录生成适用于本机架构的 `OrbitRing.app`。需要同时支持 Apple 芯片和 Intel 时，运行 `./build.sh --universal`。运行 `./Scripts/package-macos.sh` 可在 `dist/` 生成通用 DMG 和 SHA-256 校验文件。
+
+### Windows
+
+Windows 版使用 C#、WPF 和 .NET Framework 4.8。请按 [Windows 构建说明](Docs/Platforms.md#windows)运行核心测试、构建程序并生成便携包。
+
+### 代码导航
+
+Mac 代码位于 [Sources/OrbitRing](Sources/OrbitRing)，Windows 代码位于 [Windows](Windows)。以下是常用的入口文件。
+
+| 功能 | macOS | Windows |
+| --- | --- | --- |
+| 触发键和划选 | `TriggerMonitor.swift`、`Geometry.swift`、`WheelGesture.swift` | `Native.cs`、`Core.cs`、`WheelMotion.cs` |
+| 轮盘和动作编辑 | `WheelOverlay.swift`、`RingView.swift`、`ActionEditor.swift`、`Actions.swift` | `Wheel.cs`、`Studio.cs`、`Snip.cs` |
+| 设置、应用规则与浏览器 | `Configuration.swift`、`ConfigurationSaver.swift`、`ProfilesView.swift`、`BrowserCatalog.swift` | `Core.cs`、`SettingsWriter.cs`、`RulesView.cs` |
+| 方案交换 | `ProfileArchive.swift` | `Core.cs` 中的 `Archive` |
+| 主题与音效 | `Appearance.swift`、`ThemeArchive.swift`、`RingAudio.swift`、`SoundLibrary.swift` | `AppearanceView.cs`、`DialStyle.cs`、`Theme.cs`、`CuePlayer.cs` |
+| 插件管理 | `PluginManifest.swift`、`PluginLibrary.swift`、`PluginCenter.swift` | `Plugins.cs`、`PluginView.cs` |
+| 工作流编辑与试运行 | `WorkflowDraft.swift`、`WorkflowEditor.swift`、`WorkflowTrial.swift` | `WorkflowDraft.cs`、`WorkflowEditor.cs`、`WorkflowTrial.cs` |
+| 窗口管理 | `WindowLayout.swift`、`WindowManager.swift`、`WindowPicker.swift`、`WindowGuide.swift` | `Native.cs` |
+
+Mac 的快捷键录制和发送可从 `ChordRecorder.swift` 和 `KeySender.swift` 开始。划词相关逻辑见 `SelectionReader.swift` 和 `TextOperations.swift`，效率工具见 `Toolbox.swift` 和 `ClipboardHistory.swift`。
+
+## 提交改动
+
+1. 修改动作、手势或方案格式时，为对应行为添加测试。涉及跨平台文件时，用 [Shared](Shared) 中的示例检查两端能否互相读写。
+2. 通过「试用轮盘」检查指向、取消、屏幕边缘和二级分区。测试全局监听前先退出其他版本，只保留一份应用运行。
+3. 运行 `git diff --check`。在 Pull Request 中写明用户能感受到的变化、测试结果和未验证的平台。界面改动可附上使用演示数据的截图。
+
+发布版本时请参考[发布流程](Docs/Platforms.md#发布流程)。
 
 ## 许可
 
