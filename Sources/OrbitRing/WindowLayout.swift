@@ -182,18 +182,25 @@ struct WindowHistory<Key: Equatable> {
         let key: Key
         let original: CGRect
         let applied: CGRect
+        let maximized: Bool
     }
     private var records: [Record] = []
     var count: Int { records.count }
 
     func original(for key: Key) -> CGRect? { records.first { $0.key == key }?.original }
 
-    mutating func remember(_ key: Key, before: CGRect, after: CGRect) {
+    // Compare with the frame the app actually accepted, including size-constrained windows.
+    func isMaximized(_ key: Key, frame: CGRect) -> Bool {
+        guard let record = records.first(where: { $0.key == key }), record.maximized else { return false }
+        return WindowDesktop.matches(record.applied, frame)
+    }
+
+    mutating func remember(_ key: Key, before: CGRect, after: CGRect, maximized: Bool = false) {
         guard !WindowDesktop.matches(before, after) else { return }
         let old = records.first { $0.key == key }
         let original = old.flatMap { WindowDesktop.matches($0.applied, before) ? $0.original : nil } ?? before
         clear(key)
-        records.insert(Record(key: key, original: original, applied: after), at: 0)
+        records.insert(Record(key: key, original: original, applied: after, maximized: maximized), at: 0)
         if records.count > 32 { records.removeLast() }
     }
 

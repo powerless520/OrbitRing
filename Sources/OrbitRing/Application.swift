@@ -77,9 +77,12 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         #endif
         do {
             let store = ConfigurationStore(defaults: .standard)
-            guard let config = try store.open(confirm: confirmRecovery) else {
+            guard var config = try store.open(confirm: confirmRecovery) else {
                 NSApp.terminate(nil)
                 return
+            }
+            if config.upgradeFileSlots(), !store.save(config) {
+                throw CocoaError(.fileWriteUnknown)
             }
             model = AppModel(config: config)
         } catch {

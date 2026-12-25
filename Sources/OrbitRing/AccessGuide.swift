@@ -20,15 +20,15 @@ struct FirstPractice: View {
                 ZStack {
                     WheelBackdrop(theme: .classic)
                     RingView(config: model.config, items: model.items, size: 374,
-                             active: model.items.firstIndex { $0.target == "~/Downloads" }, mode: .editor)
+                             active: model.items.firstIndex { $0.primaryAction?.target == "~" }, mode: .editor)
                         .allowsHitTesting(false).accessibilityHidden(true)
                     Image(systemName: "cursorarrow")
                         .font(.system(size: 30, weight: .semibold))
                         .foregroundStyle(.white).shadow(color: Color.ink.opacity(0.45), radius: 2, y: 1)
-                        .offset(x: -80, y: -16).accessibilityHidden(true)
+                        .offset(x: -70, y: 92).accessibilityHidden(true)
                     VStack {
                         Spacer()
-                        Label("左上方的紫色区域就是「下载」", systemImage: "arrow.up.left")
+                        Label("左下方的紫色区域就是「文件」", systemImage: "arrow.down.left")
                             .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
                             .padding(.bottom, 42)
                     }
@@ -37,12 +37,12 @@ struct FirstPractice: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Label("新手练习", systemImage: "cursorarrow.motionlines")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.accent)
-                    Text("试着选中「下载」").font(.system(size: 29, weight: .bold)).padding(.top, 14)
+                    Text("试着选中「文件」").font(.system(size: 29, weight: .bold)).padding(.top, 14)
                     Text("不用授权，也不会真的打开文件夹。")
                         .font(.system(size: 14)).foregroundStyle(Color.secondaryInk).padding(.top, 9)
                     VStack(alignment: .leading, spacing: 18) {
                         step(1, "按住 ⌥ Option 键，等轮盘出现")
-                        step(2, "往左上方移动鼠标，指向「下载」")
+                        step(2, "往左下方移动鼠标，指向「文件」")
                         step(3, "松开按键，完成练习")
                     }
                     .padding(.vertical, 34)

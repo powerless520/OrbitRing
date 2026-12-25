@@ -103,6 +103,11 @@ struct RingAction: Codable, Identifiable, Equatable {
     var chord: KeyChord?
     var placement: WindowPlacement?
     var children: [RingAction]?
+    // Keep the release action attached to its child across reordering.
+    var primaryID: UUID?
+    var submenuDisabled: Bool?
+    var togglesMaximize: Bool?
+    var browserCommand: BrowserWheel.Command?
 
     init(id: UUID = UUID(), kind: ActionKind, name: String = "", symbol: String = "", target: String = "",
          browserID: String? = nil, terminalID: String? = nil, chord: KeyChord? = nil, placement: WindowPlacement? = nil) {
@@ -131,6 +136,9 @@ struct RingAction: Codable, Identifiable, Equatable {
         var copy = self
         copy.id = UUID()
         copy.children = children?.map { $0.duplicate() }
+        if let index = children?.firstIndex(where: { $0.id == primaryID }) {
+            copy.primaryID = copy.children?[index].id
+        }
         return copy
     }
 
@@ -184,6 +192,7 @@ struct RingAction: Codable, Identifiable, Equatable {
         RingAction(id: id, kind: .captureClipboard, name: "选区截图", symbol: "camera.viewfinder")
     }
 
+    // The shared Five template and older installations use these exact slots.
     static let defaults: [RingAction] = [
         RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB103")!, kind: .terminal, name: "终端"),
         clipboardShot(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB106")!),
@@ -299,7 +308,8 @@ struct RingAction: Codable, Identifiable, Equatable {
 
 @MainActor
 final class ActionRunner {
-    func run(_ action: RingAction, fromFinder: Bool = false, onError: @escaping (String) -> Void) {
+    func run(_ action: RingAction, fromFinder: Bool = false, onCapture: @escaping (CaptureFeedback) -> Void,
+             onError: @escaping (String) -> Void) {
         // Key presses require the live wheel's verified, still-focused destination.
         guard action.kind != .group else { return }
         if let message = action.validationMessage {
@@ -311,10 +321,11 @@ final class ActionRunner {
         case .unassigned:
             onError("此分区尚未配置。请打开轮盘编辑器选择本机动作。")
         case .screenshot, .captureClipboard:
-            capture(toClipboard: action.kind == .captureClipboard, onError: onError)
+            capture(toClipboard: action.kind == .captureClipboard, notify: onCapture, onError: onError)
         case .shortcut:
-            launch("/usr/bin/shortcuts", arguments: ["run", action.value],
-                   failure: "运行失败，请检查快捷指令「\(action.value)」的名称和权限。", onError: onError)
+            launch("/usr/bin/shortcuts", arguments: ["run", action.value], onError: onError) { status in
+                if status != 0 { onError("运行失败，请检查快捷指令「\(action.value)」的名称和权限。") }
+            }
         default:
             Task {
                 do {
@@ -367,37 +378,76 @@ final class ActionRunner {
         }
     }
 
-    private func capture(toClipboard: Bool, onError: @escaping (String) -> Void) {
+    private func capture(toClipboard: Bool, notify: @escaping (CaptureFeedback) -> Void, onError: @escaping (String) -> Void) {
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
             onError("请在「系统设置 → 隐私与安全性 → 屏幕与系统录音」允许 OrbitRing 录制屏幕，再重新打开应用。")
             return
         }
-        // -d lets the system present real capture errors. Esc can return a nonzero status, too.
-        var arguments = ["-i", "-d", "-x"]
+        // Use the captured PNG for both outputs without reading other apps' clipboard data.
+        let temporary: URL?
+        let destination: URL
         if toClipboard {
-            arguments.append("-c")
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+            } catch {
+                notify(.notice("无法创建截图临时目录，请检查可用空间"))
+                return
+            }
+            temporary = directory
+            destination = directory.appendingPathComponent("capture.png")
         } else {
+            temporary = nil
             let timestamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true)
                 .timeSeparator(.omitted))
-            let file = URL.desktopDirectory.appendingPathComponent("截图 \(timestamp).png")
-            arguments.append(file.path)
+            destination = URL.desktopDirectory.appendingPathComponent("截图 \(timestamp).png")
         }
-        launch("/usr/sbin/screencapture", arguments: arguments, failure: nil, onError: onError)
+        func cleanup() {
+            if let temporary { try? FileManager.default.removeItem(at: temporary) }
+        }
+        let previousChange = NSPasteboard.general.changeCount
+        launch("/usr/sbin/screencapture", arguments: ["-i", "-d", "-x", "-t", "png", destination.path], onError: { message in
+            cleanup()
+            notify(.notice(message))
+        }) { status in
+            defer { cleanup() }
+            // Esc can also return a nonzero status. Leave error dialogs to screencapture -d.
+            guard status == 0 else {
+                notify(.notice("截图已取消或未完成"))
+                return
+            }
+            guard let data = try? Data(contentsOf: destination),
+                  let image = NSBitmapImageRep(data: data)?.cgImage else {
+                // Control redirects the system tool to the clipboard instead of the requested file.
+                if NSPasteboard.general.changeCount != previousChange,
+                   NSPasteboard.general.availableType(from: [.png, .tiff]) != nil {
+                    notify(.notice("截图已复制到剪贴板，按 ⌘V 粘贴"))
+                } else {
+                    notify(.notice("未能读取截图，请检查保存位置或重新框选"))
+                }
+                return
+            }
+            if toClipboard {
+                let copied = CaptureFeedback.copyPNG(data)
+                notify(.preview(image, copied ? "已复制到剪贴板" : "复制失败，点此重试", copied))
+            } else {
+                notify(.preview(image, "已保存到桌面", true))
+            }
+        }
     }
 
-    private func launch(_ executable: String, arguments: [String], failure: String?,
-                        onError: @escaping (String) -> Void) {
+    private func launch(_ executable: String, arguments: [String], onError: @escaping (String) -> Void,
+                        completion: @escaping (Int32) -> Void) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
-        if let failure {
-            process.terminationHandler = { finished in
-                guard finished.terminationStatus != 0 else { return }
-                DispatchQueue.main.async { onError(failure) }
-            }
+        process.terminationHandler = { finished in
+            let status = finished.terminationStatus
+            DispatchQueue.main.async { completion(status) }
         }
         do {
             try process.run()

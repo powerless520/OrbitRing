@@ -119,7 +119,7 @@ struct RingView: View {
     var body: some View {
         ZStack {
             if config.look.usesBlur(reduceTransparency: reduceTransparency) {
-                let diameter = (branch == nil ? size : WheelGesture.diameter(size, items: items)) * 0.96
+                let diameter = size * 0.96
                 Group {
                     if mode == .editor {
                         Circle().fill(.ultraThinMaterial)
@@ -157,19 +157,19 @@ struct RingView: View {
 
     private func outerRing(_ actions: [RingAction], parent: Int) -> some View {
         let extent = WheelGesture.diameter(size, items: items)
-        let phase = Double(parent) * 2 * .pi / Double(count)
+        let fan = SubmenuFan(parent: parent, roots: count, count: actions.count)
         return ZStack {
             ForEach(Array(actions.enumerated()), id: \.element.id) { i, item in
                 let selected = leaf == i
-                let angle = phase + RingGeometry.angle(i, count: actions.count)
-                let shape = Petal(angle: angle, count: actions.count, inset: selected ? 0 : 4,
+                let angle = fan.angle(i)
+                let shape = Petal(angle: angle, count: SubmenuFan.slots, inset: selected ? 0 : 4,
                                   innerRatio: 0.51 * size/extent)
                 SectorSurface(path: shape, paint: paint, selected: selected, outer: true)
                     .overlay {
                         VStack(spacing: 4) {
                             SectorIconView(action: item, size: size * 0.061, tint: paint.icon(selected))
                             Text(item.displayName).font(.system(size: max(11, size * 0.036), weight: .medium))
-                                .frame(width: size * 0.235).lineLimit(1).minimumScaleFactor(0.75)
+                                .frame(width: size * 0.20).lineLimit(1).minimumScaleFactor(0.7)
                         }
                         .foregroundStyle(paint.label(selected))
                         .scaleEffect(selected && !reduceMotion ? 1.06 : 1)
@@ -209,7 +209,7 @@ struct RingView: View {
                 .offset(offset)
             }
             .overlay {
-                if item.kind == .group {
+                if item.kind == .group, item.primaryAction == nil {
                     Image(systemName: "chevron.up")
                         .font(.system(size: size * 0.033, weight: .bold))
                         .foregroundStyle(paint.label(selected).opacity(0.9))
@@ -238,8 +238,9 @@ struct RingView: View {
             Circle().inset(by: 4).stroke(paint.border(false), lineWidth: 1)
             if let active {
                 let children = items.indices.contains(active) ? (items[active].children?.count ?? 0) : 0
-                let sweep = 0.36 / Double(leaf != nil && children > 0 ? children : count)
-                let bearing = RingGeometry.bearing(active, count: count, leaf: leaf, children: children)
+                let fan = SubmenuFan(parent: active, roots: count, count: children)
+                let sweep = 0.36 / Double(leaf == nil ? count : SubmenuFan.slots)
+                let bearing = leaf.map(fan.angle) ?? RingGeometry.angle(active, count: count)
                 Circle().inset(by: 4)
                     .trim(from: 0.5 - sweep, to: 0.5 + sweep)
                     .stroke(paint.theme == .neon ? paint.glow : palette.0, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
@@ -258,6 +259,13 @@ struct RingView: View {
                         .tracking(config.trigger.glyph.count > 1 ? 0 : 1.3)
                         .lineLimit(1).minimumScaleFactor(0.55).frame(width: size * 0.25)
                         .font(.system(size: size * 0.026, weight: .bold, design: .rounded))
+                        .foregroundStyle(paint.centerDetail)
+                } else if let item = pointedItem, let primary = item.primaryAction {
+                    Text(primary.displayName)
+                        .font(.system(size: max(11, size * 0.039), weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.8).frame(width: size * 0.25)
+                    Text(!item.hasSubmenu ? "松开执行" : branch == nil ? "停留展开" : "滑向外圈")
+                        .font(.system(size: max(10, size * 0.031), weight: .medium))
                         .foregroundStyle(paint.centerDetail)
                 } else {
                     if let chord = pointedItem?.chord, chord.isValid {

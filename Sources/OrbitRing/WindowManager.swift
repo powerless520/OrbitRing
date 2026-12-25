@@ -154,6 +154,7 @@ struct WindowPlan {
     let desktop: WindowDesktop
     let frame: CGRect
     let original: CGRect?
+    var maximized = false
 
     func destination(_ placement: WindowPlacement) throws -> CGRect {
         try desktop.destination(placement, window: frame, original: original)
@@ -188,8 +189,10 @@ final class WindowManager {
         if preview { return WindowPlan.demo(at: point) }
         do {
             let window = try FocusedWindow(app)
-            let layout = WindowPlan(desktop: .current(), frame: try window.frame(),
-                                    original: history.original(for: window.key))
+            let frame = try window.frame()
+            let layout = WindowPlan(desktop: .current(), frame: frame,
+                                    original: history.original(for: window.key),
+                                    maximized: history.isMaximized(window.key, frame: frame))
             current = window
             plan = layout
             return layout
@@ -232,7 +235,8 @@ final class WindowManager {
                 if placement == .restore && WindowDesktop.matches(destination, final) {
                     history.clear(target.key)
                 } else if placement != .restore {
-                    history.remember(target.key, before: snapshot.frame, after: final)
+                    history.remember(target.key, before: snapshot.frame, after: final,
+                                     maximized: placement == .maximize)
                 }
                 if !WindowDesktop.matches(final, destination) { notify("应用限制了窗口尺寸或位置，已尽量贴合。") }
             } catch {

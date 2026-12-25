@@ -122,7 +122,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     func move(to point: NSPoint) {
         guard panel != nil, let config, var state = gesture else { return }
         let previous = aim
-        state.track(point, time: ProcessInfo.processInfo.systemUptime)
+        state.trackOnScreen(point, time: ProcessInfo.processInfo.systemUptime)
         gesture = state
         if previous != state.aim {
             aim = state.aim
@@ -154,8 +154,8 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     func release(at point: NSPoint, previewClick: Bool = false) {
         // Resolve the final pointer position without drawing a frame or playing a second hover cue.
         guard var released = gesture else { return }
-        released.track(point, time: ProcessInfo.processInfo.systemUptime)
-        if previewClick, released.aim.target(in: released.items)?.kind == .group {
+        released.trackOnScreen(point, time: ProcessInfo.processInfo.systemUptime)
+        if previewClick, released.selection == nil, released.aim.target(in: released.items)?.kind == .group {
             move(to: point)
             return
         }
@@ -165,6 +165,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     func dismiss() { close(with: nil) }
 
     func notice(_ message: String) { guide.notice(message) }
+    func hideNotice() { guide.hide() }
 
     func windowDidResignKey(_ notification: Notification) {
         if isPreview { dismiss() }
@@ -220,7 +221,8 @@ private struct Stage: View {
                     .position(x: min(bounds.width - 215, max(215, point.x)),
                               y: below < bounds.height - 28 ? below : max(25, above))
             }
-            RingView(config: config, items: items, size: config.size, active: overlay.aim.root,
+            RingView(config: config, items: items, size: config.size,
+                     active: overlay.aim.outsideFan ? nil : overlay.aim.root,
                      mode: preview ? .preview : .live, branch: overlay.aim.branch,
                      leaf: overlay.aim.leaf, previewHeld: overlay.held, highlight: overlay.highlight)
                 .modifier(RingEntrance(look: config.look, live: !preview, instant: quick))

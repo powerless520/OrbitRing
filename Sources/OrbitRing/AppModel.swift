@@ -74,7 +74,9 @@ final class AppModel: ObservableObject {
     @Published var toast: String?
     private var dismissToast: DispatchWorkItem?
     private let runner = ActionRunner()
+    private let screenshotPreview = ScreenshotPreview()
     private let sender = KeySender()
+    private var browserTask: Task<Void, Never>?
     private let windows = WindowManager()
     private var localInputActive = false
     let audio: RingAudio
@@ -116,7 +118,7 @@ final class AppModel: ObservableObject {
         monitor.contextChanged = { [weak self] in self?.refreshSceneShortcuts() }
         monitor.layoutDiameter = { [weak self] bundle in
             guard let self, let profile = config.profile(for: bundle) else { return nil }
-            return WheelGesture.diameter(config.size, items: profile.actions)
+            return WheelGesture.diameter(config.size, items: profile.actions, expandBrowsers: true)
         }
         synchronize()
         monitor.start()
@@ -132,6 +134,7 @@ final class AppModel: ObservableObject {
         sceneShortcuts = nil
         plugins.cancel()
         tools.stop()
+        browserTask?.cancel()
         sender.cancel()
         overlay.dismiss()
         monitor.stop()
@@ -315,6 +318,7 @@ final class AppModel: ObservableObject {
     private func begin(at point: NSPoint, preview: Bool, quick: Bool = false,
                        releasedAt: NSPoint? = nil, holdingTrigger: Bool = false) {
         guard !overlay.isPreview && !localInputActive else { return }
+        browserTask?.cancel()
         sender.cancel()
         if preview {
             monitor.cancel()
@@ -336,7 +340,9 @@ final class AppModel: ObservableObject {
         }
         let target = !preview && profile.hasKeyPress ? KeySender.capture(front) : .unavailable
         let plan = profile.hasWindowPlacement ? windows.prepare(app: front, preview: preview, point: point) : nil
-        overlay.present(at: point, config: config, items: profile.actions, preview: preview, plan: plan,
+        let screens = plan?.desktop.screens.count ?? NSScreen.screens.count
+        let menu = profile.actions.map { $0.forPresentation(plan: plan, displays: screens) }
+        overlay.present(at: point, config: config, items: menu, preview: preview, plan: plan,
                         quick: quick, releasedAt: releasedAt, holdingTrigger: holdingTrigger) { [weak self] action in
             guard let self else { return }
             defer { windows.clearTarget() }
@@ -372,8 +378,25 @@ final class AppModel: ObservableObject {
                         KeySender.openPrivacySettings()
                     }
                 }
+            } else if let action, action.kind == .browser, let command = action.browserCommand {
+                runBrowser(action, command: command)
             } else if let action {
                 run(action, fromFinder: front?.bundleIdentifier == "com.apple.finder")
+            }
+        }
+    }
+
+    func runBrowser(_ action: RingAction, command: BrowserWheel.Command) {
+        browserTask?.cancel()
+        sender.cancel()
+        browserTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await command.perform(action, sender: sender, trigger: config.trigger) { [weak self] message in
+                    self?.overlay.notice(message)
+                }
+            } catch {
+                if !Task.isCancelled { overlay.notice(error.localizedDescription) }
             }
         }
     }
@@ -404,19 +427,29 @@ final class AppModel: ObservableObject {
             DispatchQueue.main.async { [weak self] in self?.showTool?(section) }
             return
         }
-        // Give the compositor a frame to clear the overlay before interactive capture.
-        let delay: TimeInterval = [.screenshot, .captureClipboard].contains(action.kind) ? 0.10 : 0
+        // Clear the last banner before a repeated capture, including quick flicks.
+        let isCapture = action.kind == .screenshot || action.kind == .captureClipboard
+        if isCapture {
+            screenshotPreview.dismiss()
+            overlay.hideNotice()
+        }
+        let delay: TimeInterval = isCapture ? 0.10 : 0
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            self?.runner.run(action, fromFinder: fromFinder) { [weak self] message in
+            self?.runner.run(action, fromFinder: fromFinder, onCapture: { [weak self] result in
+                switch result {
+                case .notice(let message): self?.overlay.notice(message)
+                case .preview(let image, let status, let success):
+                    self?.screenshotPreview.present(image, status: status, success: success)
+                }
+            }) { [weak self] message in
                 NSApp.activate(ignoringOtherApps: true)
                 let alert = NSAlert()
                 alert.messageText = "未能执行「\(action.displayName)」"
                 alert.informativeText = message
                 alert.alertStyle = .warning
-                let privacy = [.screenshot, .captureClipboard].contains(action.kind)
-                if privacy { alert.addButton(withTitle: "打开屏幕录制设置") }
+                if isCapture { alert.addButton(withTitle: "打开屏幕录制设置") }
                 alert.addButton(withTitle: "好")
-                if alert.runModal() == .alertFirstButtonReturn && privacy {
+                if alert.runModal() == .alertFirstButtonReturn && isCapture {
                     self?.openPrivacy(screen: true)
                 }
             }
@@ -517,7 +550,13 @@ final class AppModel: ObservableObject {
             if selected >= newValue.count { selected = max(0, newValue.count - 1) }
             let index = profileIndex
             if let group = parentIndex {
-                config.profiles[index].actions[group].children = newValue
+                var updated = config.profiles[index].actions[group]
+                updated.children = newValue
+                if updated.primaryAction == nil {
+                    updated.primaryID = nil
+                    updated.submenuDisabled = nil
+                }
+                config.profiles[index].actions[group] = updated
             } else { config.profiles[index].actions = newValue }
         }
     }
@@ -678,7 +717,7 @@ final class AppModel: ObservableObject {
         selected = 0
         parentID = nil
         let index = profileIndex
-        config.profiles[index].actions = RingAction.defaults.map { $0.duplicate() }
+        config.profiles[index].actions = RingAction.dailyDefaults.map { $0.duplicate() }
         showToast("当前轮盘已恢复默认分区")
     }
 
@@ -839,7 +878,7 @@ enum Preset: String, CaseIterable, Identifiable {
     func items(copying profile: WheelProfile) -> [RingAction] {
         switch self {
         case .copy: return profile.actions.map { $0.duplicate() }
-        case .original: return RingAction.defaults.map { $0.duplicate() }
+        case .original: return RingAction.dailyDefaults.map { $0.duplicate() }
         case .editing: return KeyChord.editorActions()
         case .windows: return WindowPlacement.preset()
         case .productivity:

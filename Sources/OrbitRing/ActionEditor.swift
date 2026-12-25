@@ -97,7 +97,11 @@ struct ActionEditor: View {
                         Label("试用布局", systemImage: "macwindow")
                     }.buttonStyle(StudioButton()).help("预览目标区域，不移动真实窗口。")
                 } else {
-                    Button { model.run(selected) } label: {
+                    Button {
+                        if selected.kind == .browser {
+                            model.runBrowser(selected, command: model.parent == nil ? .newTab : selected.browserCommand ?? .activate)
+                        } else { model.run(selected) }
+                    } label: {
                         HStack(spacing: 7) {
                             Image(systemName: "play.fill").font(.system(size: 11))
                             Text("运行此动作")
@@ -153,7 +157,18 @@ private struct ActionFields: View {
     var body: some View {
         VStack(alignment: .leading, spacing: action.kind == .window ? 14 : 18) {
             VStack(alignment: .leading, spacing: 8) {
-                fieldTitle("动作类型")
+                HStack {
+                    fieldTitle("动作类型")
+                    Spacer()
+                    if allowGroup && action.kind != .group && action.kind != .unassigned {
+                        Button(action.kind == .browser ? "自定义二级菜单" : "添加二级菜单") {
+                            focused = nil
+                            action = action.addingMenu()
+                        }
+                        .buttonStyle(.link).font(.system(size: 12))
+                        .help("保留当前松键动作，再编辑子分区。可按 ⌘Z 撤销。")
+                    }
+                }
                 Button { choosingKind = true } label: {
                     HStack(spacing: 10) {
                         Image(systemName: action.kind.symbol)
@@ -206,7 +221,9 @@ private struct ActionFields: View {
                           primaryButton: .destructive(Text("更换动作")) { action = action.rebound(to: RingAction(id: action.id, kind: kind)) },
                           secondaryButton: .cancel(Text("取消")))
                 }
-                if !action.kind.needsTarget && ![.browser, .keyPress, .window].contains(action.kind) {
+                if action.kind == .group {
+                    menuOptions
+                } else if !action.kind.needsTarget && ![.browser, .keyPress, .window].contains(action.kind) {
                     Text(hint)
                         .font(.system(size: 12))
                         .foregroundStyle(Color.secondaryInk)
@@ -225,9 +242,21 @@ private struct ActionFields: View {
                 VStack(alignment: .leading, spacing: 7) {
                     fieldTitle("浏览器")
                     BrowserPicker(action: $action)
-                    Text("仅启动所选浏览器。要指定页面，请选「打开网址」。")
-                        .font(.system(size: 11)).foregroundStyle(Color.secondaryInk)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if allowGroup {
+                        Text("松开新建标签页，停留可切换到浏览器或新建窗口。")
+                            .font(.system(size: 11)).foregroundStyle(Color.secondaryInk)
+                    } else {
+                        Picker("浏览器操作", selection: Binding(get: { action.browserCommand ?? .activate }, set: { command in
+                            var item = action
+                            let old = item.browserCommand ?? .activate
+                            if item.name == old.title { item.name = command.title }
+                            if item.symbol == old.symbol { item.symbol = command.symbol }
+                            item.browserCommand = command
+                            action = item
+                        })) {
+                            ForEach(BrowserWheel.Command.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }.controlSize(.small)
+                    }
                 }
             } else if action.kind.needsTarget {
                 VStack(alignment: .leading, spacing: 7) {
@@ -291,16 +320,39 @@ private struct ActionFields: View {
         .onChange(of: focused) { _, _ in endTyping() }
     }
 
+    private var menuOptions: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Picker("松键动作", selection: Binding<UUID?>(get: { action.primaryAction?.id }, set: { id in
+                var updated = action
+                updated.primaryID = id
+                if id == nil { updated.submenuDisabled = nil }
+                action = updated
+            })) {
+                Text("无，仅展开菜单").tag(UUID?.none)
+                ForEach(action.children ?? []) { child in
+                    if child.kind != .unassigned {
+                        Text(child.displayName).tag(Optional(child.id))
+                    }
+                }
+            }
+            Toggle("停留展开二级菜单", isOn: Binding(get: { action.hasSubmenu }, set: { enabled in
+                action.submenuDisabled = enabled ? nil : true
+            }))
+            .disabled(action.primaryAction == nil)
+            .help("选择松键动作后可以关闭菜单，已配置的子分区会保留。")
+        }
+        .controlSize(.small)
+    }
+
     private var hint: String {
         switch action.kind {
-        case .captureClipboard: return "框选后按 ⌘V 粘贴图片，不会在桌面生成文件。"
+        case .captureClipboard: return "框选后按 ⌘V 粘贴，或点右下角的缩略图标注。"
         case .clipboardHistory: return "打开剪贴板历史，选择文字重新复制。需在效率工具中开启。"
         case .favorites: return "打开本机收藏的文件、文件夹、应用和网址。"
         case .textTools: return "打开手动输入面板。在效率工具中可另行启用选中文字后的专属轮盘。"
         case .unassigned: return "原平台的目标无法直接使用。请从上方选择动作并重新绑定，本分区不会自动执行。"
         case .recentFiles: return "查看最近使用的文稿、图片等文件，可一键收藏。"
-        case .screenshot: return "框选后将 PNG 保存到桌面。"
-        case .group: return "停留片刻展开 \(action.children?.count ?? 0) 个子分区，滑向外圈选择。"
+        case .screenshot: return "框选后将 PNG 保存到桌面，点右下角的缩略图可标注。"
         default: return "在访达中打开废纸篓。"
         }
     }

@@ -17,7 +17,7 @@ enum GestureEngine {
         var layout: UInt64 = 0
         for (index, item) in items.enumerated() {
             var width = 1
-            if item.kind == .group {
+            if item.hasSubmenu {
                 guard let count = item.children?.count, (3...8).contains(count) else { return 0 }
                 width = count
             }
@@ -70,9 +70,10 @@ struct WheelGesture {
         var root: Int?
         var branch: Int?
         var leaf: Int?
+        var outsideFan = false
 
         func target(in items: [RingAction]) -> RingAction? {
-            guard let root, items.indices.contains(root) else { return nil }
+            guard !outsideFan, let root, items.indices.contains(root) else { return nil }
             guard let leaf else { return items[root] }
             guard let children = items[root].children, children.indices.contains(leaf) else { return nil }
             return children[leaf]
@@ -133,8 +134,8 @@ struct WheelGesture {
         return min(normal, max(240, normal * (1 - 0.18 * blend)))
     }
 
-    static func diameter(_ size: CGFloat, items: [RingAction]) -> CGFloat {
-        items.contains(where: { $0.kind == .group }) ? size * 1.58 : size
+    static func diameter(_ size: CGFloat, items: [RingAction], expandBrowsers: Bool = false) -> CGFloat {
+        items.contains(where: { $0.hasSubmenu || (expandBrowsers && $0.kind == .browser) }) ? size * 1.58 : size
     }
 
     var awaitingBranch: Bool {
@@ -145,8 +146,8 @@ struct WheelGesture {
     }
 
     var selection: RingAction? {
-        guard let target = aim.target(in: items), target.kind != .group, target.kind != .unassigned else { return nil }
-        return target
+        guard let target = aim.target(in: items), target.kind != .unassigned else { return nil }
+        return target.kind == .group || target.hasSubmenu ? target.primaryAction : target
     }
 
     // A flick that ends before presentation has no hover history and cannot open a submenu.
@@ -163,10 +164,38 @@ struct WheelGesture {
         return fresh.selection
     }
 
+    // The shared replay format uses a full circle. Map its branch state to the Mac
+    // fan for both hover and release, leaving the engine's own history untouched.
+    mutating func trackOnScreen(_ cursor: CGPoint, time: TimeInterval) {
+        let previous = aim
+        aim.outsideFan = false
+        track(cursor, time: time)
+        guard let parent = aim.branch, let children = items[parent].children else { return }
+        let dx = cursor.x - center.x, dy = center.y - cursor.y
+        let radius = hypot(dx, dy)
+        if radius >= size * 0.51 {
+            let fan = SubmenuFan(parent: parent, roots: items.count, count: children.count)
+            aim.leaf = fan.hit(dx: dx, dy: dy, previous: previous.branch == parent ? previous.leaf : nil)
+            // Releasing over empty space must not run the parent’s default action.
+            aim.outsideFan = aim.leaf == nil
+        } else if radius >= size * 0.49 && aim.leaf == nil {
+            aim.outsideFan = true
+        }
+    }
+
     mutating func track(_ cursor: CGPoint, time: TimeInterval) {
         let dx = cursor.x - center.x, dy = center.y - cursor.y
         let constrained = origin != center || preview
         let radius = hypot(cursor.x - origin.x, cursor.y - origin.y)
+        // Both engines discard throws past an unopened group. Recover only groups with an explicit release action.
+        let wasOpen = aim.branch != nil
+        defer {
+            if !wasOpen, aim.root == nil, !constrained, radius > size / 2, frame.contains(cursor),
+               let index = RingGeometry.selection(dx: dx, dy: dy, size: size, count: items.count),
+               items[index].hasSubmenu, items[index].primaryAction != nil {
+                aim = Aim(root: index)
+            }
+        }
         #if canImport(OrbitCore)
         if GestureEngine.rust {
             guard core.root != -2 else { return }
@@ -204,14 +233,14 @@ struct WheelGesture {
         }
         let index = RingGeometry.selection(dx: dx, dy: dy, size: size, count: items.count, previous: aim.root)
         // Unbounded throws still work for direct actions. Submenus require an uninterrupted hit.
-        if let index, items[index].kind == .group, distance > size / 2 {
+        if let index, items[index].hasSubmenu, distance > size / 2 {
             aim = Aim()
             hoverStart = nil
             return
         }
-        if index != aim.root {
+        if index != aim.root || (aim.branch == nil && hoverStart == nil && index.map { items[$0].hasSubmenu } == true) {
             aim = Aim(root: index)
-            hoverStart = index.flatMap { items[$0].kind == .group ? time : nil }
+            hoverStart = index.flatMap { items[$0].hasSubmenu ? time : nil }
         } else {
             aim.leaf = nil
             if let start = hoverStart, time - start >= dwellInterval, distance <= size * 0.5 {
