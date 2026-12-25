@@ -341,7 +341,32 @@ namespace OrbitRing
                         var editor = test.WorkflowWindow(config.plugins[0].manifest);
                         editor.Show();
                         Snapshot(editor, "windows-workflow.png");
+                        ClickEditorButton(editor, "删除");
+                        ClickEditorButton(editor, "撤销删除");
+                        ClickEditorButton(editor, "编辑 JSON");
+                        ClickEditorButton(editor, "返回表单");
                         editor.Close();
+                        var local = new WorkflowDraft();
+                        local.Current.steps.Clear();
+                        local.AddStep("application");
+                        local.Bindings[local.Current.steps[0].value] = own;
+                        local.AddStep("script");
+                        local.Current.steps[1].value = "Write-Output 'OrbitRing'";
+                        config.workflowDraft = local.SaveCopy();
+                        editor = test.WorkflowWindow(config.workflowDraft.manifest);
+                        editor.Show();
+                        Snapshot(editor, "windows-workflow-app.png");
+                        ClickEditorButton(editor, "↓");
+                        ClickEditorButton(editor, "↑");
+                        ClickEditorButton(editor, "删除");
+                        Snapshot(editor, "windows-workflow-script.png");
+                        ClickEditorButton(editor, "撤销删除");
+                        ClickEditorButton(editor, "保存草稿");
+                        editor.Close();
+                        if (config.workflowDraft.manifest.revision != local.File.revision ||
+                            config.workflowDraft.bindings["editor"] != own || config.workflowDraft.enabled)
+                            throw new InvalidDataException("Workflow draft changed on resume");
+                        config.workflowDraft = null;
                         ClickEditorButton(test, "场景");
                         Snapshot(test, "windows-scenes.png");
                         var scene = new Scene { recipe = SceneRecipe.Templates()[0] };

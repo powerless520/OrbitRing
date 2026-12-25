@@ -101,7 +101,7 @@ final class MCPDesktop: ObservableObject {
         let scene: [String: Any] = [
             "format": "OrbitRingScene", "version": 1, "maxBytes": PluginManifest.limit,
             "maxName": 32, "maxText": 4000, "steps": "1-8", "waitMs": "1-3000, total <= 5000, never last",
-            "actions": PluginManifest.Step.Kind.allCases.map(\.rawValue), "website": "HTTPS",
+            "actions": PluginManifest.Step.Kind.portable.map(\.rawValue), "website": "HTTPS",
             "application": "local slot [a-z][a-z0-9_-]{0,31}",
             "example": String(decoding: try example.encoded(), as: UTF8.self)
         ]

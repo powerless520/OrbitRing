@@ -1,9 +1,7 @@
 using System;
 using System.IO;
-using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
-using Microsoft.Win32;
 
 namespace OrbitRing
 {
@@ -31,16 +29,18 @@ namespace OrbitRing
                 var step = steps[index];
                 panel.Children.Add(Gap(Body("每次只执行当前一步，会实际打开目标。已打开的窗口将保留。", 13), 12));
                 panel.Children.Add(Gap(Label("第 " + (index + 1) + " 步   ·   " +
-                    (step.kind == "wait" ? "等待" : Sector.Titles[step.kind]), 15, Paint.Accent, true), 22));
-                var detail = CodeBox(step.Summary + (localApp == null ? "" : "\n\n" + localApp), true);
+                    WorkflowTitle(step.kind), 15, Paint.Accent, true), 22));
+                string target = localApp ?? (step.IsApp && draft.Bindings.TryGetValue(step.value, out var app) ? app : null);
+                var detail = CodeBox(step.Summary + (target == null ? "" : "\n\n" + target) +
+                    (step.UsesProject ? "\n" + draft.Project : ""), true);
                 detail.Height = 184;
                 panel.Children.Add(Gap(detail, 10));
                 var pick = Button("为本次试运行选择应用", () => {
-                    var picker = new OpenFileDialog { Filter = "本机应用|*.exe", Title = "仅用于当前步骤" };
-                    if (picker.ShowDialog(dialog) == true) { localApp = picker.FileName; draw(); }
+                    var path = PickSceneApp(dialog);
+                    if (path != null) { localApp = path; draw(); }
                 });
-                if (step.kind == "application") panel.Children.Add(Gap(pick, 12));
-                var note = Body("本次选择不会保存。", 12);
+                if (step.IsApp) panel.Children.Add(Gap(pick, 12));
+                var note = Body("临时更换仅用于当前步骤，不修改草稿。", 12);
                 panel.Children.Add(Gap(note, 12));
                 var back = Button("返回编辑", () => dialog.Close());
                 var skip = Button("跳过", () => { index++; localApp = null; draw(); });
@@ -52,22 +52,20 @@ namespace OrbitRing
                     working = true;
                     run.IsEnabled = back.IsEnabled = skip.IsEnabled = pick.IsEnabled = false;
                     stop.Visibility = Visibility.Visible;
-                    workflow = new CancellationTokenSource();
                     try {
-                        note.Text = "正在执行…";
-                        var item = draft.TrialStep(index, localApp, File.Exists);
-                        await PluginFlow.Execute(new[] { item }, s => Native.Run(s, IntPtr.Zero, model.terminalPath), workflow.Token, index);
+                        string result = await ExecuteWorkflow(dialog, draft, index, localApp, false, progress => note.Text = progress);
+                        if (step.IsScript) MessageBox.Show(dialog, result, "试运行结果");
                         completed++; index++; localApp = null;
                         draw();
                     } catch (OperationCanceledException) { note.Text = "已停止，可重试或返回编辑。"; }
                     catch (Exception ex) { note.Text = ex.Message; }
                     finally {
-                        working = false; workflow.Dispose(); workflow = null;
+                        working = false;
                         stop.Visibility = Visibility.Collapsed;
                         run.IsEnabled = back.IsEnabled = skip.IsEnabled = pick.IsEnabled = true;
                     }
                 }, true);
-                run.IsEnabled = step.kind != "application" || localApp != null;
+                run.IsEnabled = !step.IsApp || target != null;
                 panel.Children.Add(Gap(Line(back, Gap(skip, 0, 9), Gap(run, 0, 9), Gap(stop, 0, 9)), 14));
             };
             draw();

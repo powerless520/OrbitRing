@@ -1,17 +1,27 @@
 import Foundation
 
-/// The editor owns a value copy. Installed bindings and the enabled flag stay outside the draft.
+/// The editor owns a value copy. Edits never change installed bindings before review.
 struct WorkflowDraft {
     typealias Step = PluginManifest.Step
     typealias Command = PluginManifest.Command
     var file: PluginManifest
+    var bindings: [String: String] = [:]
+    var project: String?
+    var entry: InstalledPlugin {
+        InstalledPlugin(manifest: file, bindings: bindings.filter { file.slots.contains($0.key) },
+                        project: file.localOnly ? project : nil)
+    }
     private(set) var selected = 0
 
     static func key() -> String {
         "a" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16).lowercased()
     }
 
-    init(_ original: PluginManifest? = nil) {
+    init(_ original: PluginManifest? = nil, installed: InstalledPlugin? = nil) {
+        if let installed, installed.id == original?.id {
+            bindings = installed.bindings
+            project = installed.project
+        }
         if let original {
             file = PluginManifest(format: original.format, version: original.version, id: original.id,
                                   name: original.name, revision: min(999999, original.revision + 1),
@@ -23,6 +33,12 @@ struct WorkflowDraft {
             file = PluginManifest(format: "OrbitRingPlugin", version: 1, id: "local." + Self.key(),
                                   name: "我的工作台", revision: 1, commands: [command])
         }
+    }
+
+    init(saved: InstalledPlugin) {
+        file = saved.manifest
+        bindings = saved.bindings
+        project = saved.project
     }
 
     var current: Command {
@@ -37,6 +53,7 @@ struct WorkflowDraft {
     mutating func apply(source: String) throws {
         let file = try PluginManifest.decode(Data(source.utf8))
         selected = file.commands.firstIndex(where: { $0.id == current.id }) ?? 0
+        bindings = file.id == self.file.id ? bindings.filter { file.slots.contains($0.key) } : [:]
         self.file = file
     }
 
@@ -57,16 +74,27 @@ struct WorkflowDraft {
         case .folder, .terminal:
             return Step(kind: kind, value: ["~", "~/Desktop", "~/Documents", "~/Downloads"].contains(previous) ?
                         previous : "~/Downloads")
-        case .application: return Step(kind: kind, value: "editor")
+        case .application, .projectApp: return Step(kind: kind, value: "editor")
         case .wait: return Step(kind: kind, value: "350")
         case .website: return Step(kind: kind, value: "https://")
-        case .browser: return Step(kind: kind, value: "")
+        case .browser, .projectFolder, .projectTerminal, .script, .scriptFile: return Step(kind: kind, value: "")
         }
+    }
+
+    func create(_ kind: Step.Kind, previous: String = "") -> Step {
+        var step = Self.make(kind, previous: previous)
+        var n = 1
+        while step.isApp && (file.slots.contains(step.value) || bindings[step.value] != nil) {
+            step.value = "app\(n)"
+            n += 1
+        }
+        return step
     }
 
     mutating func addStep(_ kind: Step.Kind) {
         guard current.steps.count < 8 else { return }
-        current.steps.append(Self.make(kind))
+        let next = create(kind)
+        current.steps.append(next)
     }
 
     mutating func removeStep(_ index: Int) {
@@ -96,9 +124,10 @@ struct WorkflowDraft {
             var total = 0
             for (i, step) in command.steps.enumerated() {
                 let at = prefix + "第 \(i+1) 步 · "
-                do { total += try step.validate() }
+                do { total += try step.validate(local: true) }
                 catch {
                     switch step.kind {
+                    case .script, .scriptFile: return at + error.localizedDescription
                     case .website: return at + "请输入完整的 HTTPS 网址"
                     case .application: return at + "应用代号需以小写字母开头，最多 32 位"
                     case .wait: return at + "等待时长需为 1–3000 的整数"
@@ -109,15 +138,18 @@ struct WorkflowDraft {
             }
             if command.steps.last?.kind == .wait { return prefix + "最后一步不能是等待" }
         }
-        do { _ = try file.encoded(); return nil }
+        do {
+            try file.validate(local: true)
+            guard try JSONEncoder().encode(file).count <= PluginManifest.limit else { throw PluginManifest.Issue.size }
+            return nil
+        }
         catch { return error.localizedDescription }
     }
 
     func trialStep(_ index: Int, app: URL?, exists: (String) -> Bool) throws -> InstalledPlugin.Operation {
-        _ = try file.encoded()
         guard current.steps.indices.contains(index) else { throw PluginManifest.Issue.step }
         let step = current.steps[index]
-        let bindings = app.flatMap { $0.isFileURL ? [step.value: $0.path] : nil } ?? [:]
+        let bindings = app.flatMap { $0.isFileURL ? [step.value: $0.path] : nil } ?? self.bindings
         return try InstalledPlugin.resolve(step, bindings: bindings, exists: exists)
     }
 }

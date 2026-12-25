@@ -51,7 +51,9 @@ struct PluginCenter: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selection: String?
     @State private var draft: WorkflowDraft?
+    @State private var deleteDraft = false
     @State private var review: PluginManifest?
+    @State private var edited: InstalledPlugin?
     @State private var issue: String?
     @State private var removing = false
     @State private var assignment: PluginManifest.Command?
@@ -65,7 +67,7 @@ struct PluginCenter: View {
     var body: some View {
         ZStack {
             if let draft {
-                WorkflowEditor(initial: draft, library: library, close: { self.draft = nil }, review: { review = $0 })
+                WorkflowEditor(initial: draft, library: library, close: { self.draft = nil }, review: { edited = $0; review = $0.manifest })
                     .opacity(review == nil ? 1 : 0).disabled(review != nil).allowsHitTesting(review == nil).accessibilityHidden(review != nil)
             }
             if draft == nil || review != nil { manager }
@@ -127,6 +129,15 @@ struct PluginCenter: View {
                     .buttonStyle(StudioButton(primary: true))
                 Button("导入文件") { importFile() }.buttonStyle(StudioButton())
             }
+            if let saved = library.savedDraft {
+                HStack {
+                    Button("继续草稿") { draft = WorkflowDraft(saved: saved) }.help(saved.manifest.name)
+                    Button("删除草稿") { deleteDraft = true }
+                }.alert("删除本机草稿「\(saved.manifest.name)」？", isPresented: $deleteDraft) {
+                    Button("取消", role: .cancel) {}
+                    Button("删除", role: .destructive) { library.deleteDraft() }
+                }
+            }
             ScrollView {
                 VStack(spacing: 5) {
                     ForEach(library.installed) { plugin in
@@ -147,7 +158,7 @@ struct PluginCenter: View {
                     }
                 }
             }
-            Text("插件只支持列出的内置动作。安装或替换后默认停用，不会自动运行。")
+            Text("安装后默认停用。项目和脚本仅限本机，脚本每次运行前需确认。")
                 .font(.system(size: 12)).lineSpacing(3).foregroundStyle(Color.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
         }.padding(18).frame(width: 222).background(Color.faint)
@@ -171,8 +182,9 @@ struct PluginCenter: View {
                 Spacer()
                 Toggle("启用插件", isOn: Binding(get: { item.enabled }, set: { library.setEnabled($0, id: plugin.id) }))
                     .toggleStyle(.switch).labelsHidden().controlSize(.small)
-                Button("编辑") { draft = WorkflowDraft(plugin) }.buttonStyle(.link)
-                Button("导出") { export(plugin) }.buttonStyle(.link)
+                Button("编辑") { draft = WorkflowDraft(plugin, installed: item) }.buttonStyle(.link)
+                if plugin.localOnly { Text("仅本机").foregroundStyle(Color.secondaryInk) }
+                else { Button("导出") { export(plugin) }.buttonStyle(.link) }
                 Button("卸载") { removing = true }.buttonStyle(.link).foregroundStyle(.red)
             }
             Text(verbatim: "\(plugin.id)    ·    修订 \(plugin.revision)    ·    \(plugin.commands.count) 个动作")
@@ -212,7 +224,8 @@ struct PluginCenter: View {
                     Text(String(format: "%02d", n+1)).monospacedDigit().foregroundStyle(Color.secondaryInk)
                     Image(systemName: step.icon).frame(width: 20).foregroundStyle(Color.accent)
                     Text(step.title).fixedSize()
-                    Text(verbatim: step.value + (step.kind == .wait ? " 毫秒" : ""))
+                    Text(verbatim: step.kind == .script ? "zsh · 每次确认" :
+                            step.value + (step.usesProject ? " · 项目目录" : step.kind == .wait ? " 毫秒" : ""))
                         .foregroundStyle(Color.secondaryInk).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }.font(.system(size: 12))
             }
@@ -222,15 +235,25 @@ struct PluginCenter: View {
     private func reviewView(_ file: PluginManifest) -> some View {
         VStack(alignment: .leading, spacing: 13) {
             Text(verbatim: "\(file.name)  ·  \(file.id)  ·  修订 \(file.revision)").fontWeight(.semibold)
-            Text(replacing ? "此 ID 已安装。替换后将停用并清除旧的本机应用绑定，已移除的动作将标为待配置。" :
+            Text(edited != nil ? "安装后默认停用，保留当前草稿中的本机绑定。" : replacing ? "此 ID 已安装。替换后将停用并清除旧的本机应用绑定，已移除的动作将标为待配置。" :
                     "请核对以下全部动作和网址。安装后默认停用，不会立即运行。").foregroundStyle(Color.secondaryInk)
-            ScrollView { VStack(spacing: 10) { ForEach(file.commands) { card($0, enabled: nil) } } }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let edited {
+                        if let project = edited.project { Text(verbatim: "项目目录 · " + project) }
+                        ForEach(file.slots, id: \.self) { slot in
+                            Text(verbatim: slot + " → " + (edited.bindings[slot] ?? "待选择应用"))
+                        }
+                    }
+                    ForEach(file.commands) { card($0, enabled: nil) }
+                }
+            }
             HStack {
                 Spacer()
                 Button("取消") { review = nil }.buttonStyle(StudioButton())
                 Button(replacing ? "确认替换" : "安装插件") {
                     do {
-                        try model.installPlugin(file)
+                        try model.installPlugin(file, editor: edited)
                         selection = file.id
                         draft = nil
                         review = nil
@@ -269,7 +292,7 @@ struct PluginCenter: View {
         picker.canChooseDirectories = false
         picker.prompt = "预览插件"
         guard picker.runModal() == .OK, let url = picker.url else { return }
-        do { review = try PluginManifest.read(from: url) }
+        do { edited = nil; review = try PluginManifest.read(from: url) }
         catch { issue = error.localizedDescription }
     }
 

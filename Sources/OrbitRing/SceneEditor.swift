@@ -7,6 +7,7 @@ struct SceneEditor: View {
     @State private var draft: SavedScene
     @State private var preview: Bool
     @State private var problem: String?
+    @State private var trial: WorkflowRunRequest?
     @State private var deliveryReset = false
     @Environment(\.dismiss) private var dismiss
 
@@ -23,6 +24,14 @@ struct SceneEditor: View {
         } else {
             editor
         }
+    }
+
+    private var trialDraft: WorkflowDraft {
+        var copy = WorkflowDraft()
+        copy.current.name = draft.recipe.name
+        copy.current.steps = draft.recipe.steps
+        copy.bindings = draft.bindings
+        return copy
     }
 
     private func save() {
@@ -96,14 +105,15 @@ struct SceneEditor: View {
                     }
                 }.frame(width: 190)
             }
-            StepEditor(steps: $draft.recipe.steps)
+            StepEditor(steps: $draft.recipe.steps, bindings: $draft.bindings, allowTrial: !importing,
+                       trial: { trial = WorkflowRunRequest(only: $0) })
             if !draft.recipe.slots.isEmpty {
                 HStack {
                     Toggle(draft.delivery == .prefill ? "优先复用应用（预填末步除外）" : "优先使用已打开的应用", isOn: Binding(get: { draft.reuseApps ?? true },
                                                            set: { draft.reuseApps = $0 }))
                         .help("关闭后会请求 macOS 新开应用实例，部分应用只支持一个实例。")
                     Spacer()
-                    Text("相同代号共用一个应用，保存后在场景详情绑定。")
+                    Text("点击应用名称即可选择或更换。")
                         .font(.caption).foregroundStyle(Color.secondaryInk)
                 }
             }
@@ -119,6 +129,9 @@ struct SceneEditor: View {
                 Button("保存场景", action: save).buttonStyle(StudioButton(primary: true))
             }
         }.padding(22).frame(width: 720, height: 560)
+            .sheet(item: $trial) { request in
+                WorkflowRunPanel(draft: trialDraft, library: model.plugins, request: request)
+            }
             .onChange(of: draft) { old, new in
                 problem = nil
                 if old.delivery == .prefill, let slot = old.lastAppSlot,

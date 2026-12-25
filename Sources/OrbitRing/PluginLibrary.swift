@@ -44,6 +44,20 @@ private struct WorkflowCursor {
 final class PluginLibrary: ObservableObject {
     private static let key = "orbit.plugins.v1"
     private let defaults: UserDefaults?
+    private static let draftKey = "orbit.workflowDraft"
+    @Published private(set) var savedDraft: InstalledPlugin?
+
+    func saveDraft(_ draft: WorkflowDraft) throws {
+        if let problem = draft.problem { throw WorkflowFailure(problem) }
+        let entry = draft.entry
+        defaults?.set(try JSONEncoder().encode(entry), forKey: Self.draftKey)
+        savedDraft = entry
+    }
+
+    func deleteDraft() {
+        defaults?.removeObject(forKey: Self.draftKey)
+        savedDraft = nil
+    }
     @Published private(set) var installed: [InstalledPlugin] = [] {
         didSet {
             if let data = try? JSONEncoder().encode(installed) { defaults?.set(data, forKey: Self.key) }
@@ -55,20 +69,27 @@ final class PluginLibrary: ObservableObject {
 
     init(defaults: UserDefaults?) {
         self.defaults = defaults
+        if let data = defaults?.data(forKey: Self.draftKey),
+           let entry = try? JSONDecoder().decode(InstalledPlugin.self, from: data),
+           (try? entry.manifest.validate(local: true)) != nil { savedDraft = entry }
         if let data = defaults?.data(forKey: Self.key), let entries = try? JSONDecoder().decode([InstalledPlugin].self, from: data) {
             var ids = Set<String>()
-            installed = entries.filter { (try? $0.manifest.validate()) != nil && ids.insert($0.id).inserted }
+            installed = entries.filter { (try? $0.manifest.validate(local: true)) != nil && ids.insert($0.id).inserted }
         }
     }
 
     func plugin(_ id: String) -> InstalledPlugin? { installed.first { $0.id == id } }
 
-    func install(_ manifest: PluginManifest) throws {
-        try manifest.validate()
+    func install(_ manifest: PluginManifest, editor: InstalledPlugin? = nil) throws {
+        guard editor == nil || editor?.manifest == manifest else { throw PluginManifest.Issue.malformed }
+        try manifest.validate(local: editor != nil)
+        guard try JSONEncoder().encode(manifest).count <= PluginManifest.limit else { throw PluginManifest.Issue.size }
         cancel()
-        let clean = InstalledPlugin(manifest: manifest)
+        var clean = editor ?? InstalledPlugin(manifest: manifest)
+        clean.enabled = false
         if let index = installed.firstIndex(where: { $0.id == manifest.id }) { installed[index] = clean }
         else { installed.append(clean) }
+        if editor != nil && savedDraft?.id == manifest.id { deleteDraft() }
     }
 
     func remove(_ id: String) {
@@ -101,6 +122,7 @@ final class PluginLibrary: ObservableObject {
     func cancel() { task?.cancel() }
 
     static func execute(_ plan: [InstalledPlugin.Operation], startingAt: Int = 0,
+                        local: (Int) async throws -> Void = { _ in throw PluginManifest.Issue.localOnly },
                         onStep: (Int) -> Void = { _ in }, open: (RingAction) async throws -> Void) async throws {
         var cursor = try WorkflowCursor(count: plan.count)
         while cursor.index < plan.count {
@@ -110,6 +132,9 @@ final class PluginLibrary: ObservableObject {
                 try Task.checkCancellation()
                 onStep(index)
                 switch operation {
+                case .local:
+                    try cursor.advance(.begin, at: index)
+                    try await local(index)
                 case .delay(let ms):
                     guard (1...3000).contains(ms) else { throw PluginManifest.Issue.duration }
                     try cursor.advance(.begin, at: index, delay: ms)
@@ -149,15 +174,34 @@ final class PluginLibrary: ObservableObject {
 
     func start(_ reference: String, runner: ActionRunner, onError: @escaping (String) -> Void) {
         guard running == nil else { onError(PluginManifest.Issue.busy.localizedDescription); return }
-        let steps: [InstalledPlugin.Operation]
-        do { steps = try plan(for: reference) }
-        catch { onError(error.localizedDescription); return }
+        guard let key = PluginManifest.reference(reference), let item = plugin(key.plugin), item.enabled,
+              let index = item.manifest.commands.firstIndex(where: { $0.id == key.command }) else {
+            onError(PluginManifest.Issue.unavailable.localizedDescription)
+            return
+        }
+        var draft = WorkflowDraft(item.manifest, installed: item)
+        draft.select(index)
+        runWorkflow(draft, reference: reference, runner: runner) { result in
+            if case .failure(let error) = result, !(error is CancellationError) { onError(error.localizedDescription) }
+        }
+    }
+
+    func runWorkflow(_ draft: WorkflowDraft, reference: String = "trial", only: Int? = nil,
+                     app: URL? = nil, check: Bool = false, runner: ActionRunner,
+                     progress: @escaping (String) -> Void = { _ in },
+                     completion: @escaping (Result<String, Error>) -> Void) {
+        guard running == nil else { completion(.failure(PluginManifest.Issue.busy)); return }
         running = reference
         task = Task {
-            defer { running = nil; task = nil }
-            do { try await Self.execute(steps) { try await runner.open($0) } }
-            catch is CancellationError { return }
-            catch { onError(error.localizedDescription) }
+            let result: Result<String, Error>
+            do {
+                let report = try await WorkflowExecution.run(draft, only: only, app: app, check: check,
+                                                              runner: runner, progress: progress)
+                result = .success(report)
+            } catch { result = .failure(error) }
+            running = nil
+            task = nil
+            completion(result)
         }
     }
 

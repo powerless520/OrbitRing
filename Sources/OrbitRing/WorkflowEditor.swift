@@ -6,7 +6,7 @@ struct WorkflowEditor: View {
     @ObservedObject var library: PluginLibrary
     let initial: WorkflowDraft
     let close: () -> Void
-    let review: (PluginManifest) -> Void
+    let review: (InstalledPlugin) -> Void
     @State private var source: String?
     @State private var beforeSource = ""
     @State private var issue: String?
@@ -14,8 +14,11 @@ struct WorkflowEditor: View {
     @State private var confirmClose = false
     @State private var confirmRestore = false
     @State private var trial = false
+    @State private var run: WorkflowRunRequest?
+    @State private var saved: InstalledPlugin?
+    @State private var replaceDraft = false
 
-    init(initial: WorkflowDraft, library: PluginLibrary, close: @escaping () -> Void, review: @escaping (PluginManifest) -> Void) {
+    init(initial: WorkflowDraft, library: PluginLibrary, close: @escaping () -> Void, review: @escaping (InstalledPlugin) -> Void) {
         self.initial = initial
         self.library = library
         self.close = close
@@ -34,10 +37,14 @@ struct WorkflowEditor: View {
                 if source != nil {
                     Button("放弃源码修改") { confirmRestore = true }.buttonStyle(.link)
                 }
+                if source == nil {
+                    Button("检查") { run = WorkflowRunRequest(check: true) }.buttonStyle(StudioButton())
+                    Button("运行全部") { run = WorkflowRunRequest() }.buttonStyle(StudioButton(primary: true))
+                }
                 Button(source == nil ? "编辑 JSON" : "返回表单") { toggleSource() }
-                    .buttonStyle(StudioButton()).disabled(problem != nil)
+                    .buttonStyle(StudioButton()).disabled(problem != nil || draft.file.localOnly)
                 Button("返回") {
-                    if draft.file != initial.file || (source != nil && source != beforeSource) { confirmClose = true }
+                    if draft.entry != (saved ?? initial.entry) || (source != nil && source != beforeSource) { confirmClose = true }
                     else { close() }
                 }.buttonStyle(StudioButton()).keyboardShortcut(.cancelAction)
             }.padding(.horizontal, 21).frame(height: 58)
@@ -46,11 +53,9 @@ struct WorkflowEditor: View {
                 PluginSourceEditor(source: Binding(get: { source ?? "" }, set: { source = $0 }))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.line)).padding(15)
             } else {
-                HStack(spacing: 0) {
-                    sidebar
-                    Color.line.frame(width: 1)
-                    steps.id(draft.current.id)
-                }
+                commands
+                WorkflowSteps(draft: $draft, run: { run = WorkflowRunRequest(only: $0) })
+                    .id(draft.current.id)
             }
             Color.line.frame(height: 1)
             HStack(spacing: 11) {
@@ -59,20 +64,27 @@ struct WorkflowEditor: View {
                 } else if let problem {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
                     Text(problem).foregroundStyle(Color(hex: 0xb9314d)).lineLimit(2)
+                } else if draft.file.localOnly {
+                    Text("仅本机 · 不可导出或编辑 JSON    ·    等待 \(draft.total) / 5000 毫秒").foregroundStyle(Color.secondaryInk)
                 } else {
                     Text(verbatim: "\(draft.current.steps.count) 个步骤    ·    等待 \(draft.total) / 5000 毫秒    ·    拖动左侧序号排序")
                         .foregroundStyle(Color.secondaryInk)
                 }
                 Spacer()
                 if source == nil {
+                    Button(saved == draft.entry ? "草稿已保存" : "保存草稿") {
+                        if let previous = library.savedDraft, previous.id != draft.file.id { replaceDraft = true }
+                        else { saveDraft() }
+                    }.buttonStyle(StudioButton()).disabled(problem != nil || saved == draft.entry)
                     Button("逐步试运行") { trial = true }.buttonStyle(StudioButton())
                         .disabled(problem != nil || library.running != nil)
                 }
                 Button("预览步骤") {
                     do {
-                        let file = try source.map { try PluginManifest.decode(Data($0.utf8)) } ?? draft.file
-                        _ = try file.encoded()
-                        review(file)
+                        var copy = draft
+                        if let source { try copy.apply(source: source) }
+                        try copy.file.validate(local: true)
+                        review(copy.entry)
                     } catch { issue = error.localizedDescription }
                 }.buttonStyle(StudioButton(primary: true)).disabled(problem != nil)
             }.font(.system(size: 12)).padding(.horizontal, 20).frame(height: 60)
@@ -81,6 +93,10 @@ struct WorkflowEditor: View {
         .alert("请检查插件", isPresented: Binding(get: { issue != nil }, set: { _ in issue = nil })) {
             Button("好") { issue = nil }
         } message: { Text(issue ?? "") }
+        .alert("替换本机草稿「\(library.savedDraft?.manifest.name ?? "")」？", isPresented: $replaceDraft) {
+            Button("取消", role: .cancel) {}
+            Button("替换", role: .destructive) { saveDraft() }
+        }
         .alert("放弃尚未保存的修改？", isPresented: $confirmClose) {
             Button("继续编辑", role: .cancel) {}
             Button("放弃修改", role: .destructive) { close() }
@@ -93,9 +109,19 @@ struct WorkflowEditor: View {
             Button("取消", role: .cancel) {}
             Button("删除动作", role: .destructive) { draft.removeCommand() }
         }
+        .sheet(item: $run) { request in
+            WorkflowRunPanel(draft: draft, library: library, request: request).environment(\.colorScheme, .light)
+        }
         .sheet(isPresented: $trial) {
             WorkflowTrial(draft: draft, library: library).environment(\.colorScheme, .light)
         }
+    }
+
+    private func saveDraft() {
+        do {
+            try library.saveDraft(draft)
+            saved = draft.entry
+        } catch { issue = error.localizedDescription }
     }
 
     private func toggleSource() {
@@ -110,55 +136,28 @@ struct WorkflowEditor: View {
         } catch { issue = error.localizedDescription }
     }
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            Text("插件名称").fontWeight(.medium).foregroundStyle(Color.secondaryInk)
-            TextField("插件名称", text: $draft.file.name).textFieldStyle(.roundedBorder)
-                .controlSize(.large).accessibilityLabel("插件名称")
-            Text("动作    \(draft.file.commands.count) / 12").foregroundStyle(Color.secondaryInk).padding(.top, 8)
-            ScrollViewReader { reader in
-                ScrollView {
-                    VStack(spacing: 6) {
-                        ForEach(Array(draft.file.commands.enumerated()), id: \.element.id) { i, command in
-                            let selected = i == draft.selected
-                            Button { draft.select(i) } label: {
-                                HStack {
-                                    Text(command.name.isEmpty ? "未命名" : command.name).fontWeight(.medium).lineLimit(1)
-                                    Spacer()
-                                    Text("\(command.steps.count) 步").font(.caption).foregroundStyle(Color.secondaryInk)
-                                }.padding(.horizontal, 11).frame(height: 41)
-                                    .foregroundStyle(selected ? Color.accent : .ink)
-                                    .background(selected ? Color.accent.opacity(0.10) : .white, in: RoundedRectangle(cornerRadius: 9))
-                                    .contentShape(Rectangle())
-                            }.buttonStyle(.plain).id(command.id)
-                        }
-                    }
+    private var commands: some View {
+        HStack(spacing: 10) {
+            Text("插件")
+            TextField("插件名称", text: $draft.file.name).frame(width: 140)
+            Picker("动作", selection: Binding(get: { draft.selected }, set: { draft.select($0) })) {
+                ForEach(draft.file.commands.indices, id: \.self) { index in
+                    Text(draft.file.commands[index].name).tag(index)
                 }
-                .onChange(of: draft.current.id, initial: true) { _, id in reader.scrollTo(id) }
-            }
-            Button { draft.addCommand() } label: {
-                Label("添加动作", systemImage: "plus").frame(maxWidth: .infinity)
-            }.buttonStyle(StudioButton()).disabled(draft.file.commands.count >= 12)
-        }.padding(16).frame(width: 204).background(Color.faint)
-    }
-
-    private var steps: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("动作名称").fontWeight(.semibold)
-                TextField("动作名称", text: $draft.current.name).textFieldStyle(.roundedBorder).controlSize(.large)
-                    .frame(width: 262).accessibilityLabel("动作名称")
-                Spacer()
-                Button("删除动作") { confirmRemove = true }.buttonStyle(.link)
-                    .disabled(draft.file.commands.count <= 1)
-            }
-            StepEditor(steps: $draft.current.steps)
-        }.padding(.horizontal, 19).padding(.top, 17).padding(.bottom, 10)
+            }.frame(width: 166)
+            TextField("动作名称", text: $draft.current.name).frame(width: 140)
+            Spacer()
+            Button("＋ 新动作") { draft.addCommand() }.disabled(draft.file.commands.count >= 12)
+            Button("删除动作") { confirmRemove = true }.disabled(draft.file.commands.count <= 1)
+        }.textFieldStyle(.roundedBorder).padding(.horizontal, 20).frame(height: 48)
     }
 }
 
 struct StepEditor: View {
     @Binding var steps: [PluginManifest.Step]
+    @Binding var bindings: [String: String]
+    let allowTrial: Bool
+    let trial: (Int) -> Void
     @State private var session = UUID()
     @State private var highlighted: Int?
 
@@ -167,7 +166,7 @@ struct StepEditor: View {
         if kind == .application {
             let slots = Set(steps.filter { $0.kind == .application }.map(\.value))
             var n = 1
-            while slots.contains(step.value) { step.value = "app\(n)"; n += 1 }
+            while slots.contains(step.value) || bindings[step.value] != nil { step.value = "app\(n)"; n += 1 }
         }
         return step
     }
@@ -188,7 +187,7 @@ struct StepEditor: View {
                     Text("执行顺序    \(steps.count) / 8").fontWeight(.semibold)
                     Spacer()
                     Menu {
-                        ForEach(PluginManifest.Step.Kind.allCases, id: \.self) { kind in
+                        ForEach(PluginManifest.Step.Kind.portable, id: \.self) { kind in
                             let item = WorkflowDraft.make(kind)
                             Button { if steps.count < 8 { steps.append(newStep(kind)) } } label: {
                                 Label(item.title, systemImage: item.icon)
@@ -228,11 +227,14 @@ struct StepEditor: View {
                 guard steps.indices.contains(i), step.kind != next else { return }
                 steps[i] = newStep(next, previous: step.value)
             })) {
-                ForEach(PluginManifest.Step.Kind.allCases, id: \.self) { kind in
+                ForEach(PluginManifest.Step.Kind.portable, id: \.self) { kind in
                     Text(WorkflowDraft.make(kind).title).tag(kind)
                 }
             }.labelsHidden().frame(width: 134)
             parameter(step, index: i).frame(maxWidth: .infinity, alignment: .leading)
+            if allowTrial {
+                tool("play.fill", "单步试运行，不复制或预填文本", enabled: true) { trial(i) }
+            }
             tool("chevron.up", "上移", enabled: i > 0) { move(i, to: i-1) }
             tool("chevron.down", "下移", enabled: i+1 < steps.count) { move(i, to: i+1) }
             tool("xmark", "删除步骤", enabled: steps.count > 1) {
@@ -276,13 +278,33 @@ struct StepEditor: View {
         case .browser: Text("跟随系统默认浏览器").foregroundStyle(Color.secondaryInk)
         case .website:
             TextField("https://", text: value).textFieldStyle(.roundedBorder).accessibilityLabel("HTTPS 网址")
-        case .application, .wait:
-            let label = step.kind == .wait ? "毫秒" : "应用代号"
+        case .application:
+            let path = bindings[step.value]
+            Button(path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "选择应用…") {
+                do {
+                    if let app = try SceneEditor.pickApplication() {
+                        if steps.filter({ $0.isApp && $0.value == step.value }).count > 1 {
+                            let alert = NSAlert()
+                            alert.messageText = "同时更改共用此应用的步骤？"
+                            alert.addButton(withTitle: "只改这一步")
+                            alert.addButton(withTitle: "全部更改")
+                            alert.addButton(withTitle: "取消")
+                            switch alert.runModal() {
+                            case .alertFirstButtonReturn: steps[i] = newStep(.application)
+                            case .alertSecondButtonReturn: break
+                            default: return
+                            }
+                        }
+                        bindings[steps[i].value] = app
+                    }
+                } catch { NSAlert(error: error).runModal() }
+            }.lineLimit(1).help(path ?? "选择本机 .app")
+        case .wait:
             HStack {
-                TextField(step.kind == .wait ? "1–3000" : "editor", text: value)
-                    .textFieldStyle(.roundedBorder).accessibilityLabel(label)
-                Text(label).foregroundStyle(Color.secondaryInk).fixedSize()
-            }.help(step.kind == .wait ? "1–3000 毫秒" : "使用小写字母、数字、短横线或下划线，保存后选择本机应用")
+                TextField("1–3000", text: value).textFieldStyle(.roundedBorder).accessibilityLabel("毫秒")
+                Text("毫秒").foregroundStyle(Color.secondaryInk).fixedSize()
+            }
+        default: Text("仅限工作流")
         }
     }
 }

@@ -213,7 +213,7 @@ namespace OrbitRing
         {
             modal = true;
             try {
-                var path = PickSceneApp(this, slot);
+                var path = PickSceneApp(this);
                 if (path == null) return;
                 var copy = scene.Snapshot();
                 copy.bindings[slot] = path;
