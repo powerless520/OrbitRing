@@ -5,6 +5,7 @@ struct TerminalApp: Identifiable {
     static let systemID = "com.apple.Terminal"
     static let defaultKey = "defaultTerminalID"
     static let openHomeKey = "terminalOpenHome"
+    static let followFinderKey = "terminalFollowFinder"
     static let knownIDs = [systemID, "com.mitchellh.ghostty", "com.googlecode.iterm2",
                            "dev.warp.Warp-Stable", "com.github.wez.wezterm", "org.alacritty", "net.kovidgoyal.kitty"]
 
@@ -21,6 +22,27 @@ struct TerminalApp: Identifiable {
               let executable = bundle.executableURL, FileManager.default.isExecutableFile(atPath: executable.path)
         else { return nil }
         return Self(id: id, url: url)
+    }
+
+    // Finder's insertion location follows the active tab or desktop, not the selected item.
+    // The script is constant. Folder names only travel back as data.
+    @MainActor static func finderDirectory() throws -> URL {
+        let script = NSAppleScript(source: """
+            with timeout of 3 seconds
+                tell application id "com.apple.finder"
+                    return POSIX path of (insertion location as alias)
+                end tell
+            end timeout
+            """)
+        var error: NSDictionary?
+        guard let path = script?.executeAndReturnError(&error).stringValue, path.hasPrefix("/") else {
+            let denied = (error?[NSAppleScript.errorNumber] as? NSNumber)?.intValue == -1743
+            let message = denied
+                ? "请在「系统设置 → 隐私与安全性 → 自动化」中允许 OrbitRing 访问访达，或在偏好设置中关闭跟随访达。"
+                : "无法读取当前访达目录。请打开普通文件夹后重试，或在分区中指定工作目录。"
+            throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: message])
+        }
+        return URL(fileURLWithPath: path, isDirectory: true)
     }
 
     static func resolve(_ action: RingAction, defaults: UserDefaults = .standard) throws -> Self {

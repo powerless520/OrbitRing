@@ -23,6 +23,7 @@
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppleEventsUsageDescription</key><string>在访达中划选终端时，读取当前文件夹，让终端在该目录打开。</string>
     <key>NSInputMonitoringUsageDescription</key><string>仅用于识别轮盘的按住、松开与取消操作。不会记录或上传按键内容。</string>
     <key>NSScreenCaptureUsageDescription</key><string>仅在你选择截图动作时用于截取选定区域。</string>
 </dict>

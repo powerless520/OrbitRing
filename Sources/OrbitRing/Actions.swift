@@ -76,7 +76,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
              .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned: return ""
         case .folder: return "~/Downloads"
-        case .terminal: return "工作目录（可选）"
+        case .terminal: return "留空时可跟随访达当前目录"
         case .application: return "/Applications/Example.app"
         case .website: return "https://example.com"
         case .shortcut: return "快捷指令的完整名称"
@@ -236,11 +236,19 @@ struct RingAction: Codable, Identifiable, Equatable {
     }
 
     // Never hand a terminal a script, file or app bundle, even via a symlink.
-    func workingDirectory(defaults: UserDefaults = .standard) async throws -> URL? {
-        let useHome = kind == .terminal && value.isEmpty
-        if useHome && !defaults.bool(forKey: TerminalApp.openHomeKey) { return nil }
+    @MainActor func workingDirectory(defaults: UserDefaults = .standard, fromFinder: Bool = false,
+                                     finderFolder: @MainActor () throws -> URL = { try TerminalApp.finderDirectory() }) async throws -> URL? {
+        let directory: URL
+        if kind != .terminal || !value.isEmpty {
+            directory = fileURL
+        } else if fromFinder, defaults.object(forKey: TerminalApp.followFinderKey) as? Bool ?? true {
+            directory = try finderFolder()
+        } else if defaults.bool(forKey: TerminalApp.openHomeKey) {
+            directory = FileManager.default.homeDirectoryForCurrentUser
+        } else {
+            return nil
+        }
         return try await Task.detached(priority: .userInitiated) {
-            let directory = useHome ? FileManager.default.homeDirectoryForCurrentUser : fileURL
             let url = directory.resolvingSymlinksInPath()
             let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
             guard values.isDirectory == true, values.isPackage != true else {
@@ -291,7 +299,7 @@ struct RingAction: Codable, Identifiable, Equatable {
 
 @MainActor
 final class ActionRunner {
-    func run(_ action: RingAction, onError: @escaping (String) -> Void) {
+    func run(_ action: RingAction, fromFinder: Bool = false, onError: @escaping (String) -> Void) {
         // Key presses require the live wheel's verified, still-focused destination.
         guard action.kind != .group else { return }
         if let message = action.validationMessage {
@@ -310,7 +318,7 @@ final class ActionRunner {
         default:
             Task {
                 do {
-                    try await open(action)
+                    try await open(action, fromFinder: fromFinder)
                 } catch {
                     onError("无法打开「\(action.displayName)」。\(error.localizedDescription)")
                 }
@@ -318,12 +326,12 @@ final class ActionRunner {
         }
     }
 
-    func open(_ action: RingAction, reuseApps: Bool = true) async throws {
+    func open(_ action: RingAction, reuseApps: Bool = true, fromFinder: Bool = false) async throws {
         let workspace = NSWorkspace.shared
         let config = NSWorkspace.OpenConfiguration()
         switch action.kind {
         case .folder, .terminal:
-            let directory = try await action.workingDirectory()
+            let directory = try await action.workingDirectory(fromFinder: fromFinder)
             try Task.checkCancellation()
             if action.kind == .terminal {
                 let terminal = try TerminalApp.resolve(action)
