@@ -92,6 +92,9 @@ struct RingAction: Codable, Identifiable, Equatable {
     var kind: ActionKind
     var name: String
     var symbol: String
+    // Missing values in older profiles use the automatic choice. Keep the symbol as a fallback.
+    var iconMode: SectorIconMode?
+    var customIconID: UUID?
     var target: String
     // nil follows the system. Store a bundle ID rather than a machine-specific app path.
     var browserID: String?
@@ -132,11 +135,16 @@ struct RingAction: Codable, Identifiable, Equatable {
     }
 
     func rebound(to replacement: RingAction) -> RingAction {
-        guard kind == .unassigned else { return replacement }
         var updated = replacement
-        updated.id = id
-        if !name.isEmpty, name != ActionKind.unassigned.title { updated.name = name }
-        if !symbol.isEmpty { updated.symbol = symbol }
+        if kind == .unassigned {
+            updated.id = id
+            if !name.isEmpty, name != ActionKind.unassigned.title { updated.name = name }
+        }
+        if kind == .unassigned || iconMode != nil || customIconID != nil {
+            if !symbol.isEmpty { updated.symbol = symbol }
+            if let iconMode, iconMode != .native || updated.supportsNativeIcon { updated.iconMode = iconMode }
+            updated.customIconID = customIconID
+        }
         return updated
     }
 

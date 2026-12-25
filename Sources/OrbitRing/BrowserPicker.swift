@@ -29,6 +29,9 @@ struct BrowserPicker: View {
         .accessibilityLabel("使用浏览器，\(title)")
         .help(missing ? "这台 Mac 没有可用的「\(selection ?? "")」，请重新选择浏览器。" : "使用 \(title) 打开，只影响此分区。")
         .onAppear { catalog = .discover() }
+        .onChange(of: catalog.system?.url) { old, _ in
+            if old != nil { SectorIconCache.shared.refresh(.browser(nil)) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             catalog = .discover()
         }

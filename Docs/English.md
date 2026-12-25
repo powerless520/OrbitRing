@@ -69,6 +69,12 @@ Development builds support modifier combinations and the middle or either side m
 
 In Rust development builds, enable **连续划选** to turn into a submenu before the dwell timer expires. Move toward a group, turn toward the desired child and release when highlighted. The defaults are 60° and 44 logical units. Dwell time defaults to 250 ms on both engines. A wheel shifted away from the screen edge uses dwell only.
 
+### Mac icon modes
+
+Select a sector and open **图标模式** (Icon mode). Window layout actions use **更改图标**. **原生** follows the app, browser or folder. **极简** uses a monochrome symbol. **自定义** lets you select or drop a PNG, ICNS or Mac app on the icon panel without changing what the sector opens.
+
+Dropping an app on the wheel itself changes the action after confirmation. Dropping it on the icon panel copies only the icon. Image files must be at most 8 MB and 4096 pixels per side. Imported artwork is stored as a 96 × 96 local thumbnail and omitted from profile and theme exports. [See the Mac editor](MacIconModes.png).
+
 ### Quick flicks and edge behavior
 
 Under **偏好设置** (Preferences), adjust the trigger, hold delay and wheel size. Turn on **快速划选** (Quick flicks) to choose a direction before the hold delay ends. It is off by default.
