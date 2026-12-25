@@ -310,7 +310,7 @@ final class ActionRunner {
         }
     }
 
-    func open(_ action: RingAction) async throws {
+    func open(_ action: RingAction, reuseApps: Bool = true) async throws {
         let workspace = NSWorkspace.shared
         let config = NSWorkspace.OpenConfiguration()
         switch action.kind {
@@ -328,6 +328,7 @@ final class ActionRunner {
                 try await workspace.open(directory, configuration: config)
             }
         case .application:
+            config.createsNewApplicationInstance = !reuseApps
             try await workspace.openApplication(at: action.fileURL, configuration: config)
         case .browser, .website:
             let destination = try await BrowserCatalog.resolve(action)

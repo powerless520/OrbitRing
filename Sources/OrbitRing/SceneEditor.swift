@@ -53,11 +53,20 @@ struct SceneEditor: View {
             }
             StepEditor(steps: $draft.recipe.steps)
             if !draft.recipe.slots.isEmpty {
-                Text("相同代号共用一个应用。保存后在场景详情选择本机应用。")
-                    .font(.caption).foregroundStyle(Color.secondaryInk)
+                HStack {
+                    Toggle("优先使用已打开的应用", isOn: Binding(get: { draft.reuseApps ?? true },
+                                                           set: { draft.reuseApps = $0 }))
+                        .help("关闭后会请求 macOS 新开应用实例，部分应用只支持一个实例。")
+                    Spacer()
+                    Text("相同代号共用一个应用，保存后在场景详情绑定。")
+                        .font(.caption).foregroundStyle(Color.secondaryInk)
+                }
             }
             HStack {
-                Text("文本模板 · 手动复制").fontWeight(.semibold)
+                Text("文本模板").fontWeight(.semibold)
+                Toggle("运行完成后替换剪贴板内容", isOn: Binding(get: { draft.copyText ?? false },
+                                                        set: { draft.copyText = $0 }))
+                    .disabled(draft.recipe.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Spacer()
                 Text("\(draft.recipe.text.utf16.count) / 4000").foregroundStyle(Color.secondaryInk)
             }
@@ -70,7 +79,7 @@ struct SceneEditor: View {
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存场景", action: save).buttonStyle(StudioButton(primary: true))
             }
-        }.padding(22).frame(width: 720, height: 550)
+        }.padding(22).frame(width: 720, height: 560)
             .onChange(of: draft) { _, _ in problem = nil }
     }
 }

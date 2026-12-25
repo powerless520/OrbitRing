@@ -57,14 +57,22 @@ final class SceneRecipeTests: XCTestCase {
         }
     }
 
-    func testLocalBindingsAndWheelReferencesStayLocal() throws {
+    @MainActor
+    func testLocalBindingsAndWheelReferencesStayLocal() async throws {
         var scene = sample.copy(existing: [])
-        XCTAssertThrowsError(try scene.plan { _ in true })
+        scene.recipe.steps[0] = .init(kind: .folder, value: "~")
+        let unbound = try await SceneCheck.inspect(scene, terminalID: TerminalApp.systemID)
+        XCTAssertEqual(unbound.issues, [2: .application("editor")])
+        XCTAssertNil(unbound.plan)
         scene.bindings["editor"] = "/Applications/Local.app"
-        XCTAssertThrowsError(try scene.plan { _ in false })
-        XCTAssertEqual(try scene.plan { _ in true }.last, .open(.application, "/Applications/Local.app"))
+        let missing = try await SceneCheck.inspect(scene, terminalID: TerminalApp.systemID)
+        XCTAssertNil(missing.plan)
+        let installed = try XCTUnwrap(TerminalApp.lookup(TerminalApp.systemID)).url.path
+        scene.bindings["editor"] = installed
+        let ready = try await SceneCheck.inspect(scene, terminalID: TerminalApp.systemID)
+        XCTAssertEqual(ready.plan?.last, .open(.application, installed))
         let json = String(decoding: try scene.recipe.encoded(), as: UTF8.self)
-        XCTAssertFalse(json.contains("Local.app"))
+        XCTAssertFalse(json.contains(installed))
         var config = Configuration()
         config.scenes = [scene]
         var group = RingAction(kind: .group)
@@ -81,6 +89,9 @@ final class SceneRecipeTests: XCTestCase {
     func testEditingKeepsShortcutsAndBindingsLocal() throws {
         var first = sample.copy(existing: [])
         first.shortcut = 3
+        first.reuseApps = false
+        first.copyText = true
+        XCTAssertEqual(try JSONDecoder().decode(SavedScene.self, from: JSONEncoder().encode(first)), first)
         first.bindings["editor"] = "/Applications/Local.app"
         var config = Configuration()
         config.scenes = [first]
@@ -89,6 +100,8 @@ final class SceneRecipeTests: XCTestCase {
             return XCTFail("Expected scene")
         }
         XCTAssertNil(second.shortcut)
+        XCTAssertNil(second.reuseApps)
+        XCTAssertNil(second.copyText)
         XCTAssertTrue(second.bindings.isEmpty)
         second.shortcut = 3
         XCTAssertThrowsError(try second.prepared(existing: [first]))
@@ -126,7 +139,7 @@ final class SceneRecipeTests: XCTestCase {
 
     func testRejectsDeviceFieldsUnsafePathsAndExcessiveWait() throws {
         let json = String(decoding: try sample.encoded(), as: UTF8.self)
-        for field in ["bindings", "shortcut", "copyText", "prefill"] {
+        for field in ["bindings", "shortcut", "reuseApps", "copyText", "prefill"] {
             let changed = "{\"\(field)\":true," + String(json.dropFirst())
             XCTAssertThrowsError(try PortableImport.preview(changed, config: Configuration()))
         }

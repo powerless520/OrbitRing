@@ -24,7 +24,7 @@ struct ScenePicker: View {
                 if current == nil { Text("选择已保存的场景").tag("") }
                 ForEach(scenes) { Text(verbatim: $0.recipe.name).tag($0.id.uuidString) }
             }.labelsHidden().frame(maxWidth: .infinity).disabled(scenes.isEmpty)
-            Text(current.map { "\($0.recipe.steps.count) 步，运行前检查全部应用绑定。" } ?? "请先导入场景并绑定本机应用。")
+            Text(current.map { "\($0.recipe.steps.count) 步，运行前会逐步检查本机配置。" } ?? "请先导入场景并绑定本机应用。")
                 .font(.caption).foregroundStyle(Color.secondaryInk)
         }
     }
@@ -32,22 +32,52 @@ struct ScenePicker: View {
 
 private struct SceneSteps: View {
     let recipe: SceneRecipe
+    var status: SceneStatus?
+    var copyText = false
+    var fix: ((SceneCheck.Problem) -> Void)?
+
+    private func detail(_ step: PluginManifest.Step) -> String {
+        if step.kind == .wait { return step.value + " 毫秒" }
+        if step.kind == .folder || step.kind == .terminal,
+           let item = RingAction.utilities.first(where: { $0.target == step.value }) {
+            return "\(item.name)  (\(step.value))"
+        }
+        return step.value
+    }
+
+    @ViewBuilder private func repair(_ problem: SceneCheck.Problem) -> some View {
+        HStack {
+            Text(problem.message).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            switch problem {
+            case .application: Button("选择应用…") { fix?(problem) }
+            case .directory: Button("编辑目录") { fix?(problem) }
+            case .terminal: Button("终端设置") { fix?(problem) }
+            case .browser: EmptyView()
+            }
+        }.buttonStyle(.link).foregroundStyle(Color(hex: 0xa65210)).padding(.leading, 26)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(recipe.steps.enumerated()), id: \.offset) { index, step in
-                HStack(alignment: .top, spacing: 10) {
-                    Text(String(format: "%02d", index + 1)).monospacedDigit().foregroundStyle(Color.secondaryInk)
-                    Image(systemName: step.icon).foregroundStyle(Color.accent).frame(width: 18)
-                    Text(step.title).fixedSize()
-                    Text(verbatim: step.value + (step.kind == .wait ? " 毫秒" : ""))
-                        .textSelection(.enabled).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(13).frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.faint, in: RoundedRectangle(cornerRadius: 10))
+                let problem = status?.issues[index + 1]
+                let active = status?.step == index + 1
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(String(format: "%02d", index + 1)).monospacedDigit().foregroundStyle(Color.secondaryInk)
+                        Image(systemName: active ? "play.fill" : step.icon).foregroundStyle(Color.accent).frame(width: 18)
+                        Text(step.title).fixedSize()
+                        Text(verbatim: detail(step))
+                            .textSelection(.enabled).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let problem { repair(problem) }
+                }.padding(13).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(problem != nil ? Color(hex: 0xfff4e4) : (active ? Color.accent.opacity(0.1) : Color.faint),
+                                in: RoundedRectangle(cornerRadius: 10))
             }
             if !recipe.text.isEmpty {
-                Text("文本模板 · 仅手动复制").fontWeight(.medium).padding(.top, 10)
+                Text(copyText ? "文本模板 · 运行完成后自动复制" : "文本模板 · 仅手动复制").fontWeight(.medium).padding(.top, 10)
                 Text(verbatim: recipe.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     .lineSpacing(4).padding(14).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
@@ -91,6 +121,7 @@ struct SceneCenter: View {
     @State private var issue: String?
     @State private var removing = false
     @State private var message: String?
+    @AppStorage(TerminalApp.defaultKey) private var terminalID = TerminalApp.systemID
 
     private var current: SavedScene? {
         model.config.scenes.first { $0.id == model.selectedScene } ?? model.config.scenes.first
@@ -139,6 +170,11 @@ struct SceneCenter: View {
                         Button(recipe.name) { model.sceneDraft = recipe.copy(existing: model.config.scenes) }
                     }
                 }
+                if let status = library.sceneStatus, library.running == status.scene.id.uuidString,
+                   current?.id != status.scene.id {
+                    Button("停止场景 · " + status.scene.recipe.name) { library.cancel() }
+                        .buttonStyle(StudioButton()).lineLimit(1)
+                }
                 Button("AI 助手 · 生成场景或轮盘") {
                     model.assistant.task = .scene
                     model.page = .assistant
@@ -176,10 +212,10 @@ struct SceneCenter: View {
 
     private func details(_ scene: SavedScene) -> some View {
         let recipe = scene.recipe
-        let missing = recipe.slots.filter { slot in
-            guard let path = scene.bindings[slot] else { return true }
-            return !FileManager.default.fileExists(atPath: path)
+        let status = library.sceneStatus.flatMap { item in
+            item.scene == scene && (item.terminalID == terminalID || library.running == scene.id.uuidString) ? item : nil
         }
+        let missing = recipe.slots.filter { scene.bindings[$0] == nil }
         return VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(verbatim: recipe.name).font(.system(size: 21, weight: .bold)).lineLimit(1)
@@ -187,9 +223,12 @@ struct SceneCenter: View {
                 if library.running == scene.id.uuidString {
                     Button("停止场景") { library.cancel() }.buttonStyle(StudioButton())
                 } else {
-                    Button("运行场景") { model.runScene(scene) { issue = $0 } }
+                    Button("运行场景") { message = nil; model.runScene(scene) { issue = $0 } }
                         .buttonStyle(StudioButton(primary: true)).disabled(library.running != nil || !missing.isEmpty)
                 }
+                Button("检查场景") { message = nil; model.runScene(scene, checkOnly: true) { issue = $0 } }
+                    .buttonStyle(StudioButton()).disabled(library.running != nil)
+                    .help("只检查本机配置，不打开项目、不复制文本。网址仅检查格式。")
                 Button("编辑") { model.sceneDraft = scene }.buttonStyle(StudioButton())
                     .disabled(library.running == scene.id.uuidString)
                 Button("删除") { removing = true }.buttonStyle(.link).foregroundStyle(.red)
@@ -205,7 +244,11 @@ struct SceneCenter: View {
                 Text("快捷键 \(scene.shortcutTitle)  ·  在「轮盘编辑 → 动作类型 → 启动场景」绑定分区。")
                     .foregroundStyle(Color.secondaryInk)
             }
-            if !missing.isEmpty {
+            if let status {
+                Label(status.message, systemImage: status.issues.isEmpty ? "info.circle" : "exclamationmark.triangle")
+                    .foregroundStyle(status.issues.isEmpty ? Color.accent : Color(hex: 0xa65210))
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !missing.isEmpty {
                 Text("还需选择 \(missing.count) 个本机应用，选好后即可运行。").foregroundStyle(Color(hex: 0xa65210))
             }
             ScrollView {
@@ -221,7 +264,14 @@ struct SceneCenter: View {
                                 .disabled(library.running == scene.id.uuidString)
                         }.padding(.horizontal, 6)
                     }
-                    SceneSteps(recipe: recipe)
+                    SceneSteps(recipe: recipe, status: status, copyText: scene.copyText == true, fix: { problem in
+                        switch problem {
+                        case .application(let slot): bind(slot, scene: scene)
+                        case .directory: model.sceneDraft = scene
+                        case .terminal: model.page = .preferences
+                        case .browser: break
+                        }
+                    })
                 }
             }
             Color.line.frame(height: 1)
@@ -266,7 +316,7 @@ struct SceneCenter: View {
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.prompt = "绑定应用"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard url.isFileURL, url.pathExtension == "app", Bundle(url: url)?.bundleIdentifier != nil,
+        guard url.isFileURL, SceneCheck.isApplication(url.path),
               let index = model.config.scenes.firstIndex(where: { $0.id == scene.id }) else {
             issue = "请选择有效的本机应用。"
             return

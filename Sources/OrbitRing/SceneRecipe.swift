@@ -29,7 +29,7 @@ struct SceneRecipe: Codable, Equatable {
     ]
 
     enum Issue: LocalizedError {
-        case size, format, name, text, steps, step(Int), wait, binding(String), duplicateName, shortcut
+        case size, format, name, text, steps, step(Int), wait, duplicateName, shortcut
 
         var errorDescription: String? {
             switch self {
@@ -40,7 +40,6 @@ struct SceneRecipe: Codable, Equatable {
             case .steps: return "场景需要 1–8 个步骤。"
             case .step(let index): return "第 \(index) 步的类型或参数无效。"
             case .wait: return "等待总计不能超过 5 秒，末步不能是等待。"
-            case .binding(let slot): return "请先为「\(slot)」选择本机应用。"
             case .duplicateName: return "已有同名场景，请换个名称。"
             case .shortcut: return "此快捷键不可用，请选择其他数字。"
             }
@@ -109,6 +108,9 @@ struct SavedScene: Codable, Identifiable, Equatable {
     var recipe: SceneRecipe
     var bindings: [String: String] = [:]
     var shortcut: Int?
+    // Missing keys retain the system's existing launch behavior and manual copying.
+    var reuseApps: Bool?
+    var copyText: Bool?
 
     var shortcutTitle: String { shortcut.map { "⌃⌥\($0)" } ?? "未设置" }
 
@@ -123,6 +125,8 @@ struct SavedScene: Codable, Identifiable, Equatable {
             throw SceneRecipe.Issue.shortcut
         }
         copy.bindings = bindings.filter { recipe.slots.contains($0.key) }
+        if copy.recipe.slots.isEmpty { copy.reuseApps = nil }
+        if copy.recipe.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { copy.copyText = nil }
         guard copy.valid else { throw SceneRecipe.Issue.format }
         return copy
     }
@@ -130,15 +134,6 @@ struct SavedScene: Codable, Identifiable, Equatable {
     var valid: Bool {
         (shortcut.map { (1...9).contains($0) } ?? true) && (try? recipe.validate()) != nil && bindings.allSatisfy {
             recipe.slots.contains($0.key) && $0.value.hasPrefix("/") && $0.value.hasSuffix(".app")
-        }
-    }
-
-    func plan(exists: (String) -> Bool) throws -> [InstalledPlugin.Operation] {
-        try recipe.validate()
-        do {
-            return try recipe.steps.map { try InstalledPlugin.resolve($0, bindings: bindings, exists: exists) }
-        } catch PluginManifest.Issue.unbound(let slot) {
-            throw SceneRecipe.Issue.binding(slot)
         }
     }
 }
