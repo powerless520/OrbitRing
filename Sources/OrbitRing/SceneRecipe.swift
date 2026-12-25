@@ -29,7 +29,7 @@ struct SceneRecipe: Codable, Equatable {
     ]
 
     enum Issue: LocalizedError {
-        case size, format, name, text, steps, step(Int), wait, duplicateName, shortcut
+        case size, format, name, text, steps, step(Int), wait, duplicateName, shortcut, prefill
 
         var errorDescription: String? {
             switch self {
@@ -42,6 +42,7 @@ struct SceneRecipe: Codable, Equatable {
             case .wait: return "等待总计不能超过 5 秒，末步不能是等待。"
             case .duplicateName: return "已有同名场景，请换个名称。"
             case .shortcut: return "此快捷键不可用，请选择其他数字。"
+            case .prefill: return "预填需要非空的单行文本，最后一步必须绑定本机应用。"
             }
         }
     }
@@ -111,6 +112,43 @@ struct SavedScene: Codable, Identifiable, Equatable {
     // Missing keys retain the system's existing launch behavior and manual copying.
     var reuseApps: Bool?
     var copyText: Bool?
+    var prefill: Bool?
+
+    enum Delivery: Hashable {
+        case manual, clipboard, prefill
+        var title: String {
+            switch self {
+            case .manual: return "文本模板 · 仅手动复制"
+            case .clipboard: return "文本模板 · 运行完成后自动复制"
+            case .prefill: return "文本模板 · 预填末步新应用的空白输入框"
+            }
+        }
+    }
+    var delivery: Delivery {
+        get { prefill == true ? .prefill : (copyText == true ? .clipboard : .manual) }
+        set {
+            prefill = newValue == .prefill ? true : nil
+            copyText = newValue == .clipboard ? true : nil
+        }
+    }
+
+    var lastAppSlot: String? {
+        guard let last = recipe.steps.last, last.kind == .application else { return nil }
+        return last.value
+    }
+
+    var validPrefill: Bool {
+        guard prefill == true else { return true }
+        return copyText != true && lastAppSlot.flatMap { bindings[$0] } != nil &&
+            !recipe.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !PluginManifest.unsafe(recipe.text)
+    }
+
+    mutating func bindApplication(_ path: String, to slot: String) {
+        if slot == lastAppSlot && bindings[slot] != nil && bindings[slot] != path && delivery == .prefill {
+            delivery = .manual
+        }
+        bindings[slot] = path
+    }
 
     var shortcutTitle: String { shortcut.map { "⌃⌥\($0)" } ?? "未设置" }
 
@@ -125,6 +163,7 @@ struct SavedScene: Codable, Identifiable, Equatable {
             throw SceneRecipe.Issue.shortcut
         }
         copy.bindings = bindings.filter { recipe.slots.contains($0.key) }
+        guard copy.validPrefill else { throw SceneRecipe.Issue.prefill }
         if copy.recipe.slots.isEmpty { copy.reuseApps = nil }
         if copy.recipe.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { copy.copyText = nil }
         guard copy.valid else { throw SceneRecipe.Issue.format }
@@ -132,7 +171,7 @@ struct SavedScene: Codable, Identifiable, Equatable {
     }
 
     var valid: Bool {
-        (shortcut.map { (1...9).contains($0) } ?? true) && (try? recipe.validate()) != nil && bindings.allSatisfy {
+        validPrefill && (shortcut.map { (1...9).contains($0) } ?? true) && (try? recipe.validate()) != nil && bindings.allSatisfy {
             recipe.slots.contains($0.key) && $0.value.hasPrefix("/") && $0.value.hasSuffix(".app")
         }
     }

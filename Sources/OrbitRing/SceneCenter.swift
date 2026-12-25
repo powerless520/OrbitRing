@@ -33,7 +33,7 @@ struct ScenePicker: View {
 private struct SceneSteps: View {
     let recipe: SceneRecipe
     var status: SceneStatus?
-    var copyText = false
+    var delivery: SavedScene.Delivery = .manual
     var fix: ((SceneCheck.Problem) -> Void)?
 
     private func detail(_ step: PluginManifest.Step) -> String {
@@ -53,6 +53,8 @@ private struct SceneSteps: View {
             case .application: Button("选择应用…") { fix?(problem) }
             case .directory: Button("编辑目录") { fix?(problem) }
             case .terminal: Button("终端设置") { fix?(problem) }
+            case .permission: Button("开启辅助功能…") { fix?(problem) }
+            case .excluded: Button("编辑场景") { fix?(problem) }
             case .browser: EmptyView()
             }
         }.buttonStyle(.link).foregroundStyle(Color(hex: 0xa65210)).padding(.leading, 26)
@@ -77,7 +79,7 @@ private struct SceneSteps: View {
                                 in: RoundedRectangle(cornerRadius: 10))
             }
             if !recipe.text.isEmpty {
-                Text(copyText ? "文本模板 · 运行完成后自动复制" : "文本模板 · 仅手动复制").fontWeight(.medium).padding(.top, 10)
+                Text(delivery.title).fontWeight(.medium).padding(.top, 10)
                 Text(verbatim: recipe.text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     .lineSpacing(4).padding(14).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
@@ -229,7 +231,7 @@ struct SceneCenter: View {
                 }
                 Button("检查场景") { message = nil; model.runScene(scene, checkOnly: true) { issue = $0 } }
                     .buttonStyle(StudioButton()).disabled(library.running != nil)
-                    .help("只检查本机配置，不打开项目、不复制文本。网址仅检查格式。")
+                    .help("只检查本机配置，不打开项目、不复制或预填文本。网址仅检查格式。")
                 Button("编辑") { model.sceneDraft = scene }.buttonStyle(StudioButton())
                     .disabled(library.running == scene.id.uuidString)
                 Button("删除") { removing = true }.buttonStyle(.link).foregroundStyle(.red)
@@ -265,10 +267,11 @@ struct SceneCenter: View {
                                 .disabled(library.running == scene.id.uuidString)
                         }.padding(.horizontal, 6)
                     }
-                    SceneSteps(recipe: recipe, status: status, copyText: scene.copyText == true, fix: { problem in
+                    SceneSteps(recipe: recipe, status: status, delivery: scene.delivery, fix: { problem in
                         switch problem {
                         case .application(let slot): bind(slot, scene: scene)
-                        case .directory: model.sceneDraft = scene
+                        case .directory, .excluded: model.sceneDraft = scene
+                        case .permission: SelectionReader.requestPermission()
                         case .terminal: model.page = .preferences
                         case .browser: break
                         }
@@ -325,17 +328,14 @@ struct SceneCenter: View {
     }
 
     private func bind(_ slot: String, scene: SavedScene) {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.prompt = "绑定应用"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard url.isFileURL, SceneCheck.isApplication(url.path),
-              let index = model.config.scenes.firstIndex(where: { $0.id == scene.id }) else {
-            issue = "请选择有效的本机应用。"
-            return
-        }
-        model.config.scenes[index].bindings[slot] = url.path
+        do {
+            guard let path = try SceneEditor.pickApplication(),
+                  let index = model.config.scenes.firstIndex(of: scene) else { return }
+            model.config.scenes[index].bindApplication(path, to: slot)
+            if scene.delivery == .prefill && model.config.scenes[index].delivery == .manual {
+                message = "已更换末步应用。请在编辑中重新开启预填。"
+            }
+        } catch { issue = error.localizedDescription }
     }
 
     private func copy(_ makeText: () throws -> String) {
