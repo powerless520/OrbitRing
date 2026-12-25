@@ -94,7 +94,7 @@ jobs:
         if: github.event_name != 'push'
         with:
           dotnet-version: '8.0.x'
-      - name: Exchange a portable wheel and plugins through the C# and Swift adapters
+      - name: Exchange portable wheels, plugins and scenes through the C# and Swift adapters
         if: github.event_name != 'push'
         run: |
           set -euo pipefail
@@ -102,11 +102,16 @@ jobs:
           dotnet run --project Windows/Tests/Tests.csproj -- --exchange Shared/Example.orbitring.json "$ORBIT_INTERCHANGE_INPUT"
           export ORBIT_PLUGIN_INPUT="$PWD/.build/windows.plugin.json"
           dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange-plugin Shared/Plugins/Developer.plugin.json "$ORBIT_PLUGIN_INPUT"
+          export ORBIT_SCENE_INPUT="$PWD/.build/windows.scene.json"
+          dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange-scene Windows/Examples/Scenes/08-learn.json "$ORBIT_SCENE_INPUT"
           for engine in native rust; do
+            export ORBIT_SCENE_OUTPUT="$PWD/.build/mac-$engine.scene.json"
             export ORBIT_PLUGIN_OUTPUT="$PWD/.build/mac-$engine.plugin.json"
             export ORBIT_INTERCHANGE_OUTPUT="$PWD/.build/mac-$engine.orbitring.json"
             ORBITRING_ENGINE=$engine swift test --scratch-path .build/swift-rust --skip-build \
-              --filter 'CrossPlatformTests/testWindowsRunnerExportAndSwiftRoundTrip|PluginTests/testWindowsExportCanBeEditedAndSharedWithoutLocalBindings'
+              --filter 'CrossPlatformTests/testWindowsRunnerExportAndSwiftRoundTrip|PluginTests/testWindowsExportCanBeEditedAndSharedWithoutLocalBindings|SharedSceneTests/testSceneExchange'
+            test -s "$ORBIT_SCENE_OUTPUT"
+            dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange-scene "$ORBIT_SCENE_OUTPUT" ".build/returned-$engine.scene.json"
             test -s "$ORBIT_PLUGIN_OUTPUT"
             dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange-plugin "$ORBIT_PLUGIN_OUTPUT" ".build/returned-$engine.plugin.json"
             test -s "$ORBIT_INTERCHANGE_OUTPUT"

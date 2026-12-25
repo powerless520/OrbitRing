@@ -122,6 +122,22 @@ struct PluginCenter: View {
         }
     }
 
+    private func createWorkspace() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.message = "第 1 步 · 选择项目目录，接下来选择 VS Code 或 Cursor"
+        guard panel.runModal() == .OK, let directory = panel.url else { return }
+        do {
+            guard let app = try SceneEditor.pickApplication() else { return }
+            guard WorkflowExecution.supportsProject(app) else {
+                issue = "请选择 VS Code 或 Cursor。其他应用可在新建插件中设置为仅启动。"
+                return
+            }
+            draft = WorkflowDraft.workspace(directory: directory, app: app)
+        } catch { issue = error.localizedDescription }
+    }
+
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 17) {
             HStack {
@@ -129,6 +145,8 @@ struct PluginCenter: View {
                     .buttonStyle(StudioButton(primary: true))
                 Button("导入文件") { importFile() }.buttonStyle(StudioButton())
             }
+            Button("＋ 项目工作区", action: createWorkspace).buttonStyle(StudioButton())
+                .help("选择目录和编辑器，生成进入工作区、仅打开项目、仅打开终端三个动作")
             if let saved = library.savedDraft {
                 HStack {
                     Button("继续草稿") { draft = WorkflowDraft(saved: saved) }.help(saved.manifest.name)

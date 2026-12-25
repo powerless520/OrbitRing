@@ -41,6 +41,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var studio: NSWindow?
     private var lastStudioFrame: NSRect?
     private var item: NSStatusItem?
+    private var diagnosticItem: NSMenuItem?
     private var pauseItem: NSMenuItem?
     private var pluginStop: NSMenuItem?
     private var profilesItem: NSMenuItem?
@@ -205,6 +206,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.delegate = self
         menu.addItem(entry("编辑轮盘…", #selector(showStudio), ","))
         menu.addItem(entry("试用轮盘", #selector(previewRing)))
+        let diagnostic = entry("试按触发键…", #selector(diagnoseTrigger))
+        diagnosticItem = diagnostic
+        menu.addItem(diagnostic)
         let toolMenu = NSMenu(title: "效率工具")
         toolMenu.addItem(entry("划词工具…", #selector(manualText)))
         toolMenu.addItem(.separator())
@@ -285,6 +289,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         updateFrontRules()
         pluginStop?.isHidden = model.plugins.running == nil
         pluginStop?.title = model.plugins.running == model.plugins.sceneStatus?.scene.id.uuidString ? "停止场景" : "停止工作流"
+        diagnosticItem?.title = model.diagnosing ? "取消试按" : "试按触发键…"
         pauseItem?.representedObject = model.access != .running
         switch model.access {
         case .running: pauseItem?.title = "暂停监听 \(model.config.trigger.title)"
@@ -323,14 +328,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func applyFrontRule(_ sender: NSMenuItem) {
         guard let choice = sender.representedObject as? RuleCommand else { return }
-        model.updateRule(for: choice.bundle, name: choice.name, mode: choice.mode)
+        model.chooseRule(for: choice.bundle, name: choice.name, mode: choice.mode)
     }
 
     @objc private func chooseProfile(_ sender: NSMenuItem) {
         guard let value = sender.representedObject as? String, let id = UUID(uuidString: value),
               model.config.profiles.contains(where: { $0.id == id }) else { return }
-        model.config.defaultID = id
-        model.edit(id)
+        if model.chooseDefault(id) { model.edit(id) }
     }
 
     @objc private func checkUpdates() { model.updates.check() }
@@ -416,6 +420,18 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func toggle(_ sender: NSMenuItem) {
         model.setListening(sender.representedObject as? Bool ?? (model.access != .running))
         if model.showsAccess { showStudio() }
+    }
+
+    @objc private func diagnoseTrigger() {
+        if !model.diagnosing {
+            let alert = NSAlert()
+            alert.messageText = "试按触发键"
+            alert.informativeText = "开始后，在 12 秒内切到目标应用，单独按住「\(model.config.trigger.title)」约 \(Int(model.config.delay * 1000)) 毫秒再松开。试按期间不执行轮盘动作，按键仍传给目标应用。"
+            alert.addButton(withTitle: "开始试按")
+            alert.addButton(withTitle: "取消")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        model.diagnoseTrigger()
     }
 
     @objc private func previewRing() {

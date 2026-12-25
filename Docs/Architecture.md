@@ -1,6 +1,14 @@
 # 原生客户端与 Rust 核心的边界
 
-常规构建继续使用平台原生算法。第二阶段的可选构建把方向、轮盘尺寸、划选资格与逐帧手势状态交给 [Rust 核心](../Core/crates/orbit-core/src/lib.rs)。[Windows 桥接](../Windows/RustCore.cs)与 [Swift 桥接](../Sources/OrbitRing/WheelGesture.swift)共享手势和工作流状态，Windows 优先原地更新手势，在处理方案和插件时借用 UTF-8 缓冲区，详见[接口约定](FFI.md)和[迁移顺序](RustMigration.md)。
+**跨平台规则优先在 Rust 实现，系统操作由原生客户端执行。** 统一后的目标是让用户在 Mac 上制作轮盘和场景，换到 Windows 并重新绑定本机目标后，仍能使用相同的方向、步骤顺序和取消操作。两端各自处理系统权限、快捷键、图标与窗口交互。
+
+- [orbit-core](../Core/crates/orbit-core/src/lib.rs) 已实现几何、手势状态、可移植轮盘、场景 v1、插件校验及工作流状态。新增共用规则优先放在这里，输入使用可重放的数据，输出为决定或待执行的操作。
+- [orbit-ffi](../Core/crates/orbit-ffi/src/lib.rs) 负责 C ABI、数据布局、边界检查与错误转换。接口约定见 [FFI](FFI.md)。
+- macOS 与 Windows 负责采集输入、接收用户确认、调用系统 API 并报告结果。原生 UI 直接使用本地状态渲染，后台不新增常驻的核心服务。
+
+## 当前实现
+
+[Swift 桥接](../Sources/OrbitRing/WheelGesture.swift)和 [Windows 桥接](../Windows/RustCore.cs)在启用 Rust 的构建中调用共享核心。普通构建仍使用原生路径，详见[开发检查](Development.md#第二阶段可选-rust-构建)。
 
 | 输入或职责 | Windows | macOS | 迁移方向 |
 | --- | --- | --- | --- |
@@ -12,9 +20,20 @@
 | 快速划选 | WheelMotion.Flick、ReleaseFlick | Flick.qualifies、directSelection | 核心判断资格和目标，平台保留前台与屏幕检查 |
 | 方案交换 | Archive、ProfileText | ProfileArchive | Rust 处理共享 v7、历史方案转移、NFC 长度和重名。平台负责本地 ID、应用绑定及导入确认 |
 | 轮盘编辑 | Studio、WheelHistory、WheelMotion | ActionEditor、AppModel、WheelCanvas | 平台端保留最近 32 次分区编辑及选中位置，使用同一套方向计算。历史不进入方案或持久化设置 |
-| 保存与恢复 | SettingsWriter | ConfigurationSaver | 本地持久化继续独立，保留恢复提示与旧数据 |
+| 场景与导入 | Scenes、ConfigImport | SceneRecipe、PortableImport | Rust 统一场景 v1 的读取、校验、重名和导出。客户端处理链接、预览与本机绑定 |
+| 保存与恢复 | SettingsWriter | ConfigurationStore、ConfigurationSaver | 本地持久化继续独立，保留恢复提示与旧数据 |
 | 插件清单 | Plugin、InstalledPlugin | PluginManifest、InstalledPlugin | Rust 校验 v1 清单和选定动作。平台在第一步前解析全部本机绑定 |
 | 工作流 | PluginFlow、Native.Run | PluginLibrary、ActionRunner | Rust 推进步骤及等待、失败、取消状态。平台负责授权、计时、取消信号和实际执行 |
+
+## 场景分工
+
+| 任务 | Rust 负责 | 原生客户端负责 |
+| --- | --- | --- |
+| 导入场景（已接入） | 格式和版本、字段与步骤校验、重复名称、导出内容 | 接收文件和链接，列出待绑定角色并显示预览，确认后保存或撤销 |
+| 执行前检查（计划） | 根据各步骤检查结果汇总问题，存在阻塞项时不生成可执行计划 | 在本机核实应用、目录、权限和能力，向用户提供修复入口 |
+| 运行场景（计划） | 决定下一步、超时、取消和终止条件，忽略过期回调 | 打开应用、定位窗口、确认焦点，按本机授权决定是否复制或预填 |
+
+例如，用户选中项目 B，两端都把“编辑器未绑定”和“目录不存在”作为带步骤编号的结果交给核心。核心一次返回两项问题。修复绑定后，由用户再次触发，平台复查目标再执行。导入文件不能授予剪贴板或输入框写入权限。
 
 ## 已确认的差异
 

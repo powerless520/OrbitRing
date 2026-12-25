@@ -247,6 +247,14 @@ namespace OrbitRing
             timer.Start();
         }
 
+        internal static ProcessStartInfo DesktopApp(string path, string arguments = "")
+        {
+            var info = new ProcessStartInfo(path, arguments) { UseShellExecute = false };
+            // Electron launchers sometimes run OrbitRing with their own Node mode still set.
+            info.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");
+            return info;
+        }
+
         public static void Run(Sector sector, IntPtr original, string terminalPath)
         {
             string problem = sector.InvalidReason;
@@ -266,7 +274,7 @@ namespace OrbitRing
                     string app = sector.kind == "browser" ? (browser?.Path ?? DefaultBrowser()) : value;
                     if (!File.Exists(app)) throw new FileNotFoundException("找不到指定程序。");
                     if (sector.kind == "browser") { OpenBrowser(app); return; }
-                    Process.Start(new ProcessStartInfo(app) { UseShellExecute = false })?.Dispose(); return;
+                    Process.Start(DesktopApp(app))?.Dispose(); return;
                 case "website":
                     if (browser == null) Process.Start(new ProcessStartInfo(new Uri(value).AbsoluteUri) { UseShellExecute = true });
                     else Process.Start(new ProcessStartInfo(browser.Path, Browser.WebArgument(value)) { UseShellExecute = false });
@@ -387,21 +395,93 @@ namespace OrbitRing
             };
             buttonCallback = ButtonEvent;
             timer.Tick += Tick;
+            probeTimer.Tick += (_, __) => FinishProbe(probeWatch.IsRunning ?
+                "试按超时，请松开触发键后再试。" : "未检测到触发，请核对偏好设置中的触发键。");
             SystemEvents.SessionSwitch += SessionChanged;
             SystemEvents.PowerModeChanged += PowerChanged;
             Refresh();
         }
 
+        private readonly DispatcherTimer probeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
+        private Action<string> probe;
+        private int probeMouse;
+        private IntPtr probeWindow;
+        private readonly Stopwatch probeWatch = new Stopwatch();
+        private string probeProblem;
+        internal bool Diagnosing => probe != null;
+
+        internal void Diagnose(Action<string> result)
+        {
+            if (Diagnosing) { FinishProbe("已取消试按。"); return; }
+            if (settings.paused || !timer.IsEnabled) { result("监听已暂停，请先恢复监听。"); return; }
+            if (held || capturedButton != 0 || blocked()) { result("请先松开触发键并结束当前操作。"); return; }
+            if (TriggerBinding.IsMouse(configured) && buttonHook == IntPtr.Zero) {
+                result("未能连接鼠标监听，请重新启用监听。"); return;
+            }
+            probe = result;
+            probeWatch.Reset();
+            probeWindow = IntPtr.Zero;
+            probeMouse = 0;
+            probeProblem = null;
+            interrupted = false;
+            gate.Reset(PressedMask() != 0);
+            probeTimer.Start();
+        }
+
+        private void FinishProbe(string message)
+        {
+            if (!Diagnosing) return;
+            probeTimer.Stop();
+            ReleaseHooks();
+            var notify = probe;
+            probe = null;
+            probeMouse = 0;
+            probeWatch.Reset();
+            gate.Reset(PressedMask() != 0);
+            notify(message);
+        }
+
+        private void ObserveProbe()
+        {
+            int mask = PressedMask();
+            int wanted = TriggerBinding.Mask(configured);
+            if (!probeWatch.IsRunning) {
+                if (!gate.Down(wanted, mask, false, out var conflict)) {
+                    if (conflict && (mask & wanted) == wanted) FinishProbe("触发键与其他输入同时按下。请单独试按。");
+                    return;
+                }
+                probeWatch.Start();
+                probeWindow = Native.GetForegroundWindow();
+                var path = Native.ExecutableFor(probeWindow);
+                if (path == null) probeProblem = "无法识别当前应用。";
+                else if (settings.Resolve(path) == null) probeProblem = "当前应用已停用轮盘，请检查应用规则。";
+                keyHook = SetWindowsHookExW(13, keyboard, GetModuleHandle(null), 0);
+                if (!TriggerBinding.IsMouse(configured))
+                    mouseHook = SetWindowsHookExW(14, mouse, GetModuleHandle(null), 0);
+                if (keyHook == IntPtr.Zero) probeProblem = "键盘监听未连接，请重新启用监听。";
+            }
+            if (Native.GetForegroundWindow() != probeWindow) probeProblem = "试按期间前台窗口发生变化。";
+            if (interrupted || (mask & ~wanted) != 0) probeProblem = "其他按键或鼠标操作打断了长按。";
+            if ((mask & wanted) == wanted) return;
+            long ms = probeWatch.ElapsedMilliseconds;
+            FinishProbe(probeProblem ?? (ms < settings.delay ?
+                "仅按住 " + ms + " 毫秒，长按需 " + settings.delay + " 毫秒。可在偏好设置调整。" :
+                "已检测到长按 " + ms + " 毫秒。可用「试用轮盘」练习方向。"));
+        }
+
         private int PressedMask()
         {
+            // An observed mouse press passes through to the application. Do not
+            // count the selected button again as an unrelated input.
+            int activeButton = Diagnosing ? probeMouse : capturedButton;
             int mask = (Native.Pressed(0xA4) ? 1 : 0) | (Native.Pressed(0xA2) ? 2 : 0) |
-                       (Native.Pressed(0xA0) ? 4 : 0) | capturedButton;
+                       (Native.Pressed(0xA0) ? 4 : 0) | activeButton;
             if (mask == 0 && !held && !TriggerBinding.IsMouse(configured)) return 0;
             if (Native.Pressed(1) || Native.Pressed(2) || Native.Pressed(27) ||
                 Native.Pressed(0x5B) || Native.Pressed(0x5C) || Native.Pressed(0xA1) ||
                 Native.Pressed(0xA3) || Native.Pressed(0xA5) ||
-                (capturedButton != 8 && Native.Pressed(4)) || (capturedButton != 16 && Native.Pressed(5)) ||
-                (capturedButton != 32 && Native.Pressed(6))) mask |= 64;
+                (activeButton != 8 && Native.Pressed(4)) || (activeButton != 16 && Native.Pressed(5)) ||
+                (activeButton != 32 && Native.Pressed(6))) mask |= 64;
             return mask;
         }
 
@@ -413,6 +493,13 @@ namespace OrbitRing
             if (code >= 0 && message != 0x200) {
                 int button = TriggerBinding.MouseMask(message, Marshal.ReadInt32(data, 8));
                 bool down = message == 0x207 || message == 0x20B;
+                if (Diagnosing) {
+                    if (button != 0 && button == TriggerBinding.Mask(configured)) {
+                        probeMouse = down ? button : 0;
+                        timer.Dispatcher.BeginInvoke(new Action(() => { if (Diagnosing) ObserveProbe(); }));
+                    } else if (probeWatch.IsRunning) interrupted = true;
+                    return CallNextHookEx(IntPtr.Zero, code, msg, data);
+                }
                 if (button != 0 && button == capturedButton) {
                     if (!down) {
                         capturedButton = 0;
@@ -459,6 +546,7 @@ namespace OrbitRing
             if (disposed) return;
             int ms = PollInterval();
             if (ms == 0 || configured != settings.trigger) {
+                FinishProbe("监听状态已改变，请重新试按。");
                 configured = settings.trigger;
                 ReleaseButton();
                 timer.Stop();
@@ -515,6 +603,7 @@ namespace OrbitRing
         private void Tick(object sender, EventArgs args)
         {
             if (disposed || !timer.IsEnabled) return;
+            if (Diagnosing) { ObserveProbe(); return; }
             int trigger = settings.trigger;
             bool mouseMode = TriggerBinding.IsMouse(trigger);
             if (mouseMode && !held && capturedButton == 0) return;
@@ -587,6 +676,7 @@ namespace OrbitRing
             disposed = true;
             SystemEvents.SessionSwitch -= SessionChanged;
             SystemEvents.PowerModeChanged -= PowerChanged;
+            probeTimer.Stop(); probe = null;
             timer.Stop(); ReleaseHooks(); ReleaseButton(); overlay?.Complete(false); overlay = null;
         }
     }

@@ -38,7 +38,7 @@ Windows 版使用 C#、WPF 和 .NET Framework 4.8。请按 [Windows 构建说明
 
 ### 代码导航
 
-开发环境、共享手势回放和 Rust 接口验证见[开发检查](Docs/Development.md)。[迁移路线](Docs/Roadmap.md)列出了当前阶段的验收状态。
+跨平台行为优先在 [Rust 核心](Core/crates/orbit-core/src/)中实现，接口放在 [orbit-ffi](Core/crates/orbit-ffi/src/lib.rs)。SwiftUI / AppKit 和 WPF 继续负责界面、权限与系统操作。参见[架构边界](Docs/Architecture.md)、[迁移顺序](Docs/RustMigration.md)和[开发检查](Docs/Development.md)。
 
 Mac 代码位于 [Sources/OrbitRing](Sources/OrbitRing)，Windows 代码位于 [Windows](Windows)。以下是常用的入口文件。
 
@@ -51,13 +51,14 @@ Mac 代码位于 [Sources/OrbitRing](Sources/OrbitRing)，Windows 代码位于 [
 | 主题与音效 | `Appearance.swift`、`ThemeArchive.swift`、`RingAudio.swift`、`SoundLibrary.swift` | `AppearanceView.cs`、`DialStyle.cs`、`Theme.cs`、`CuePlayer.cs` |
 | 插件管理 | `PluginManifest.swift`、`PluginLibrary.swift`、`PluginCenter.swift` | `Plugins.cs`、`PluginView.cs` |
 | 工作流编辑与试运行 | `WorkflowDraft.swift`、`WorkflowEditor.swift`、`WorkflowTrial.swift` | `WorkflowDraft.cs`、`WorkflowEditor.cs`、`WorkflowTrial.cs` |
+| 场景与导入 | `SceneRecipe.swift`、`SceneCheck.swift`、`PortableImport.swift` | `Scenes.cs`、`SceneLaunch.cs`、`ConfigImport.cs` |
 | 窗口管理 | `WindowLayout.swift`、`WindowManager.swift`、`WindowPicker.swift`、`WindowGuide.swift` | `Native.cs` |
 
 Mac 的快捷键录制和发送可从 `ChordRecorder.swift` 和 `KeySender.swift` 开始。划词相关逻辑见 `SelectionReader.swift` 和 `TextOperations.swift`，效率工具见 `Toolbox.swift` 和 `ClipboardHistory.swift`。
 
 ## 提交改动
 
-1. 修改动作、手势或方案格式时，为对应行为添加测试。涉及跨平台文件时，用 [Shared](Shared) 中的示例检查两端能否互相读写。
+1. 修改跨平台规则时，先在 [Shared/Fixtures](Shared/Fixtures/) 补充输入和预期结果，用同一批样本验证核心与两个客户端。涉及平台差异时，说明原因、受影响的操作和未验证的平台。
 2. 通过「试用轮盘」检查指向、取消、屏幕边缘和二级分区。测试全局监听前先退出其他版本，只保留一份应用运行。
 3. 运行 `git diff --check`。在 Pull Request 中写明用户能感受到的变化、测试结果和未验证的平台。界面改动可附上使用演示数据的截图。
 

@@ -15,6 +15,7 @@
     <Compile Include="../Scenes.cs" />
     <Compile Include="../ConfigImport.cs" />
     <Compile Include="../WorkflowDraft.cs" />
+    <Compile Include="../DirectionReview.cs" />
     <Compile Include="../WorkflowScript.cs" />
   </ItemGroup>
 </Project>

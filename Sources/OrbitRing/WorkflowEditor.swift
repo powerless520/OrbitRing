@@ -14,6 +14,7 @@ struct WorkflowEditor: View {
     @State private var confirmClose = false
     @State private var confirmRestore = false
     @State private var trial = false
+    @State private var selectedStep = 0
     @State private var run: WorkflowRunRequest?
     @State private var saved: InstalledPlugin?
     @State private var replaceDraft = false
@@ -44,8 +45,11 @@ struct WorkflowEditor: View {
                 Button(source == nil ? "编辑 JSON" : "返回表单") { toggleSource() }
                     .buttonStyle(StudioButton()).disabled(problem != nil || draft.file.localOnly)
                 Button("返回") {
-                    if draft.entry != (saved ?? initial.entry) || (source != nil && source != beforeSource) { confirmClose = true }
-                    else { close() }
+                    let unsavedWorkspace = saved == nil && initial.project != nil && library.savedDraft?.id != initial.file.id &&
+                        library.plugin(initial.file.id) == nil
+                    if unsavedWorkspace || draft.entry != (saved ?? initial.entry) || (source != nil && source != beforeSource) {
+                        confirmClose = true
+                    } else { close() }
                 }.buttonStyle(StudioButton()).keyboardShortcut(.cancelAction)
             }.padding(.horizontal, 21).frame(height: 58)
             Color.line.frame(height: 1)
@@ -54,8 +58,9 @@ struct WorkflowEditor: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.line)).padding(15)
             } else {
                 commands
-                WorkflowSteps(draft: $draft, run: { run = WorkflowRunRequest(only: $0) })
+                WorkflowSteps(draft: $draft, selected: $selectedStep, run: { run = WorkflowRunRequest(only: $0) })
                     .id(draft.current.id)
+                    .onChange(of: draft.current.id) { _, _ in selectedStep = 0 }
             }
             Color.line.frame(height: 1)
             HStack(spacing: 11) {
@@ -110,7 +115,7 @@ struct WorkflowEditor: View {
             Button("删除动作", role: .destructive) { draft.removeCommand() }
         }
         .sheet(item: $run) { request in
-            WorkflowRunPanel(draft: draft, library: library, request: request).environment(\.colorScheme, .light)
+            WorkflowRunPanel(draft: draft, library: library, request: request, edit: { selectedStep = $0 }).environment(\.colorScheme, .light)
         }
         .sheet(isPresented: $trial) {
             WorkflowTrial(draft: draft, library: library).environment(\.colorScheme, .light)

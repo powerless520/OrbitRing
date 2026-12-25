@@ -1,7 +1,7 @@
 use orbit_core::{
     plugin,
     profile::{self, Mode},
-    Sample, State, Workflow,
+    scene, Sample, State, Workflow,
 };
 use std::panic::catch_unwind;
 
@@ -21,6 +21,22 @@ pub extern "C" fn orbit_v1_workflow(
 }
 
 fn transform(op: u32, bytes: &[u8]) -> Result<Vec<u8>, i32> {
+    if matches!(op, 8..=10) {
+        return match op {
+            8 => scene::read(bytes),
+            9 => scene::encode(bytes),
+            _ => scene::unique_name(bytes),
+        }
+        .map_err(|error| match error {
+            scene::Error::Size => -3,
+            scene::Error::Format => -1,
+            scene::Error::Name => -20,
+            scene::Error::Text => -21,
+            scene::Error::Steps => -22,
+            scene::Error::Wait => -23,
+            scene::Error::Step(index) => -30 - index as i32,
+        });
+    }
     if matches!(op, 5..=7) {
         return match op {
             5 => plugin::read(bytes),
@@ -251,4 +267,31 @@ fn abi_contract() {
         orbit_v2_step(0x010104, State::default(), sample).open_ms,
         250.
     );
+}
+
+#[test]
+fn scene_abi_reports_invalid_indices_and_never_writes_on_failure() {
+    let input = br#"{"format":"OrbitRingScene","version":1,"name":"A","steps":[{"kind":"browser","value":""},{"kind":"wait","value":"3001"}],"text":""}"#;
+    let valid = br#"{"format":"OrbitRingScene","version":1,"name":"A","steps":[{"kind":"browser","value":""}],"text":""}"#;
+    let mut output = [0xa5; 256];
+    for op in [8, 9] {
+        let transform = |data: &[u8], dst: &mut [u8]| unsafe {
+            orbit_v1_config(
+                op,
+                data.as_ptr(),
+                data.len() as u32,
+                dst.as_mut_ptr(),
+                dst.len() as u32,
+            )
+        };
+        assert_eq!(transform(input, &mut output), -32);
+        let size = transform(valid, &mut []);
+        assert!(size > 0);
+        assert_eq!(transform(valid, &mut output[..size as usize - 1]), -4);
+        assert_eq!(output, [0xa5; 256]);
+        assert_eq!(transform(valid, &mut output), size);
+        assert_eq!(output[size as usize], 0xa5);
+        output.fill(0xa5);
+    }
+    assert_eq!(transform(10, br#"["A","a"]"#).unwrap(), b"A (2)");
 }

@@ -39,9 +39,14 @@ namespace OrbitRing
             return format;
         }
 
-        internal static string SceneName(string name, Settings model)
+        internal static string SceneName(string name, Settings model, string excludingId = null)
         {
-            var names = new HashSet<string>(model.scenes.Select(s => s.recipe.name), StringComparer.OrdinalIgnoreCase);
+            var existing = model.scenes.Where(s => excludingId == null || s.id != excludingId).Select(s => s.recipe.name);
+            if (RustCore.SupportsScenes) {
+                var input = Json.Write(new[] { name }.Concat(existing).ToArray());
+                return Utf8.GetString(RustCore.Config(RustCore.ConfigOp.SceneName, input));
+            }
+            var names = new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
             string basis = name.Trim(), candidate = basis;
             for (int n = 2; names.Contains(candidate); n++) {
                 string suffix = " (" + n + ")";
@@ -113,17 +118,13 @@ namespace OrbitRing
         {
             // Re-encode the validated portable data only. Never forward ignored input fields.
             var draft = ImportDraft.Preview(json);
-            byte[] payload = draft.Scene != null ? Json.Write(draft.Scene.recipe) : Archive.Export(draft.Wheel);
+            byte[] payload = draft.Scene != null ? draft.Scene.recipe.Encoded() : Archive.Export(draft.Wheel);
             return FromPortable(payload);
         }
 
         public static string ForWheel(Profile profile) => FromPortable(Archive.Export(profile));
 
-        public static string ForScene(SceneRecipe recipe)
-        {
-            recipe.Validate();
-            return FromPortable(Json.Write(recipe));
-        }
+        public static string ForScene(SceneRecipe recipe) => FromPortable(recipe.Encoded());
 
         private static string FromPortable(byte[] payload)
         {

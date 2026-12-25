@@ -76,7 +76,8 @@ namespace OrbitRing
         internal static extern Workflow Advance(Workflow state, Event signal, uint index, uint delayMs = 0);
 
         internal enum ConfigOp : uint {
-            ImportWindows = 1, ExportPortable = 3, UniqueName = 4, ReadPlugin = 5, EncodePlugin = 6, PlanCommand = 7
+            ImportWindows = 1, ExportPortable = 3, UniqueName = 4, ReadPlugin = 5, EncodePlugin = 6, PlanCommand = 7,
+            ReadScene = 8, EncodeScene = 9, SceneName = 10
         }
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
@@ -84,12 +85,21 @@ namespace OrbitRing
         private static extern int Transform(ConfigOp op, [In] byte[] input, uint length,
                                             [Out] byte[] output, uint capacity);
 
-        internal static byte[] Config(ConfigOp op, byte[] input)
+        internal static byte[] Config(ConfigOp op, byte[] input, bool validateOnly = false)
         {
             if (input == null || input.Length == 0) throw new InvalidDataException("方案内容为空。");
             bool plugin = op == ConfigOp.ReadPlugin || op == ConfigOp.EncodePlugin || op == ConfigOp.PlanCommand;
-            var output = new byte[op == ConfigOp.UniqueName ? 512 : plugin ? Plugin.Limit : Archive.Limit];
+            bool scene = op == ConfigOp.ReadScene || op == ConfigOp.EncodeScene || op == ConfigOp.SceneName;
+            int capacity = op == ConfigOp.UniqueName || op == ConfigOp.SceneName ? 512 :
+                plugin || scene ? Plugin.Limit : Archive.Limit;
+            var output = validateOnly ? Array.Empty<byte>() : new byte[capacity];
             int count = Transform(op, input, (uint)input.Length, output, (uint)output.Length);
+            if (validateOnly && count > 0 && count <= capacity) return output;
+            if (scene && (count <= 0 || count > capacity)) {
+                var error = new InvalidDataException(SceneMessage(count));
+                error.Data["OrbitRingScene"] = count;
+                throw error;
+            }
             if (plugin && (count <= 0 || count > output.Length)) {
                 switch (count) {
                     case -3: throw new InvalidDataException("插件文件不能超过 64 KB。");
@@ -108,8 +118,31 @@ namespace OrbitRing
             return output;
         }
 
+        private static string SceneMessage(int code)
+        {
+            if (code <= -31 && code >= -38) return "第 " + (-30 - code) + " 步的类型或参数无效。";
+            switch (code) {
+                case -3: return "场景数据过大。";
+                case -20: return "场景名称需要 1–32 个字符。";
+                case -21: return "模板最多 4000 字，不能包含隐藏控制字符。";
+                case -22: return "每个场景需要 1–8 步。";
+                case -23: return "累计等待不能超过 5 秒，末步不能是等待。";
+                default: return "请检查 OrbitRingScene v1 格式及字段。";
+            }
+        }
+
         // Resolve every symbol before opting in. The engine stays fixed for the process.
         public static readonly bool Enabled = Probe();
+        // Older v4 DLLs reject unknown operations. Decide once, before accepting user input.
+        internal static readonly bool SupportsScenes = Enabled && ProbeScenes();
+
+        private static bool ProbeScenes()
+        {
+            try {
+                var names = Encoding.UTF8.GetBytes("[\"A\",\"a\"]");
+                return Encoding.UTF8.GetString(Config(ConfigOp.SceneName, names)) == "A (2)";
+            } catch (InvalidDataException) { return false; }
+        }
 
         private static bool Probe()
         {

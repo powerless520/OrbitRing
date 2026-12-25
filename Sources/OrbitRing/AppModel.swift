@@ -162,9 +162,15 @@ final class AppModel: ObservableObject {
         refreshSceneShortcuts()
     }
 
+    var diagnosing: Bool { monitor.diagnosing }
+
+    func diagnoseTrigger() {
+        monitor.diagnose { [weak self] message in self?.overlay.notice(message) }
+    }
+
     private func refreshSceneShortcuts() {
         guard let sceneShortcuts else { return }
-        var wanted = monitor.isEnabled && !monitor.suspended ? Set(config.scenes.compactMap(\.shortcut)) : []
+        var wanted = monitor.isEnabled && !monitor.suspended && !monitor.diagnosing ? Set(config.scenes.compactMap(\.shortcut)) : []
         if !wanted.isEmpty && !config.rules.isEmpty &&
             config.profile(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) == nil {
             wanted.removeAll()
@@ -267,6 +273,34 @@ final class AppModel: ObservableObject {
 
     func preview(holdingTrigger: Bool = false) {
         begin(at: NSEvent.mouseLocation, preview: true, holdingTrigger: holdingTrigger)
+    }
+
+    func practiceDirections(_ profile: WheelProfile, tasks: [DirectionReview.Row]) {
+        guard !overlay.isPreview, !localInputActive else { return }
+        monitor.cancel()
+        pauseForLocalInput(true)
+        func ask(_ index: Int, feedback: String) {
+            guard tasks.indices.contains(index), let target = tasks[index].target else {
+                pauseForLocalInput(false)
+                overlay.notice("全部练习完成，未执行任何动作。")
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "方向练习  \(index + 1) / \(tasks.count)"
+            let suffix = target.kind == .group ? "下的任一已配置动作" : ""
+            alert.informativeText = feedback + "请在新轮盘中选中「\(target.displayName)」\(suffix)。\n\n练习不会执行动作，按 Esc 可退出。"
+            alert.addButton(withTitle: "开始练习")
+            alert.addButton(withTitle: "结束").keyEquivalent = "\u{1b}"
+            guard alert.runModal() == .alertFirstButtonReturn else { pauseForLocalInput(false); return }
+            overlay.present(at: NSEvent.mouseLocation, config: config, items: profile.actions, preview: true) { [weak self] pick in
+                guard let pick else { self?.pauseForLocalInput(false); return }
+                let row = tasks[index]
+                let hit = row.matches(pick)
+                let next = hit ? "选对了。\n\n" : "刚才选中「\(pick.displayName)」。再试一次。\n\(row.text)\n\n"
+                DispatchQueue.main.async { ask(hit ? index + 1 : index, feedback: next) }
+            }
+        }
+        ask(0, feedback: "")
     }
 
     private func previewText(_ completion: @escaping (TextOperation) -> Void) {
@@ -726,7 +760,7 @@ final class AppModel: ObservableObject {
     }
 
     private func triggerScene(_ number: Int) {
-        guard monitor.isEnabled, !monitor.suspended, !localInputActive, !overlay.isPreview, !showsAccess,
+        guard monitor.isEnabled, !monitor.suspended, !monitor.diagnosing, !localInputActive, !overlay.isPreview, !showsAccess,
               pendingImport == nil, sceneDraft == nil, agentReview == nil,
               NSApp.modalWindow == nil, NSApp.keyWindow?.sheetParent == nil,
               config.profile(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) != nil,

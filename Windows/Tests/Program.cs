@@ -18,6 +18,33 @@ internal static class Tests
         try { task(); } catch (InvalidDataException) { count++; return; }
         throw new Exception("Invalid input was accepted");
     }
+    private static void CheckDirectionReview()
+    {
+        var five = new Profile("旧", Enumerable.Range(0, 5).Select(i => new Sector("folder", "目录" + i, @"C:\" + i)).ToList());
+        var eight = new Profile("新", Enumerable.Range(0, 8).Select(i => new Sector("folder", "新" + i, @"C:\" + i)).ToList());
+        eight.actions[0].name = "同一目录";
+        eight.actions[2].name = "目录1";
+        eight.actions[3] = new Sector("unassigned");
+        eight.actions[5] = new Sector("browser");
+        var review = DirectionReview.Compare(five, eight).ToList();
+        var comparison = review.Select(row => row.Text).ToList();
+        Check(review.Count(r => r.Target != null) == 3 && review[1].Matches(eight.actions[2].Snapshot()) &&
+            !review[1].Matches(eight.actions[1]), "only changed, selectable destinations are practiced");
+        Check(comparison.Count == 5 && comparison[0].Contains("仅外观") && comparison[1].Contains("目标改变") &&
+            comparison[1].Contains(@"C:\2") && comparison[2].Contains("待配置") &&
+            comparison[3].Contains("动作改变") && comparison[4].Contains("新6"), "compare real bearings, not indices");
+        var child = new Sector("browser", "浏览器");
+        five.actions[0] = new Sector("group") { children = new List<Sector> { child } };
+        eight.actions[0] = five.actions[0].Duplicate();
+        eight.actions[0].children[0].name = "网页";
+        Check(DirectionReview.Compare(five, eight).First().Text.Contains("仅外观"), "child rename is appearance only");
+        eight.actions[0].children[0].kind = "terminal";
+        var group = DirectionReview.Compare(five, eight).First();
+        Check(group.Text.Contains("二级有变化") && group.Matches(eight.actions[0].children[0]), "nested change and practice");
+        Check(!DirectionReview.Compare(five, five).Any() && !DirectionReview.Compare(null, five).Any(),
+            "no direction modal for same or disabled layout");
+    }
+
     private static void CheckTriggers()
     {
         var old = new Settings { dwellMs = 0, turnAngle = 0, turnDistance = 0, trigger = 99 };
@@ -247,6 +274,10 @@ internal static class Tests
         string expected = Environment.GetEnvironmentVariable("ORBITRING_EXPECT_ENGINE");
         if (!string.IsNullOrEmpty(expected) && expected != engine)
             throw new Exception($"Expected {expected} engine, got {engine}");
+        if (args.Length == 3 && args[0] == "--exchange-scene") {
+            SharedSceneTests.Exchange(args[1], args[2]);
+            return 0;
+        }
         if (args.Length == 3 && args[0] == "--exchange-plugin") {
             var source = Plugin.Read(args[1]);
             var expectedPlugin = Plugin.Read("Shared/Plugins/Developer.plugin.json");
@@ -268,7 +299,9 @@ internal static class Tests
         foreach (string input in new[] { url+"1.2",url+"3.0.1-beta",url+"2.1.2?param=x", "https://example.org/tag/v9.0.0" })
             Check(Product.ReleaseVersion(new Uri(input)) == null, "reject unexpected release " + input);
         CheckTriggers();
+        CheckDirectionReview();
         CheckScenes();
+        SharedSceneTests.Run();
         CheckImports();
         var defaults = new Settings();
         var decoded = Settings.Load(Json.Write(defaults));
@@ -758,6 +791,15 @@ internal static class Tests
         Invalid(() => draft.TrialStep(5, @"C:\Apps\demo.exe", _ => false));
         Check(draft.TrialStep(5, @"C:\Apps\demo.exe", _ => true).Target == @"C:\Apps\demo.exe" &&
             !draft.File.EditableSource().Contains("demo.exe"), "ephemeral trial application");
+        var starter = WorkflowDraft.Workspace(@"C:\Demo 中文", @"C:\Tools\Code.exe");
+        Check(starter.File.commands.Count == 3 && starter.Current.steps.Count == 2 &&
+            starter.File.commands[1].steps.Single().value == starter.Current.steps[0].value &&
+            starter.File.commands[2].steps.Single().kind == "projectTerminal", "workspace actions reuse one project");
+        Check(starter.ProjectProblems(starter.Current.steps[0], null, _ => false, _ => false).Count() == 2,
+            "report missing app and folder together");
+        Check(!starter.ProjectProblems(starter.Current.steps[0], null, _ => true, _ => true).Any(),
+            "valid workspace application and directory");
+
         var local = new WorkflowDraft();
         local.Current.steps.Clear();
         local.AddStep("application");

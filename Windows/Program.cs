@@ -126,9 +126,26 @@ namespace OrbitRing
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("打开 OrbitRing", null, (s, e) => ShowEditor());
             var pause = menu.Items.Add("暂停", null, (s, e) => studio.TogglePause());
+            var diagnose = menu.Items.Add("试按触发键…", null, (s, e) => {
+                if (!monitor.Diagnosing) {
+                    string key = TriggerBinding.Labels[settings.trigger];
+                    if (MessageBox.Show("点击确定后，在 12 秒内切到目标应用，单独按住「" + key + "」约 " +
+                        settings.delay + " 毫秒再松开。试按期间不执行轮盘动作，按键仍传给目标应用。", "试按触发键",
+                        MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+                    sceneKeys.Diagnosing = true;
+                    sceneKeys.Refresh();
+                }
+                monitor.Diagnose(result => {
+                    sceneKeys.Diagnosing = false;
+                    sceneKeys.Refresh();
+                    studio.Note(result);
+                    tray.ShowBalloonTip(5000, "OrbitRing · 试按结果", result, Forms.ToolTipIcon.Info);
+                });
+            });
             var profiles = new Forms.ToolStripMenuItem("默认轮盘");
             menu.Items.Add(profiles);
             menu.Opening += (s, e) => {
+                diagnose.Text = monitor.Diagnosing ? "取消试按" : "试按触发键…";
                 pause.Text = settings.paused ? "恢复监听" : "暂停监听";
                 profiles.DropDownItems.Clear();
                 foreach (var profile in settings.profiles) {
