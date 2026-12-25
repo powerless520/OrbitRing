@@ -2,7 +2,7 @@ import AppKit
 
 struct SceneCheck {
     enum Problem: Equatable {
-        case application(String), directory, terminal, browser
+        case application(String), directory, terminal, browser, permission, excluded
 
         var message: String {
             switch self {
@@ -10,6 +10,8 @@ struct SceneCheck {
             case .directory: return "无法访问这个普通文件夹，请编辑场景更换目录。"
             case .terminal: return "找不到默认终端，请在偏好设置中重新选择。"
             case .browser: return "请在系统设置中选择可用的默认浏览器。"
+            case .permission: return "预填需要辅助功能权限。授权后请重新检查，或编辑场景改用手动复制。"
+            case .excluded: return "此应用已排除，无法预填。请编辑场景改用手动复制。"
             }
         }
     }
@@ -32,9 +34,10 @@ struct SceneCheck {
     }
 
     @MainActor
-    static func inspect(_ scene: SavedScene, terminalID: String) async throws -> SceneCheck {
+    static func inspect(_ scene: SavedScene, terminalID: String, prefill: ScenePrefill = .live) async throws -> SceneCheck {
         try Task.checkCancellation()
         try scene.recipe.validate()
+        guard scene.validPrefill else { throw SceneRecipe.Issue.prefill }
         let paths = Set(scene.recipe.slots.compactMap { scene.bindings[$0] })
         let installed = await Task.detached(priority: .userInitiated) { paths.filter(isApplication) }.value
         var issues: [Int: Problem] = [:]
@@ -61,7 +64,11 @@ struct SceneCheck {
             case .open(.browser, _):
                 do { _ = try await BrowserCatalog.resolve(RingAction(kind: .browser)) }
                 catch { issues[index + 1] = .browser }
-            case .open(.application, _), .open(.website, _), .delay:
+            case .open(.application, let path):
+                if scene.delivery == .prefill, index + 1 == scene.recipe.steps.count {
+                    issues[index + 1] = prefill.problem(path)
+                }
+            case .open(.website, _), .delay:
                 // URLs are validated by the recipe. Do not probe a website or wait during inspection.
                 break
             }

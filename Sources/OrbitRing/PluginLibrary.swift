@@ -164,26 +164,38 @@ final class PluginLibrary: ObservableObject {
     // Reserve the same slot as plugins before the first asynchronous check.
     @discardableResult
     func startScene(_ scene: SavedScene, checkOnly: Bool, terminalID: String,
+                    prefill: ScenePrefill = .live,
                     open: @escaping (RingAction) async throws -> Void, copy: @escaping (String) -> Bool,
-                    showIssues: @escaping () -> Void, onError: @escaping (String) -> Void) -> Task<Void, Never>? {
+                    showIssues: @escaping () -> Void, onSkipped: @escaping (String) -> Void = { _ in },
+                    onError: @escaping (String) -> Void) -> Task<Void, Never>? {
         guard running == nil else { onError(PluginManifest.Issue.busy.localizedDescription); return nil }
         running = scene.id.uuidString
         sceneStatus = SceneStatus(scene: scene, terminalID: terminalID, message: "正在检查本机配置…")
         task = Task {
             defer { running = nil; task = nil }
             do {
-                let report = try await SceneCheck.inspect(scene, terminalID: terminalID)
+                let report = try await SceneCheck.inspect(scene, terminalID: terminalID, prefill: prefill)
                 try Task.checkCancellation()
                 guard !checkOnly, let plan = report.plan else {
-                    sceneStatus = SceneStatus(scene: scene, terminalID: terminalID, message: report.summary, issues: report.issues)
+                    let note = scene.delivery == .prefill && report.issues.isEmpty
+                        ? "本机检查通过，未运行。预填还需要新窗口中有空白输入框。" : report.summary
+                    sceneStatus = SceneStatus(scene: scene, terminalID: terminalID, message: note, issues: report.issues)
                     if !checkOnly { showIssues() }
                     return
                 }
+                var result: ScenePrefill.Outcome?
+                var position = 0
                 try await Self.execute(plan, onStep: { index in
+                    position = index + 1
                     let title = scene.recipe.steps[index].title
                     sceneStatus = SceneStatus(scene: scene, terminalID: terminalID,
                                               message: "运行中  ·  \(index + 1) / \(plan.count)  ·  \(title)", step: index + 1)
                 }) { action in
+                    if scene.delivery == .prefill, position == plan.count, action.kind == .application {
+                        sceneStatus?.message = "正在等待新应用的空白输入框…"
+                        result = try await prefill.launch(action.target, scene.recipe.text)
+                        return
+                    }
                     var item = action
                     if item.kind == .terminal { item.terminalID = terminalID }
                     try await open(item)
@@ -191,10 +203,13 @@ final class PluginLibrary: ObservableObject {
                 try Task.checkCancellation()
                 let text = scene.recipe.text
                 var message = "场景已完成。"
-                if scene.copyText == true && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let result {
+                    message = result.message
+                } else if scene.delivery == .clipboard && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     message = copy(text) ? "文本已复制，请确认输入位置后按 ⌘V 粘贴。" : "剪贴板写入失败，请手动复制。"
                 }
                 sceneStatus = SceneStatus(scene: scene, terminalID: terminalID, message: message)
+                if let result, result != .filled { onSkipped(message) }
             } catch is CancellationError {
                 let message = sceneStatus?.step == nil ? "检查已停止，未运行任何步骤。" : "已停止后续步骤，已打开的项目会保留。"
                 sceneStatus = SceneStatus(scene: scene, terminalID: terminalID, message: message)

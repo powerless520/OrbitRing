@@ -649,7 +649,8 @@ final class AppModel: ObservableObject {
 
     func runScene(_ scene: SavedScene, checkOnly: Bool = false, onError: @escaping (String) -> Void) {
         let terminal = UserDefaults.standard.string(forKey: TerminalApp.defaultKey) ?? TerminalApp.systemID
-        plugins.startScene(scene, checkOnly: checkOnly, terminalID: terminal, open: { [runner] action in
+        let prefill = ScenePrefill.system { [weak self] id in self?.config.profile(for: id) != nil }
+        plugins.startScene(scene, checkOnly: checkOnly, terminalID: terminal, prefill: prefill, open: { [runner] action in
             try await runner.open(action, reuseApps: scene.reuseApps ?? true)
         }, copy: { text in
             NSPasteboard.general.clearContents()
@@ -657,6 +658,8 @@ final class AppModel: ObservableObject {
         }, showIssues: { [weak self] in
             self?.selectedScene = scene.id
             self?.revealScenes?()
+        }, onSkipped: { [weak self] message in
+            if NSApp?.isActive != true { self?.overlay.notice(message) }
         }, onError: onError)
     }
 
