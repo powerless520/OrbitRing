@@ -79,6 +79,51 @@ final class TerminalTests: XCTestCase {
     }
 
     @MainActor
+    func testFinderDirectoryByDefaultAndExplicitPathWins() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("测试 A & B #\(UUID())")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let item = RingAction(kind: .terminal, target: " ")
+        var reads = 0
+        func finder() -> URL {
+            reads += 1
+            return dir
+        }
+        let current = try await item.workingDirectory(defaults: defaults, fromFinder: true, finderFolder: finder)
+        XCTAssertEqual(current?.path, dir.resolvingSymlinksInPath().path)
+        let outside = try await item.workingDirectory(defaults: defaults, finderFolder: finder)
+        XCTAssertNil(outside)
+        let path = RingAction(kind: .terminal, target: "~")
+        let explicit = try await path.workingDirectory(defaults: defaults, fromFinder: true, finderFolder: finder)
+        XCTAssertEqual(explicit?.path, FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path)
+        defaults.set(true, forKey: TerminalApp.openHomeKey)
+        let preferred = try await item.workingDirectory(defaults: defaults, fromFinder: true, finderFolder: finder)
+        XCTAssertEqual(preferred?.path, current?.path)
+        defaults.set(false, forKey: TerminalApp.followFinderKey)
+        let home = try await item.workingDirectory(defaults: defaults, fromFinder: true, finderFolder: finder)
+        XCTAssertEqual(home?.path, explicit?.path)
+        XCTAssertEqual(reads, 2)
+    }
+
+    @MainActor
+    func testFinderFailureDoesNotSilentlyOpenHomeOrPassAFile() async throws {
+        defaults.set(true, forKey: TerminalApp.openHomeKey)
+        let item = RingAction(kind: .terminal)
+        do {
+            _ = try await item.workingDirectory(defaults: defaults, fromFinder: true) {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            XCTFail("Expected Finder permission error")
+        } catch let error as CocoaError { XCTAssertEqual(error.code, .fileReadNoPermission) }
+        do {
+            _ = try await item.workingDirectory(defaults: defaults, fromFinder: true) {
+                URL(fileURLWithPath: #filePath)
+            }
+            XCTFail("Expected a regular file to be rejected")
+        } catch let error as CocoaError { XCTAssertEqual(error.code, .fileReadUnknown) }
+    }
+
+    @MainActor
     func testWorkflowInheritsTerminalAndPreservesDirectory() async throws {
         defaults.set(custom, forKey: TerminalApp.defaultKey)
         var opened = false

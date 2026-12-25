@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PreferencesEditor: View {
     @ObservedObject var model: AppModel
+    @AppStorage(TerminalApp.followFinderKey) private var followFinder = true
     @AppStorage(TerminalApp.openHomeKey) private var openHome = false
     @AppStorage(PortableImport.enabledKey) private var acceptLinks = false
     @State private var confirmRestore = false
@@ -57,8 +58,9 @@ struct PreferencesEditor: View {
                 Spacer()
                 TerminalPicker().frame(width: 188)
             }
-            Toggle("未指定目录时打开主目录", isOn: $openHome).toggleStyle(.switch).controlSize(.small)
-            Text("轮盘、插件和工作流共用默认终端。打开目录时，新建窗口或标签页由终端决定。")
+            Toggle("跟随访达当前目录", isOn: $followFinder).toggleStyle(.switch).controlSize(.small)
+            Toggle("没有目录时打开主目录", isOn: $openHome).toggleStyle(.switch).controlSize(.small)
+            Text("终端分区未填工作目录时，从访达划选会打开当前文件夹。首次使用需允许访问访达。新窗口或标签页由终端决定。")
                 .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
             Toggle("允许从链接预览场景或轮盘", isOn: $acceptLinks).toggleStyle(.switch).controlSize(.small)
             Text("仅接受 orbitring:// 导入链接。预览后手动确认保存，关闭后仍可粘贴链接。")

@@ -373,12 +373,12 @@ final class AppModel: ObservableObject {
                     }
                 }
             } else if let action {
-                run(action)
+                run(action, fromFinder: front?.bundleIdentifier == "com.apple.finder")
             }
         }
     }
 
-    func run(_ action: RingAction) {
+    func run(_ action: RingAction, fromFinder: Bool = false) {
         if action.kind == .scene {
             guard let scene = config.scenes.first(where: { $0.id.uuidString == action.target }) else {
                 overlay.notice("场景不可用，请重新选择。")
@@ -407,7 +407,7 @@ final class AppModel: ObservableObject {
         // Give the compositor a frame to clear the overlay before interactive capture.
         let delay: TimeInterval = [.screenshot, .captureClipboard].contains(action.kind) ? 0.10 : 0
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            self?.runner.run(action) { [weak self] message in
+            self?.runner.run(action, fromFinder: fromFinder) { [weak self] message in
                 NSApp.activate(ignoringOtherApps: true)
                 let alert = NSAlert()
                 alert.messageText = "未能执行「\(action.displayName)」"
