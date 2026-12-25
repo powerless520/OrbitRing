@@ -30,6 +30,9 @@ final class AppModel: ObservableObject {
             if recentImport != nil { recentImport = nil }
             agent.configurationChanged()
             if persists && !committingImport { saver.schedule(config) }
+            if persists && oldValue.profiles != config.profiles {
+                retiredIcons.formUnion(oldValue.customIconIDs.subtracting(config.customIconIDs))
+            }
             synchronize()
         }
     }
@@ -41,6 +44,7 @@ final class AppModel: ObservableObject {
     @Published var drop: PendingDrop?
     private let persists: Bool
     private lazy var saver = ConfigurationSaver()
+    private var retiredIcons = Set<UUID>()
     @Published var page = Page.wheel
     @Published var assistant = AssistantRequest()
     @Published var access = AccessState.needsPermission
@@ -138,7 +142,11 @@ final class AppModel: ObservableObject {
         sender.cancel()
         overlay.dismiss()
         monitor.stop()
-        if persists { saver.finish() }
+        if persists {
+            saver.finish()
+            // Stop is the only point where undo, redo and import undo are no longer needed.
+            ConfigurationStore(defaults: .standard).retireIcons(retiredIcons, keeping: config.customIconIDs)
+        }
         dismissToast?.cancel()
     }
 
@@ -599,7 +607,7 @@ final class AppModel: ObservableObject {
 
     func applyDrop(_ proposal: PendingDrop) {
         guard let index = items.firstIndex(of: proposal.old) else { return }
-        items[index] = proposal.old.kind == .unassigned ? proposal.old.rebound(to: proposal.new) : proposal.new
+        items[index] = proposal.old.rebound(to: proposal.new)
         selected = index
         showToast("已添加「\(proposal.new.displayName)」")
     }
@@ -780,7 +788,7 @@ final class AppModel: ObservableObject {
         func updated(_ action: RingAction) -> RingAction {
             if action.kind == .plugin, let reference = PluginManifest.reference(action.target),
                reference.plugin == id, !commands.contains(reference.command) {
-                return RingAction(id: action.id, kind: .unassigned, name: action.name, symbol: action.symbol)
+                return action.rebound(to: RingAction(id: action.id, kind: .unassigned, name: action.name, symbol: action.symbol))
             }
             var copy = action
             copy.children = action.children?.map(updated)

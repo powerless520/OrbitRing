@@ -193,6 +193,9 @@ struct ProfileArchive: Codable {
             return RingAction(id: item.id, kind: .unassigned, name: label, symbol: item.symbol)
         }
         var copy = item
+        // Portable v7 accepts the symbol, but no Mac display mode or local thumbnail reference.
+        copy.iconMode = nil
+        copy.customIconID = nil
         if copy.kind == .website {
             copy.target = copy.target.trimmingCharacters(in: CharacterSet.whitespaces.subtracting(.controlCharacters))
         }
@@ -207,6 +210,9 @@ struct ProfileArchive: Codable {
         var result = item
         // A shared layout must never choose a local executable on the recipient's Mac.
         result.terminalID = nil
+        // Never serialize a local thumbnail reference or resolve one supplied by an archive.
+        result.customIconID = nil
+        if result.iconMode == .custom { result.iconMode = .minimal }
         if !item.kind.needsTarget {
             result.target = ""
         } else if !home.isEmpty, [.application, .folder, .terminal].contains(item.kind),

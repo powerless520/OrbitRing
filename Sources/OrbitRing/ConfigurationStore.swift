@@ -22,12 +22,34 @@ struct ConfigurationStore {
             (1...12).contains { defaults.object(forKey: "orbit.configuration.v\($0)") != nil }
     }
 
+    private static let keys = [(current, 12), (backup, 12), (preScenes, 11), (preScenes + ".backup", 11)] +
+        (1...10).reversed().map { ("orbit.configuration.v\($0)", $0) }
+
+    // Remember retired IDs still in a backup so they can be collected after backup rotation.
+    func retireIcons(_ ids: Set<UUID>, keeping live: Set<UUID>, library: SectorIconLibrary = .standard) {
+        let key = "orbit.retiredSectorIcons"
+        let previous = defaults.stringArray(forKey: key) ?? []
+        let candidates = ids.union(previous.compactMap(UUID.init(uuidString:))).subtracting(live)
+        guard !candidates.isEmpty else {
+            if !previous.isEmpty { defaults.removeObject(forKey: key) }
+            return
+        }
+        var unused = candidates
+        for (k, version) in Self.keys {
+            guard let raw = defaults.object(forKey: k) else { continue }
+            guard let data = raw as? Data, let config = Configuration.decodeStored(data, version: version) else { return }
+            unused.subtract(config.customIconIDs)
+        }
+        for id in unused { library.remove(id) }
+        let retained = candidates.subtracting(unused)
+        if retained.isEmpty { defaults.removeObject(forKey: key) }
+        else { defaults.set(retained.map(\.uuidString), forKey: key) }
+    }
+
     func read() -> Snapshot {
         // A missing primary with a backup is a recovery, not a fresh installation.
         var needsRecovery = false
-        let keys = [(Self.current, 12), (Self.backup, 12), (Self.preScenes, 11), (Self.preScenes + ".backup", 11)] +
-            (1...10).reversed().map { ("orbit.configuration.v\($0)", $0) }
-        for (key, version) in keys {
+        for (key, version) in Self.keys {
             guard let raw = defaults.object(forKey: key) else { continue }
             if let data = raw as? Data {
                 if let value = Configuration.decodeStored(data, version: version) {

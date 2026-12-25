@@ -95,7 +95,7 @@ struct Configuration: Codable, Equatable {
     mutating func removeScenes(matching id: UUID? = nil) {
         func detach(_ item: RingAction) -> RingAction {
             if item.kind == .scene && (id == nil || item.target == id?.uuidString) {
-                return RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol)
+                return item.rebound(to: RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol))
             }
             var copy = item
             copy.children = item.children?.map(detach)
@@ -206,6 +206,19 @@ struct Configuration: Codable, Equatable {
         config.look.normalize()
         config.gestures.normalize()
         return config
+    }
+
+    var customIconIDs: Set<UUID> {
+        var ids = Set<UUID>()
+        for profile in profiles {
+            for action in profile.actions {
+                if let id = action.customIconID { ids.insert(id) }
+                for child in action.children ?? [] {
+                    if let id = child.customIconID { ids.insert(id) }
+                }
+            }
+        }
+        return ids
     }
 
     static func load(from defaults: UserDefaults = .standard) -> Self {
