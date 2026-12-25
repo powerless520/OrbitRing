@@ -97,6 +97,25 @@ npm install --prefix .build/profile-schema --no-save --ignore-scripts --no-audit
 NODE_PATH="$PWD/.build/profile-schema/node_modules" node Scripts/check-profile-schema.cjs .build/returned.json
 ```
 
+## 场景交换检查
+
+[Rust](../Core/crates/orbit-core/tests/scenes.rs)、[Swift](../Tests/OrbitRingTests/SharedSceneTests.swift) 和 [C#](../Windows/Tests/SharedSceneTests.cs) 共用 [31 个场景与 7 个名称用例](../Shared/Fixtures/scenes.json)。原生回退路径也检查全部场景的接受与拒绝结果及 3 个通用名称用例。启用 Rust 后还核对错误类别、步骤号与 4 个跨平台 Unicode 名称用例。其中 5 个用例验证项目目录、项目终端、项目应用、内联脚本和脚本文件只能保留在本机工作流中。测试只检查能否导入，不启动应用或执行脚本。
+
+在装有 .NET 8 SDK 的 Mac 上，先执行 `bash Scripts/rust-macos.sh test`，再从仓库根目录运行以下命令。C# 从已知示例导出，Swift 导入后再导出，C# 对照原场景检查返回结果。
+
+```sh
+export ORBIT_SCENE_INPUT="$PWD/.build/windows.scene.json"
+dotnet run --project Windows/Tests/Tests.csproj -- --exchange-scene Windows/Examples/Scenes/08-learn.json "$ORBIT_SCENE_INPUT"
+for engine in native rust; do
+  export ORBIT_SCENE_OUTPUT="$PWD/.build/mac-$engine.scene.json"
+  ORBITRING_ENGINE="$engine" ORBITRING_EXPECT_ENGINE="$engine" swift test --scratch-path .build/swift-rust --skip-build --filter SharedSceneTests
+  dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange-scene "$ORBIT_SCENE_OUTPUT" ".build/returned-$engine.scene.json"
+done
+unset ORBIT_SCENE_INPUT ORBIT_SCENE_OUTPUT
+```
+
+场景引擎的测试期望默认沿用 `ORBITRING_EXPECT_ENGINE`。验证缺少操作 8–10 的旧版 v4 库时，另设 `ORBITRING_EXPECT_SCENES=native`，检查共享手势仍启用，场景走原生路径。该变量只用于断言，不改变实际引擎。
+
 ## 插件与工作流检查
 
 Rust、Windows 和 Mac 共用 [21 个插件样例](../Shared/Fixtures/plugins.json)，覆盖六种步骤、8 步和 5 秒边界、无效目标、隐藏格式字符等。运行各端现有测试即可。工作流测试注入模拟执行器，检查缺少绑定时零调用、失败中断、取消和试运行的步骤编号。

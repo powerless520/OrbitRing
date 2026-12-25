@@ -136,7 +136,7 @@ struct SceneCenter: View {
                     Spacer()
                     Button {
                         let recipe = SceneRecipe(name: "新场景", steps: [WorkflowDraft.make(.browser)], text: "")
-                        model.sceneDraft = recipe.copy(existing: model.config.scenes)
+                        newDraft(recipe)
                     } label: { Label("新建", systemImage: "plus") }.buttonStyle(StudioButton())
                 }
                 HStack {
@@ -168,7 +168,7 @@ struct SceneCenter: View {
                 }
                 Menu("从模板开始") {
                     ForEach(SceneRecipe.templates, id: \.name) { recipe in
-                        Button(recipe.name) { model.sceneDraft = recipe.copy(existing: model.config.scenes) }
+                        Button(recipe.name) { newDraft(recipe) }
                     }
                 }
                 if let status = library.sceneStatus, library.running == status.scene.id.uuidString,
@@ -194,7 +194,7 @@ struct SceneCenter: View {
                     Text("选择模板后可以先看步骤，再决定是否保存。").foregroundStyle(Color.secondaryInk)
                     ForEach(SceneRecipe.templates, id: \.name) { recipe in
                         Button {
-                            model.sceneDraft = recipe.copy(existing: model.config.scenes)
+                            newDraft(recipe)
                         } label: {
                             HStack {
                                 Text(recipe.name).fontWeight(.medium)
@@ -299,6 +299,11 @@ struct SceneCenter: View {
                              primaryButton: .default(Text("绑定")) { model.bindScene(target) },
                              secondaryButton: .cancel(Text("取消")))
             }
+    }
+
+    private func newDraft(_ recipe: SceneRecipe) {
+        do { model.sceneDraft = try recipe.copy(existing: model.config.scenes) }
+        catch { issue = error.localizedDescription }
     }
 
     private func preview(_ text: String) {

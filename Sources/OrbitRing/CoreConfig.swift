@@ -6,21 +6,31 @@ import OrbitCore
 enum CoreConfig {
     enum Operation: UInt32 {
         case importMac = 2, exportPortable, uniqueName, readPlugin, encodePlugin, planCommand
+        case readScene = 8, encodeScene, sceneName
     }
 
-    static func transform(_ operation: Operation, _ bytes: Data) throws -> Data {
+    // Older ABI v4 archives do not implement scene operations. Probe once with
+    // known input, never fall back because an actual user document was rejected.
+    static let supportsScenes = GestureEngine.rust &&
+        (try? transform(.sceneName, Data(#"["A","a"]"#.utf8))) == Data("A (2)".utf8)
+
+    static func transform(_ operation: Operation, _ bytes: Data, validateOnly: Bool = false) throws -> Data {
+        let scene = operation == .readScene || operation == .encodeScene || operation == .sceneName
         let plugin: Bool
         let capacity: Int
         switch operation {
-        case .uniqueName: capacity = 512; plugin = false
+        case .uniqueName, .sceneName: capacity = 512; plugin = false
+        case .readScene, .encodeScene: capacity = PluginManifest.limit; plugin = false
         case .importMac, .exportPortable: capacity = ProfileArchive.limit; plugin = false
         case .readPlugin, .encodePlugin, .planCommand: capacity = PluginManifest.limit; plugin = true
         }
         if bytes.count > 4 * 1024 * 1024 {
+            if scene { throw SceneRecipe.Issue.size }
             if plugin { throw PluginManifest.Issue.size }
             throw ProfileArchive.Issue.tooLarge
         }
-        var result = Data(count: capacity)
+        // Saving settings may validate many scenes. A zero capacity only asks for the length.
+        var result = Data(count: validateOnly ? 0 : capacity)
         let length = bytes.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
             result.withUnsafeMutableBytes { (destination: UnsafeMutableRawBufferPointer) in
                 orbit_v1_config(operation.rawValue, source.bindMemory(to: UInt8.self).baseAddress,
@@ -29,6 +39,17 @@ enum CoreConfig {
             }
         }
         guard length > 0, Int(length) <= capacity else {
+            if scene {
+                switch length {
+                case -3: throw SceneRecipe.Issue.size
+                case -20: throw SceneRecipe.Issue.name
+                case -21: throw SceneRecipe.Issue.text
+                case -22: throw SceneRecipe.Issue.steps
+                case -23: throw SceneRecipe.Issue.wait
+                case -38 ... -31: throw SceneRecipe.Issue.step(-30 - Int(length))
+                default: throw SceneRecipe.Issue.format
+                }
+            }
             if plugin {
                 switch length {
                 case -3: throw PluginManifest.Issue.size
@@ -44,7 +65,7 @@ enum CoreConfig {
             if length == -3 { throw ProfileArchive.Issue.tooLarge }
             throw ProfileArchive.Issue.invalid
         }
-        result.count = Int(length)
+        if !validateOnly { result.count = Int(length) }
         return result
     }
 }

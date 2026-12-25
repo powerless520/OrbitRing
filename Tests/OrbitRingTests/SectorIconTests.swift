@@ -247,7 +247,7 @@ final class SectorIconTests: XCTestCase {
 
     @MainActor
     func testSceneBindingPreservesCustomIconThroughUndoRedoAndRemoval() throws {
-        let scene = SceneRecipe.templates[0].copy(existing: [])
+        let scene = try SceneRecipe.templates[0].copy(existing: [])
         let id = UUID()
         var config = Configuration()
         config.scenes = [scene]
