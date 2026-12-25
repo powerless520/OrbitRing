@@ -2,6 +2,8 @@
 
 欢迎报告问题、讨论新的轮盘动作、改进安装文档或提交代码。跨平台工作可先看[平台支持与安装说明](Docs/Platforms.md)。
 
+提出新功能前可先查阅[需求与迭代计划](Docs/Requirements.md)。已有对应需求时，在 Issue 或 PR 中引用编号，并按[验收记录模板](Docs/Requirements.md#验收记录模板)注明各平台的验证结果和未测项。
+
 ## 报告问题
 
 请使用 [Issue 模板](https://github.com/powerless520/OrbitRing/issues/new/choose)。描述操作步骤、预期行为和实际结果，附上操作系统版本、处理器架构及 OrbitRing 版本。轮盘问题请补充触发键、是否开启快速划选、出现问题时的前台应用和屏幕位置。
