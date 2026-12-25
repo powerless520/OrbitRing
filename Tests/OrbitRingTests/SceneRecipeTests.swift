@@ -121,6 +121,35 @@ final class SceneRecipeTests: XCTestCase {
     }
 
     @MainActor
+    func testBindSelectedChildUndoAndRejectStaleConfirmation() throws {
+        var config = Configuration()
+        let scene = SceneRecipe.templates[0].copy(existing: [])
+        config.scenes = [scene]
+        config.actions[1] = RingAction(kind: .group, name: "工具")
+        let old = RingAction(kind: .unassigned, name: "项目", symbol: "star")
+        config.actions[1].children?[2] = old
+        let model = AppModel(config: config, persists: false)
+        model.selected = 1
+        model.enterGroup()
+        model.selected = 2
+        let proposal = try XCTUnwrap(model.proposedBinding(for: scene))
+        model.selected = 1
+        model.bindScene(proposal)
+        XCTAssertEqual(model.config, config)
+        model.selected = 2
+        model.bindScene(proposal)
+        XCTAssertEqual(model.items[2].target, scene.id.uuidString)
+        XCTAssertEqual(model.items[2].kind, .scene)
+        XCTAssertEqual(model.items[2].id, old.id)
+        XCTAssertEqual(model.items[2].name, old.name)
+        XCTAssertEqual(model.items[2].symbol, old.symbol)
+        model.restoreEdit(redo: false)
+        XCTAssertEqual(model.config, config)
+        XCTAssertEqual(model.parentID, config.actions[1].id)
+        XCTAssertEqual(model.selected, 2)
+    }
+
+    @MainActor
     func testEditingRelabelsOnlyUnmodifiedReferences() throws {
         var config = Configuration()
         var scene = sample.copy(existing: [])

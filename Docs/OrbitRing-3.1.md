@@ -63,14 +63,16 @@ dotnet build Windows/OrbitRing.csproj -c Release -p:OrbitRust=true -o win-rust
 ### 4. macOS 同步
 
 - [统一预览](../Sources/OrbitRing/PortableImport.swift) 识别跨平台轮盘 v7 与场景 v1。可从「场景」或「轮盘方案」粘贴 JSON 和链接。完整 macOS 轮盘继续使用原文件导入入口。
-- [场景管理](../Sources/OrbitRing/SceneCenter.swift) 支持导入文件、五套模板、同名副本、应用绑定、手动复制文本、运行与停止。将分区动作改为「启动场景」后选择场景即可绑定。删除场景会把关联分区改为待配置。导出轮盘不包含场景内容，场景需单独分享。
+- [场景管理](../Sources/OrbitRing/SceneCenter.swift) 支持导入文件、五套模板和同名副本。在「轮盘编辑」选中主分区或二级分区，切到「场景」，点「绑定当前分区」。确认时核对轮盘和分区，替换后可按 ⌘Z 撤销。删除场景会把关联分区改为待配置。导出轮盘不包含场景内容，场景需单独分享。
+- 点「检查场景」可检查应用包及其可执行文件、普通目录、终端和默认浏览器。网址只检查格式。详情、轮盘与快捷键每次运行都会重新[逐步检查](../Sources/OrbitRing/SceneCheck.swift)。检查失败时会列出步骤号，未启动任何步骤。从菜单栏或「场景」可停止后续步骤，已打开的项目会保留。
+- 默认请求 macOS 使用已打开的应用。取消「优先使用已打开的应用」后会请求新实例，部分应用只支持单实例。每一步等待系统处理打开请求，应用内部加载和网页渲染可能仍在继续。文本默认手动复制。勾选「运行完成后替换剪贴板内容」后只在全部步骤成功时复制，用 ⌘V 自行粘贴。检查、失败或停止都不会自动复制。应用复用和复制偏好只保存在本机。Mac 版不自动填写输入框。
 - 从「场景」或「轮盘方案」打开 [AI 助手](../Sources/OrbitRing/AssistantView.swift)。可生成入门练习、场景设计、轮盘设计或优化提示词。优化时仅引用当前主分区的类型。用户主动复制提示词到外部 AI，返回后可校验并预览结果。
 - macOS 应用包声明 `orbitring` 协议。首次使用时在「偏好设置」开启「允许从链接预览场景或轮盘」。关闭时系统仍可能唤起应用，但不会打开配置预览。
 - [配置存储](../Sources/OrbitRing/ConfigurationStore.swift) 使用 v12，保留原 v11 和它的备份。场景模板与应用绑定只存在本机配置中，分享场景时会包含模板，不包含应用路径。
 - [场景编辑器](../Sources/OrbitRing/SceneEditor.swift) 可新建、修改和拖动排序步骤，编辑文本模板，指定 [⌃⌥1–9 快捷键](../Sources/OrbitRing/SceneShortcuts.swift)。快捷键只在本机保存，暂停监听、预览轮盘或进入排除的应用时释放。重命名时跟随更新轮盘上的原始名称，保留自定义名称。
 - 在「偏好设置」打开「本机 MCP」并点击「复制 MCP 配置」，将配置粘贴到支持 stdio 的客户端。保持桌面应用运行。客户端以 `OrbitRing.app/Contents/MacOS/OrbitRing --mcp` 启动[协议进程](../Sources/OrbitRing/MCPServer.swift)，通过[当前用户的 Unix 套接字](../Sources/OrbitRing/MCPTransport.swift)请求桌面端处理上表四个工具。MCP 和场景摘要权限默认关闭。
-- [桌面批准](../Sources/OrbitRing/MCPDesktop.swift)只针对当前预览的副本。设置变动、关闭服务或撤销批准会使草稿失效。手动导入和 MCP 共用备份、保存和撤销流程。设置未改动时，可在本次运行期间从场景、轮盘方案或偏好设置撤销最近一次导入。macOS 文本模板目前只支持手动复制。
-- [场景测试](../Tests/OrbitRingTests/SceneRecipeTests.swift) 使用 Windows 的十份示例。[MCP 测试](../Tests/OrbitRingTests/MCPTests.swift) 覆盖握手、参数、取消、过期、一次性保存、摘要权限和撤销。当前仅在 Windows 上做了 Swift 语法检查，仍需在 Mac 上运行 `swift test`，验证冷启动、菜单栏驻留、应用绑定、快捷键冲突和真实客户端连接。
+- [桌面批准](../Sources/OrbitRing/MCPDesktop.swift)只针对当前预览的副本。设置变动、关闭服务或撤销批准会使草稿失效。手动导入和 MCP 共用备份、保存和撤销流程。设置未改动时，可在本次运行期间从场景、轮盘方案或偏好设置撤销最近一次导入。
+- [场景测试](../Tests/OrbitRingTests/SceneRecipeTests.swift) 使用 Windows 的十份示例，覆盖二级分区绑定与撤销。[运行测试](../Tests/OrbitRingTests/SceneRunTests.swift) 使用本机目录和终端检查，记录打开和复制请求，覆盖多个错误、通过后再失效、重复触发和取消。[MCP 测试](../Tests/OrbitRingTests/MCPTests.swift) 覆盖握手、参数、取消、过期、一次性保存、摘要权限和撤销。仍需在 Mac 桌面验证冷启动、菜单栏驻留、窗口复用、快捷键冲突和真实客户端连接。
 
 ## Windows 场景回归
 

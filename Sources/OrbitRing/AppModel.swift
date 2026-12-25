@@ -604,6 +604,40 @@ final class AppModel: ObservableObject {
         showToast("已添加「\(proposal.new.displayName)」")
     }
 
+    struct SceneBinding: Identifiable, Equatable {
+        let id: UUID
+        let parent: UUID?
+        let position: Int
+        let old: RingAction
+        let scene: SavedScene
+        let location: String
+    }
+
+    func proposedBinding(for scene: SavedScene) -> SceneBinding? {
+        guard items.indices.contains(selected), config.scenes.contains(scene) else { return nil }
+        let path = [editingProfile.name, parent?.displayName, "第 \(selected + 1) 个分区"].compactMap { $0 }
+        return SceneBinding(id: editingID, parent: parentID, position: selected, old: items[selected],
+                            scene: scene, location: path.joined(separator: " / "))
+    }
+
+    func bindScene(_ binding: SceneBinding) {
+        guard proposedBinding(for: binding.scene) == binding else {
+            showToast("场景或分区已改变，请重新选择。")
+            return
+        }
+        if binding.old.kind == .scene && binding.old.target == binding.scene.id.uuidString {
+            page = .wheel
+            showToast("此分区已绑定该场景。")
+            return
+        }
+        let replacement = RingAction(id: binding.old.id, kind: .scene, name: binding.scene.recipe.name,
+                                     target: binding.scene.id.uuidString)
+        endTyping()
+        items[selected] = binding.old.rebound(to: replacement)
+        page = .wheel
+        showToast("已绑定「\(binding.scene.recipe.name)」，可按 ⌘Z 撤销。")
+    }
+
     func restoreWheel() {
         recordEdit()
         selected = 0
