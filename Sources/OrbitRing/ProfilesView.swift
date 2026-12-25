@@ -330,7 +330,6 @@ struct ProfilesView: View {
 
 struct ImportReview: View {
     let profile: WheelProfile
-    var agent = false
     let confirm: () throws -> Void
     @State private var problem: String?
     @Environment(\.dismiss) private var dismiss
@@ -339,8 +338,7 @@ struct ImportReview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             Text("导入「\(profile.name)」").font(.system(size: 19, weight: .bold)).lineLimit(2)
-            Text(agent ? "MCP 草稿 · 批准后，Agent 可在 5 分钟内保存此副本。不会执行动作或替换默认轮盘。" :
-                    "请核对目标地址、组合键和快捷指令。导入会新增独立方案，不会执行动作、绑定应用或替换默认轮盘。")
+            Text("请核对目标地址、组合键和快捷指令。导入会新增独立方案，不会执行动作、绑定应用或替换默认轮盘。")
                 .foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
             let missing = profile.pending.count
             if missing > 0 {
@@ -358,7 +356,7 @@ struct ImportReview: View {
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(agent ? "批准草稿" : "导入新方案") {
+                Button("导入新方案") {
                     do { try confirm() } catch { problem = error.localizedDescription }
                 }.buttonStyle(StudioButton(primary: true))
             }

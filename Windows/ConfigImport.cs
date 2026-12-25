@@ -158,10 +158,6 @@ namespace OrbitRing
         private readonly Action<Settings> persist;
         private Settings previous;
         private byte[] after;
-        private ImportDraft approved;
-        private byte[] revision;
-        private string ticket;
-        private DateTime expires;
 
         public ImportHistory(Settings model, Action<Settings> persist)
         {
@@ -169,32 +165,10 @@ namespace OrbitRing
             this.persist = persist;
         }
 
-        public void Revoke() { approved = null; revision = null; ticket = null; }
-
-        // A later edit can restore the same settings bytes. It must not revive an old approval.
+        // Returning to the same settings later must not revive an obsolete undo.
         public void SettingsChanged()
         {
-            if (approved == null && previous == null) return;
-            byte[] current = Json.Write(model);
-            if (approved != null && !revision.SequenceEqual(current)) Revoke();
-            if (previous != null && !after.SequenceEqual(current)) { previous = null; after = null; }
-        }
-
-        public string Approve(ImportDraft draft)
-        {
-            approved = draft;
-            revision = Json.Write(model);
-            expires = DateTime.UtcNow.AddMinutes(5);
-            return ticket = Guid.NewGuid().ToString("N");
-        }
-
-        public void Apply(string id)
-        {
-            if (approved == null || id != ticket || DateTime.UtcNow >= expires || !revision.SequenceEqual(Json.Write(model)))
-                throw new InvalidDataException("草稿未获批准、已过期或设置已改变，请重新预览。");
-            var draft = approved;
-            Revoke();
-            Commit(draft);
+            if (previous != null && !after.SequenceEqual(Json.Write(model))) { previous = null; after = null; }
         }
 
         public void Commit(ImportDraft draft)
@@ -213,7 +187,6 @@ namespace OrbitRing
             after = bytes;
             if (draft.Scene != null) model.scenes.Add(draft.Scene);
             else { model.profiles.Add(draft.Wheel); model.current = next.current; }
-            Revoke();
         }
 
         public bool CanUndo => previous != null && after.SequenceEqual(Json.Write(model));
@@ -227,7 +200,6 @@ namespace OrbitRing
             model.current = previous.current;
             previous = null;
             after = null;
-            Revoke();
         }
     }
 }

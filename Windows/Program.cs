@@ -38,7 +38,6 @@ namespace OrbitRing
         [STAThread]
         public static int Main(string[] args)
         {
-            if (args.Length == 1 && args[0] == "--mcp") return McpServer.Run();
             bool test = args.Length == 1 && args[0] == "--self-test";
             string link = args.Length == 2 && args[0] == "--import-link" ? args[1] : null;
             if (args.Length != 0 && !test && link == null) return 1;
@@ -51,7 +50,7 @@ namespace OrbitRing
             bool owner;
             using (var mutex = new Mutex(true, test ? null : @"Local\OrbitRing.Desktop", out owner)) {
                 if (!owner && link != null) {
-                    try { return LinkResult(LocalBridge.Send("link", link)); }
+                    try { return LinkResult(LocalBridge.Send(link)); }
                     catch (Exception) { MessageBox.Show("无法转交链接，请改用「粘贴并预览」。", "OrbitRing"); return 1; }
                 }
                 if (!owner) { MessageBox.Show("OrbitRing 已在运行，请从系统托盘打开。"); return 0; }
@@ -59,7 +58,7 @@ namespace OrbitRing
                 if (test) return app.Smoke();
                 try {
                     if (!app.Start()) return 0;
-                    if (link != null) app.Dispatcher.BeginInvoke(new Action(() => LinkResult(app.studio.ReceiveImport("link", link))));
+                    if (link != null) app.Dispatcher.BeginInvoke(new Action(() => LinkResult(app.studio.ReceiveLink(link))));
                     return app.Run();
                 }
                 catch (Exception error) { MessageBox.Show(error.Message, "OrbitRing"); return 1; }
@@ -84,14 +83,13 @@ namespace OrbitRing
 
         private void RefreshBridge()
         {
-            if (!settings.mcpEnabled && !LinkRegistration.Enabled) {
+            if (!LinkRegistration.Enabled) {
                 bridge?.Cancel();
                 bridge = null;
             } else if (bridge == null) {
                 bridge = new CancellationTokenSource();
                 var stop = bridge.Token;
-                _ = Task.Run(() => LocalBridge.Listen((method, value) =>
-                    Dispatcher.Invoke(() => studio.ReceiveImport(method, value)), stop));
+                _ = Task.Run(() => LocalBridge.Listen(link => Dispatcher.Invoke(() => studio.ReceiveLink(link)), stop));
             }
         }
 
@@ -404,22 +402,6 @@ namespace OrbitRing
                         if (config.scenes.Count != 2 || config.scenes[1].shortcut != 0 || config.scenes[1].copyText)
                             throw new InvalidDataException("Imported scene did not save with safe defaults");
                         Snapshot(test, "windows-scene-detail.png");
-                        config.mcpEnabled = true;
-                        _ = Dispatcher.BeginInvoke(new Action(() => {
-                            var dialog = test.OwnedWindows.Cast<Window>().FirstOrDefault(w => w.Title == "场景预览与编辑");
-                            if (dialog == null) return;
-                            ClickEditorButton(dialog, "批准草稿");
-                            if (dialog.IsVisible) dialog.Close();
-                        }), DispatcherPriority.ApplicationIdle);
-                        string approval = test.ReceiveImport("preview_config", ImportLink.ForScene(SceneRecipe.Templates()[1]));
-                        if (!approval.StartsWith("+") || config.scenes.Count != 2)
-                            throw new InvalidDataException("Agent preview unexpectedly saved or failed");
-                        string ticket = new System.Web.Script.Serialization.JavaScriptSerializer()
-                            .Deserialize<System.Collections.Generic.Dictionary<string, object>>(approval.Substring(1))["draft_id"] as string;
-                        if (!test.ReceiveImport("apply_config", ticket).StartsWith("+") || config.scenes.Count != 3 ||
-                            !test.ReceiveImport("apply_config", ticket).StartsWith("-") || config.scenes.Count != 3)
-                            throw new InvalidDataException("Agent link approval was not single use");
-                        config.mcpEnabled = false;
                         await CheckSceneInteractions(test, config);
                         var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
@@ -471,6 +453,15 @@ namespace OrbitRing
                 ClickEditorButton(test, button);
                 if (failure != null) throw failure;
             }
+            ClickEditorButton(test, "AI 助手");
+            test.UpdateLayout();
+            var input = FindEditorControl<System.Windows.Controls.TextBox>(test, b => !b.IsReadOnly && b.MaxLength == Archive.Limit);
+            input.Text = ImportLink.ForScene(SceneRecipe.Templates()[1]);
+            Edit("校验并预览", dialog => ClickEditorButton(dialog, "取消"));
+            if (config.scenes.Count != 2) throw new InvalidDataException("Cancelling link preview changed the model");
+            Edit("校验并预览", dialog => ClickEditorButton(dialog, "保存场景"));
+            if (config.scenes.Count != 3 || config.scenes[2].recipe.name != config.scenes[1].recipe.name + " (2)")
+                throw new InvalidDataException("Link import did not save a separate copy");
             ClickEditorButton(test, "从模板开始");
             Edit("使用模板", dialog => {
                 ClickEditorButton(dialog, "＋ 添加步骤");
@@ -566,7 +557,7 @@ namespace OrbitRing
             var initial = config.DefaultProfile.id;
             ClickEditorButton(test, "AI 助手");
             test.UpdateLayout();
-            var input = FindEditorControl<System.Windows.Controls.TextBox>(test, b => !b.IsReadOnly && b.MaxLength == Archive.Limit);
+            input = FindEditorControl<System.Windows.Controls.TextBox>(test, b => !b.IsReadOnly && b.MaxLength == Archive.Limit);
             input.Text = ImportLink.ForWheel(Profile.Default());
             Edit("校验并预览", dialog => ClickEditorButton(dialog, "取消"));
             if (config.profiles.Count != count || input.Text.Length == 0)

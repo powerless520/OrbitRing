@@ -200,8 +200,8 @@ namespace OrbitRing
                 try { CopyValue(ImportLink.Create(result.Text), "已复制导入链接，请仅分享非敏感内容。"); }
                 catch (InvalidDataException e) { message.Text = e.Message; message.Foreground = Paint.Ink("#AC343D"); }
             }), Gap(Button("连接设置", Connections), 0, 8), Gap(undo, 0, 8)), 16));
-            right.Children.Add(Gap(Card(Body("链接仅适合短且不敏感的配置。可在连接设置中注册链接或授权本机 MCP 客户端。")), 12));
-            Note("本机 MCP " + (model.mcpEnabled ? "已开启" : "已关闭") + "    ·    不读取剪贴板历史，不会主动连接 AI 服务。");
+            right.Children.Add(Gap(Card(Body("链接仅适合短且不敏感的配置。可在连接设置中注册或注销导入链接。")), 12));
+            Note("不读取剪贴板历史，不会主动连接 AI 服务。");
         }
     }
 }
