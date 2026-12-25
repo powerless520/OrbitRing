@@ -46,7 +46,9 @@ enum ToolEntry: Equatable, Identifiable {
         switch self {
         case .file(let url): return url.isFileURL ? (url.path as NSString).abbreviatingWithTildeInPath : url.absoluteString
         case .clip(let clip):
-            return "\(clip.date.formatted(date: .omitted, time: .shortened))  ·  \(clip.text.count) 字符"
+            let size = clip.image.map { ByteCountFormatter.string(fromByteCount: Int64($0.data.count), countStyle: .file) }
+                ?? "\(clip.text.count) 字符"
+            return "\(clip.kind.rawValue) · \(clip.date.formatted(date: .omitted, time: .shortened))  ·  \(size)"
         }
     }
     var button: String {
@@ -60,7 +62,7 @@ enum ToolEntry: Equatable, Identifiable {
         guard !query.isEmpty else { return true }
         switch self {
         case .file: return title.localizedCaseInsensitiveContains(query) || detail.localizedCaseInsensitiveContains(query)
-        case .clip(let clip): return clip.text.localizedCaseInsensitiveContains(query)
+        case .clip(let clip): return clip.text.localizedCaseInsensitiveContains(query) || detail.localizedCaseInsensitiveContains(query)
         }
     }
 }

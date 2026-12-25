@@ -79,6 +79,7 @@ final class AppModel: ObservableObject {
     private var browserTask: Task<Void, Never>?
     private let windows = WindowManager()
     private var localInputActive = false
+    private let fileDropWheel = FileDropWheel()
     let audio: RingAudio
     let updates = UpdateChecker()
     let tools: Toolbox
@@ -103,6 +104,9 @@ final class AppModel: ObservableObject {
         self.audio = RingAudio(loadFiles: persists)
         self.editingID = config.defaultID
         self.config = config
+        screenshotPreview.translate = { [weak self] text in
+            self?.showTextPanel?(TextRequest(source: text, operation: .translate))
+        }
     }
 
     func start() {
@@ -110,6 +114,17 @@ final class AppModel: ObservableObject {
         shortcuts.fire = { [weak self] number in self?.triggerScene(number) }
         sceneShortcuts = shortcuts
         tools.start()
+        monitor.fileDragRequested = { [weak self] in
+            guard let self, monitor.isEnabled, !monitor.suspended, !monitor.diagnosing,
+                  UserDefaults.standard.bool(forKey: ContextWheel.dragKey),
+                  let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == "com.apple.finder",
+                  config.profile(for: app.bundleIdentifier) != nil else { return }
+            fileDropWheel.present(config: config, app: app) { [weak self] command, files in
+                guard let self, monitor.isEnabled, !monitor.suspended else { return }
+                let notice: (String) -> Void = { [weak self] in self?.overlay.notice($0) }
+                Task { await command.perform(files, tools: self.tools, notice: notice) }
+            }
+        }
         tools.previewText = { [weak self] completion in self?.previewText(completion) }
         monitor.onConnection = { [weak self] permission in
             self?.refreshAccess(knownPermission: permission)
@@ -118,7 +133,7 @@ final class AppModel: ObservableObject {
         monitor.contextChanged = { [weak self] in self?.refreshSceneShortcuts() }
         monitor.layoutDiameter = { [weak self] bundle in
             guard let self, let profile = config.profile(for: bundle) else { return nil }
-            return WheelGesture.diameter(config.size, items: profile.actions, expandBrowsers: true)
+            return WheelGesture.diameter(config.size, items: profile.actions, expandBuiltInMenus: true)
         }
         synchronize()
         monitor.start()
@@ -137,6 +152,7 @@ final class AppModel: ObservableObject {
         browserTask?.cancel()
         sender.cancel()
         overlay.dismiss()
+        fileDropWheel.dismiss()
         monitor.stop()
         if persists {
             saver.finish()
@@ -325,7 +341,8 @@ final class AppModel: ObservableObject {
             monitor.isEnabled = false
         }
         let front = NSWorkspace.shared.frontmostApplication
-        guard let profile = preview ? editingProfile : config.profile(for: front?.bundleIdentifier) else { return }
+        guard var profile = preview ? editingProfile : config.profile(for: front?.bundleIdentifier) else { return }
+        let clipboardWheel = ClipboardWheel(profile: &profile)
         if let source = SelectionReader.read(front: front, enabled: tools.automaticSelection, preview: preview) {
             overlay.present(at: point, config: config, items: SelectionMenu.entries, preview: false,
                             quick: quick, releasedAt: releasedAt) { [weak self] item in
@@ -338,11 +355,14 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        let target = !preview && profile.hasKeyPress ? KeySender.capture(front) : .unavailable
+        let activeProfile = preview ? profile : ContextWheel.applying(config, to: profile, bundle: front?.bundleIdentifier)
+        let target = !preview && activeProfile.hasKeyPress ? KeySender.capture(front) : .unavailable
         let plan = profile.hasWindowPlacement ? windows.prepare(app: front, preview: preview, point: point) : nil
         let screens = plan?.desktop.screens.count ?? NSScreen.screens.count
-        let menu = profile.actions.map { $0.forPresentation(plan: plan, displays: screens) }
-        overlay.present(at: point, config: config, items: menu, preview: preview, plan: plan,
+        let menu = activeProfile.actions.map { $0.forPresentation(plan: plan, displays: screens) }
+        var folderMenu = menu
+        let finder = FinderActions(menu: &folderMenu, front: front, preview: preview)
+        overlay.present(at: point, config: config, items: folderMenu, preview: preview, plan: plan,
                         quick: quick, releasedAt: releasedAt, holdingTrigger: holdingTrigger) { [weak self] action in
             guard let self else { return }
             defer { windows.clearTarget() }
@@ -359,6 +379,18 @@ final class AppModel: ObservableObject {
                     } else { showToast("试用了「\(action.displayName)」，未执行动作") }
                 } else {
                     showToast("试用已取消，没有执行动作")
+                }
+            } else if let action, let command = clipboardWheel.command(for: action) {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    let notice: (String) -> Void = { [weak self] in self?.overlay.notice($0) }
+                    switch command {
+                    case .history: showTool?(.clipboard)
+                    case .hex, .rgb: ClipboardWheel.pickColor(rgb: command == .rgb, notice: notice)
+                    case .plain, .smart:
+                        ClipboardWheel.paste(smart: command == .smart, sender: sender, target: target,
+                                             trigger: config.trigger, notice: notice)
+                    }
                 }
             } else if let action, action.kind == .window, let placement = action.placement, action.validationMessage == nil {
                 windows.execute(placement) { [weak self] message in self?.overlay.notice(message) }
@@ -378,12 +410,18 @@ final class AppModel: ObservableObject {
                         KeySender.openPrivacySettings()
                     }
                 }
+            } else if let action, let command = finder.command(action) {
+                finder.perform(command, tools: tools, runner: runner) { [weak self] in self?.overlay.notice($0) }
             } else if let action, action.kind == .browser, let command = action.browserCommand {
                 runBrowser(action, command: command)
             } else if let action {
                 run(action, fromFinder: front?.bundleIdentifier == "com.apple.finder")
             }
         }
+    }
+
+    func sampleColor(rgb: Bool) {
+        ClipboardWheel.pickColor(rgb: rgb) { [weak self] in self?.overlay.notice($0) }
     }
 
     func runBrowser(_ action: RingAction, command: BrowserWheel.Command) {
@@ -433,11 +471,14 @@ final class AppModel: ObservableObject {
             screenshotPreview.dismiss()
             overlay.hideNotice()
         }
-        let delay: TimeInterval = isCapture ? 0.10 : 0
+        let delay: TimeInterval = isCapture && action.captureCommand != .recent ? 0.10 : 0
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             self?.runner.run(action, fromFinder: fromFinder, onCapture: { [weak self] result in
                 switch result {
                 case .notice(let message): self?.overlay.notice(message)
+                case .recent: self?.screenshotPreview.showRecent()
+                case .process(let image, let command):
+                    self?.screenshotPreview.process(image, command: command)
                 case .preview(let image, let status, let success):
                     self?.screenshotPreview.present(image, status: status, success: success)
                 }

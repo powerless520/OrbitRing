@@ -1,13 +1,23 @@
 import AppKit
 
 extension RingAction {
+    var hasBuiltInMenu: Bool {
+        kind == .browser || (kind == .captureClipboard && captureCommand == nil)
+    }
+
+    private var builtInEntries: [RingAction]? {
+        guard hasBuiltInMenu else { return nil }
+        if kind == .browser { return BrowserWheel.children(of: self) }
+        return CaptureCommand.allCases.map(\.action)
+    }
+
     var primaryAction: RingAction? {
-        guard kind == .group || kind == .browser, let primaryID else { return nil }
+        guard kind == .group || hasBuiltInMenu, let primaryID else { return nil }
         return children?.first { $0.id == primaryID && $0.kind != .unassigned && $0.kind != .group }
     }
 
     var hasSubmenu: Bool {
-        if kind == .browser { return children != nil }
+        if hasBuiltInMenu { return children != nil }
         return kind == .group && (submenuDisabled != true || primaryAction == nil)
     }
 
@@ -39,10 +49,10 @@ extension RingAction {
 
     func addingMenu() -> RingAction {
         guard kind != .group, kind != .unassigned else { return self }
-        let entries = kind == .browser ? BrowserWheel.children(of: self) :
+        let entries = builtInEntries ??
             [duplicate(), RingAction(kind: .unassigned), RingAction(kind: .unassigned)]
         var group = Self.menu(id: id, name: displayName, symbol: displaySymbol,
-                              entries: entries, primary: entries[0])
+                              entries: entries, primary: entries.first { $0.captureCommand == .copy } ?? entries[0])
         group.iconMode = iconMode == .native ? nil : iconMode
         group.customIconID = customIconID
         return group
@@ -51,11 +61,10 @@ extension RingAction {
     // Resolve the preview and the release against the same snapshot. Never persist
     // display availability or the current zoom state into the user's profile.
     func forPresentation(plan: WindowPlan?, displays: Int) -> RingAction {
-        if kind == .browser {
-            // Preserve the native browser icon and bundle binding on the live wheel.
+        if let entries = builtInEntries {
             var root = self
-            root.children = BrowserWheel.children(of: self)
-            root.primaryID = root.children?.first?.id
+            root.children = entries
+            root.primaryID = entries.first { $0.captureCommand == .copy }?.id ?? entries.first?.id
             return root
         }
         if kind == .window { return resolvingZoom(plan) }

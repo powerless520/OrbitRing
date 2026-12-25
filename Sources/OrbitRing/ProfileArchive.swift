@@ -37,6 +37,17 @@ struct ProfileArchive: Codable {
         var portable = source
         portable.actions = source.actions.map { normalized($0, home: home) }
         if crossPlatform {
+            // Never silently turn a private edit or OCR action into a clipboard write on another OS.
+            func portableCapture(_ item: RingAction) -> RingAction {
+                var copy = item
+                if let command = item.captureCommand, command != .copy {
+                    return RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol)
+                }
+                copy.captureCommand = nil
+                copy.children = item.children?.map(portableCapture)
+                return copy
+            }
+            portable.actions = portable.actions.map(portableCapture)
             #if canImport(OrbitCore)
             if GestureEngine.rust {
                 let archive = Self(format: "OrbitRing", version: 7, profile: portable, platform: "macOS", portable: true)

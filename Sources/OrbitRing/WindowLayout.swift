@@ -41,6 +41,8 @@ enum WindowPlacement: String, CaseIterable, Codable, Identifiable {
         }
     }
 
+    var isHalf: Bool { self == .left || self == .right || self == .top || self == .bottom }
+
     var changesDisplay: Bool { self == .previousDisplay || self == .nextDisplay }
 
     static func preset() -> [RingAction] {
@@ -183,6 +185,7 @@ struct WindowHistory<Key: Equatable> {
         let original: CGRect
         let applied: CGRect
         let maximized: Bool
+        let requestedHalf: CGRect?
     }
     private var records: [Record] = []
     var count: Int { records.count }
@@ -195,12 +198,20 @@ struct WindowHistory<Key: Equatable> {
         return WindowDesktop.matches(record.applied, frame)
     }
 
-    mutating func remember(_ key: Key, before: CGRect, after: CGRect, maximized: Bool = false) {
+    func requestedHalf(for key: Key, frame: CGRect) -> CGRect? {
+        guard let record = records.first(where: { $0.key == key }),
+              WindowDesktop.matches(record.applied, frame) else { return nil }
+        return record.requestedHalf
+    }
+
+    mutating func remember(_ key: Key, before: CGRect, after: CGRect, maximized: Bool = false,
+                           requestedHalf: CGRect? = nil) {
         guard !WindowDesktop.matches(before, after) else { return }
         let old = records.first { $0.key == key }
         let original = old.flatMap { WindowDesktop.matches($0.applied, before) ? $0.original : nil } ?? before
         clear(key)
-        records.insert(Record(key: key, original: original, applied: after, maximized: maximized), at: 0)
+        records.insert(Record(key: key, original: original, applied: after, maximized: maximized,
+                              requestedHalf: requestedHalf), at: 0)
         if records.count > 32 { records.removeLast() }
     }
 

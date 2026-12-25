@@ -62,10 +62,12 @@ struct PreferencesEditor: View {
             Toggle("没有目录时打开主目录", isOn: $openHome).toggleStyle(.switch).controlSize(.small)
             Text("终端分区未填工作目录时，从访达划选会打开当前文件夹。首次使用需允许访问访达。新窗口或标签页由终端决定。")
                 .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+            FinderSettings()
             Toggle("允许从链接预览场景或轮盘", isOn: $acceptLinks).toggleStyle(.switch).controlSize(.small)
             Text("仅接受 orbitring:// 导入链接。预览后手动确认保存，关闭后仍可粘贴链接。")
                 .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
             UndoImportButton(model: model)
+            ContextSettings(model: model)
             Button { model.page = .appearance } label: {
                 HStack {
                     Image(systemName: "paintpalette").foregroundStyle(Color.accent)

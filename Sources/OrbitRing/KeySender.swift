@@ -69,7 +69,7 @@ final class KeySender {
     }
 
     func send(_ chord: KeyChord, to target: Destination, trigger: TriggerKey,
-              onIssue: @escaping (Issue) -> Void) {
+              prepare: @escaping () -> Bool = { true }, onIssue: @escaping (Issue) -> Void) {
         cancel()
         guard chord.isValid else { return }
         pending = Task { @MainActor in
@@ -100,6 +100,7 @@ final class KeySender {
                                             buttons: NSEvent.pressedMouseButtons,
                                             sameWindow: CFEqual(original, current)) == .send else { return }
                         guard let pair = Self.events(for: chord) else { onIssue(.unavailable); return }
+                        guard prepare() else { return }
                         pair.down.postToPid(pid)
                         pair.up.postToPid(pid)
                         return

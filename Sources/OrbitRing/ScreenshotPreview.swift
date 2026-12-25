@@ -1,9 +1,29 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum CaptureFeedback {
     case notice(String)
+    case process(CGImage, CaptureCommand)
+    case recent
     case preview(CGImage, String, Bool)
+
+    @MainActor static func copyImage(_ image: CGImage) -> Bool {
+        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return false }
+        return copyPNG(data)
+    }
+
+    @MainActor static func save(_ image: CGImage) throws -> URL? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "截图.png"
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try data.write(to: url, options: .atomic)
+        return url
+    }
 
     @MainActor static func copyPNG(_ data: Data) -> Bool {
         let item = NSPasteboardItem()
@@ -23,7 +43,13 @@ private final class PreviewHost<Content: View>: NSHostingView<Content> {
 final class ScreenshotPreview: NSObject, NSWindowDelegate {
     private var panel: NSPanel?
     private var timeout: DispatchWorkItem?
-    private var editors: [NSWindow] = []
+    private var documents: [NSWindow] = []
+    private let history = ScreenshotHistory()
+    private weak var recentWindow: NSWindow?
+    var translate: ((String) -> Void)?
+    private var screen: NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+    }
     private let guide = WindowGuide()
 
     func dismiss() {
@@ -44,8 +70,8 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
 
     func present(_ image: CGImage, status: String, success: Bool) {
         dismiss()
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
-        else { return }
+        if success { history.remember(image) }
+        guard let screen else { return }
         let area = screen.visibleFrame
         let frame = CGRect(x: area.maxX - 292, y: area.minY + 20, width: 272, height: 204)
         let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
@@ -59,7 +85,13 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         let card = ScreenshotCard(image: image, status: status, success: success, edit: { [weak self] in
             self?.dismiss()
-            self?.edit(image, in: area)
+            self?.edit(image)
+        }, pin: { [weak self] in
+            self?.dismiss()
+            self?.pin(image)
+        }, recognize: { [weak self] in
+            self?.dismiss()
+            self?.recognize(image)
         }, dismiss: { [weak self] in self?.dismiss() })
         .frame(width: frame.width, height: frame.height)
         .onHover { [weak self] inside in
@@ -75,35 +107,103 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
         if success { scheduleDismissal() }
     }
 
-    private func edit(_ image: CGImage, in area: CGRect) {
-        let previous = NSWorkspace.shared.frontmostApplication
-        let size = CGSize(width: min(960, area.width * 0.9), height: min(700, area.height * 0.88))
+    func process(_ image: CGImage, command: CaptureCommand) {
+        switch command {
+        case .pin: pin(image)
+        case .edit: edit(image)
+        case .recognize, .translate: recognize(image, translateImmediately: command == .translate)
+        case .saveAs:
+            NSApp.activate(ignoringOtherApps: true)
+            do {
+                if let url = try CaptureFeedback.save(image) { guide.notice("已保存 · " + url.lastPathComponent) }
+            } catch {
+                guide.notice("保存失败，已打开标注窗口，可重新保存")
+                edit(image)
+            }
+        case .recent, .copy: break // Handled by ActionRunner before image processing.
+        }
+    }
+
+    private func pin(_ image: CGImage) {
+        guard let screen else { return }
+        let panel = ScreenshotPin(image: image, screen: screen)
+        panel.delegate = self
+        documents.append(panel)
+        panel.orderFrontRegardless()
+    }
+
+    private func document(_ title: String, width: CGFloat, height: CGFloat) -> NSWindow {
+        let area = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1024, height: 768)
+        let size = CGSize(width: min(width, area.width * 0.95), height: min(height, area.height * 0.88))
         let rect = CGRect(x: area.midX - size.width/2, y: area.midY - size.height/2,
                           width: size.width, height: size.height)
         let window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .resizable, .miniaturizable],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.title = "截图标注 · \(image.width) × \(image.height)"
-        window.contentMinSize = CGSize(width: min(620, size.width), height: 320)
-        let editor = ScreenshotEditor(image: image) { [weak self, weak window] in
-            window?.close()
-            if previous?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-                previous?.activate(options: [])
-            }
-            self?.guide.notice("已复制标注图片，按 ⌘V 粘贴")
-        }
-        let host = NSHostingView(rootView: editor)
+        window.title = title
+        window.contentMinSize = CGSize(width: min(620, size.width), height: min(380, size.height))
+        return window
+    }
+
+    private func show<V: View>(_ content: V, in window: NSWindow) {
+        let host = NSHostingView(rootView: content)
         host.sizingOptions = []
         window.contentView = host
-        editors.append(window)
+        documents.append(window)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
 
+    private func finish(_ window: NSWindow?, previous: NSRunningApplication?, message: String) {
+        window?.close()
+        if previous?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            previous?.activate(options: [])
+        }
+        guide.notice(message)
+    }
+
+    private func edit(_ image: CGImage) {
+        let previous = NSWorkspace.shared.frontmostApplication
+        let window = document("截图标注", width: 960, height: 700)
+        let editor = ScreenshotEditor(image: image, pin: { [weak self] in self?.pin($0) },
+                                      recognize: { [weak self] in self?.recognize($0) }) { [weak self, weak window] in
+            self?.finish(window, previous: previous, message: "已复制标注图片，按 ⌘V 粘贴")
+        }
+        show(editor, in: window)
+    }
+
+    private func recognize(_ image: CGImage, translateImmediately: Bool = false) {
+        let previous = NSWorkspace.shared.frontmostApplication
+        let window = document(translateImmediately ? "截图翻译" : "截图识字", width: 640, height: 510)
+        let reader = ScreenshotText(image: image, translateImmediately: translateImmediately,
+                                    translate: { [weak self, weak window] text in
+            guard let window, window.isVisible else { return }
+            window.close()
+            self?.translate?(text)
+        }, copied: { [weak self, weak window] in
+            self?.finish(window, previous: previous, message: "已复制识别文字，按 ⌘V 粘贴")
+        })
+        show(reader, in: window)
+    }
+
+    func showRecent() {
+        if let recentWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            recentWindow.makeKeyAndOrderFront(nil)
+            return
+        }
+        let window = document("最近截图", width: 720, height: 500)
+        recentWindow = window
+        let content = RecentScreenshots(history: history, open: { [weak self] in self?.edit($0) },
+                                        pin: { [weak self] in self?.pin($0) })
+        show(content, in: window)
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
-        editors.removeAll { $0 === window }
+        if window === recentWindow { recentWindow = nil }
+        documents.removeAll { $0 === window }
     }
 }
 
@@ -112,29 +212,34 @@ private struct ScreenshotCard: View {
     let status: String
     let success: Bool
     let edit: () -> Void
+    let pin: () -> Void
+    let recognize: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Button(action: edit) {
-                VStack(spacing: 10) {
+            VStack(spacing: 8) {
+                Button(action: edit) {
                     Image(decorative: image, scale: 1).resizable().scaledToFit()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.black.opacity(0.15), in: RoundedRectangle(cornerRadius: 9))
+                        .background(.black.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
                         .clipShape(RoundedRectangle(cornerRadius: 9))
-                    HStack {
-                        Image(systemName: success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .foregroundStyle(success ? Color.green : Color.orange)
-                        Text(status).font(.callout.weight(.medium))
-                        Spacer()
-                        Label("标注", systemImage: "pencil.tip").font(.callout.bold())
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .foregroundStyle(.white).background(Color.accentColor, in: Capsule())
-                    }
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("打开截图标注")
+                HStack {
+                    Image(systemName: success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(success ? Color.green : Color.orange)
+                    Text(status).font(.callout.weight(.medium))
+                    Spacer()
                 }
-                .padding(11).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).accessibilityLabel("\(status)，点击标注")
+                HStack {
+                    Button(action: pin) { Label("贴图", systemImage: "pin") }
+                    Button(action: recognize) { Label("识字", systemImage: "text.viewfinder") }
+                    Spacer()
+                    Button(action: edit) { Label("标注", systemImage: "pencil.tip") }
+                        .buttonStyle(.borderedProminent)
+                }.controlSize(.small)
+            }.padding(11)
             Button(action: dismiss) {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
                     .frame(width: 24, height: 24).foregroundStyle(.white)

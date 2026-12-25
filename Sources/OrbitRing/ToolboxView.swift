@@ -5,6 +5,7 @@ struct ToolboxView: View {
     @ObservedObject var store: Toolbox
     @ObservedObject var history: ClipboardHistory
     @State private var consent = false
+    @State private var options = false
 
     @MainActor init(store: Toolbox) {
         self.store = store
@@ -65,9 +66,11 @@ struct ToolboxView: View {
                         Button("取消", role: .cancel) {}
                         Button("开启") { history.setEnabled(true) }
                     } message: {
-                        Text("从开启后开始，最多在内存中保留 20 条新复制的文本。标记为保密或临时的内容会被跳过，未标记的敏感文字仍可能被记录。关闭功能、休眠或退出应用会清空记录。")
+                        Text("从开启后开始，最多在内存中保留 20 条文字或已启用的图片。标记为保密或临时的内容会被跳过，未标记的敏感文字仍可能被记录。关闭功能、休眠或退出应用会清空记录。")
                     }
-                Text("只保留本次会话的文本。关闭即清空，不影响系统剪贴板。")
+                Button("图片记录、排除应用与轮盘…") { options = true }
+                    .buttonStyle(.link).popover(isPresented: $options) { ClipboardOptions(history: history) }
+                Text("仅保留本次会话的记录。关闭即清空，不影响系统剪贴板。")
                     .font(.system(size: 12)).lineSpacing(3).foregroundStyle(Color.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
                 Color.line.frame(height: 1)
@@ -119,6 +122,8 @@ struct ToolBrowser: View {
     @State private var showURL = false
     @State private var link = ""
     @State private var confirmClear = false
+    @State private var filter: ClipKind?
+    @State private var pinsOnly = false
     @State private var feedback: String?
     @FocusState private var focused: Bool
 
@@ -137,7 +142,10 @@ struct ToolBrowser: View {
     private var rows: [ToolEntry] {
         let entries: [ToolEntry]
         switch section {
-        case .clipboard: entries = history.buffer.items.map(ToolEntry.clip)
+        case .clipboard:
+            entries = history.buffer.items.filter { clip in
+                (!pinsOnly || clip.pinned) && (filter == nil || (filter == .text ? clip.image == nil : clip.kind == filter))
+            }.map(ToolEntry.clip)
         case .favorites: entries = store.favorites.urls.map(ToolEntry.file)
         case .recent: entries = store.recent.map(ToolEntry.file)
         }
@@ -150,6 +158,17 @@ struct ToolBrowser: View {
             if section == .clipboard, let reason = history.restriction {
                 Text(reason).foregroundStyle(Color(hex: 0xa25714)).font(.system(size: 12))
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if section == .clipboard && history.enabled {
+                HStack {
+                    Picker("类型", selection: $filter) {
+                        Text("全部").tag(ClipKind?.none)
+                        ForEach(ClipKind.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
+                    }.pickerStyle(.segmented).labelsHidden().controlSize(.small)
+                    Toggle("置顶", isOn: $pinsOnly).toggleStyle(.button).controlSize(.small)
+                }
+                .onChange(of: filter) { _, _ in selection = nil }
+                .onChange(of: pinsOnly) { _, _ in selection = nil }
             }
             if section != .clipboard || history.enabled { searchField }
             results
@@ -255,7 +274,12 @@ struct ToolBrowser: View {
                                         activate: { activate(entry) },
                                         toggleFavorite: { toggleFavorite(entry) },
                                         remove: { remove(entry) },
-                                        pin: { if case .file(let url) = entry { store.pin(url) } })
+                                        pin: {
+                                            switch entry {
+                                            case .file(let url): store.pin(url)
+                                            case .clip(let clip): history.togglePin(clip.id)
+                                            }
+                                        })
                                 .id(entry.id)
                             }
                         }.padding(6)
@@ -294,7 +318,7 @@ struct ToolBrowser: View {
         switch section {
         case .favorites: return "把常用项目放在这里"
         case .recent: return "暂无最近文件"
-        case .clipboard: return history.enabled ? "等待复制新文本" : "剪贴板历史未开启"
+        case .clipboard: return history.enabled ? "暂无匹配的记录" : "剪贴板历史未开启"
         }
     }
 
@@ -305,7 +329,7 @@ struct ToolBrowser: View {
         case .recent: return store.recentError ?? "仅显示最近 30 天在桌面、文稿和下载目录中使用过的 Spotlight 索引文件。"
         case .clipboard:
             if !history.enabled { return quick ? "前往管理工具，开启记录剪贴板历史。" : "开启左侧的「记录剪贴板历史」后，将在内存中保留新复制的纯文本。" }
-            return "开启后只收录新复制的文字，忽略文件、图片和带有保密标记的内容。"
+            return "复制新内容或切换筛选。图片记录需在管理工具中单独开启。"
         }
     }
 
@@ -313,7 +337,7 @@ struct ToolBrowser: View {
         switch section {
         case .favorites: return "支持拖入文件、文件夹与应用  ·  \(store.favorites.urls.count) / \(FavoriteList.limit)"
         case .recent: return "近 30 天 · 桌面、文稿、下载 · 最多 30 项"
-        case .clipboard: return "最多 20 条纯文本，单条限 16 KB。请留意未标记的敏感信息。"
+        case .clipboard: return "最多 20 条，文字限 16 KiB，图片限 16 MiB。关闭历史即清空。"
         }
     }
 
@@ -411,6 +435,23 @@ private struct ToolRow: View {
                     Image(systemName: isFavorite ? "star.fill" : "star")
                         .foregroundStyle(isFavorite ? Color.accent : Color.secondaryInk)
                 }.buttonStyle(.plain).help(isFavorite ? "取消收藏" : "收藏")
+            } else if case .clip(let clip) = entry {
+                if let color = ClipColor(clip.trimmed) {
+                    Button(clip.trimmed.hasPrefix("#") ? "RGB" : "HEX") {
+                        _ = NSPasteboard.general.writeText(clip.trimmed.hasPrefix("#") ? color.rgb : color.hex)
+                    }.buttonStyle(.link).help("转换颜色并复制")
+                } else if clip.kind == .link, let url = URL(string: clip.trimmed) {
+                    Button("打开") { NSWorkspace.shared.open(url) }.buttonStyle(.link)
+                } else if clip.kind == .path {
+                    Button("定位") {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: (clip.trimmed as NSString).expandingTildeInPath)])
+                    }.buttonStyle(.link)
+                }
+                Button(action: pin) { Image(systemName: clip.pinned ? "pin.fill" : "pin") }
+                    .buttonStyle(.plain).help(clip.pinned ? "取消置顶" : "置顶")
+                if !quick {
+                    Button(action: remove) { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).help("删除此条记录")
+                }
             } else if !quick {
                 if section == .favorites {
                     Button(action: pin) {
@@ -429,9 +470,18 @@ private struct ToolRow: View {
 
     @ViewBuilder private var icon: some View {
         switch entry {
-        case .clip:
-            Image(systemName: "text.alignleft").foregroundStyle(Color.accent).font(.system(size: 17))
-                .frame(width: 32, height: 32).background(Color.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        case .clip(let clip):
+            if let image = clip.image {
+                Image(decorative: image.thumbnail, scale: 1).resizable().scaledToFit().frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+            } else if let color = ClipColor(clip.trimmed) {
+                RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: color.swatch)).frame(width: 29, height: 29)
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.line))
+            } else {
+                Image(systemName: clip.kind == .link ? "link" : clip.kind == .path ? "folder" : "text.alignleft")
+                    .foregroundStyle(Color.accent).font(.system(size: 17))
+                    .frame(width: 32, height: 32).background(Color.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            }
         case .file(let url):
             if url.isFileURL {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable()
