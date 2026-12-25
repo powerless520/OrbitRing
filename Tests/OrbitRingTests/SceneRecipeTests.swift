@@ -59,7 +59,7 @@ final class SceneRecipeTests: XCTestCase {
 
     @MainActor
     func testLocalBindingsAndWheelReferencesStayLocal() async throws {
-        var scene = sample.copy(existing: [])
+        var scene = try sample.copy(existing: [])
         scene.recipe.steps[0] = .init(kind: .folder, value: "~")
         let unbound = try await SceneCheck.inspect(scene, terminalID: TerminalApp.systemID)
         XCTAssertEqual(unbound.issues, [2: .application("editor")])
@@ -87,7 +87,7 @@ final class SceneRecipeTests: XCTestCase {
     }
 
     func testEditingKeepsShortcutsAndBindingsLocal() throws {
-        var first = sample.copy(existing: [])
+        var first = try sample.copy(existing: [])
         first.shortcut = 3
         first.reuseApps = false
         first.copyText = true
@@ -123,7 +123,7 @@ final class SceneRecipeTests: XCTestCase {
     @MainActor
     func testBindSelectedChildUndoAndRejectStaleConfirmation() throws {
         var config = Configuration()
-        let scene = SceneRecipe.templates[0].copy(existing: [])
+        let scene = try SceneRecipe.templates[0].copy(existing: [])
         config.scenes = [scene]
         config.actions[1] = RingAction(kind: .group, name: "工具")
         let old = RingAction(kind: .unassigned, name: "项目", symbol: "star")
@@ -152,7 +152,7 @@ final class SceneRecipeTests: XCTestCase {
     @MainActor
     func testEditingRelabelsOnlyUnmodifiedReferences() throws {
         var config = Configuration()
-        var scene = sample.copy(existing: [])
+        var scene = try sample.copy(existing: [])
         config.scenes = [scene]
         var group = RingAction(kind: .group)
         group.children?[0] = RingAction(kind: .scene, name: scene.recipe.name, target: scene.id.uuidString)
@@ -212,7 +212,7 @@ final class SceneRecipeTests: XCTestCase {
         defaults.set(original, forKey: "orbit.configuration.v11")
         let store = ConfigurationStore(defaults: defaults)
         var next = try XCTUnwrap(store.open { _ in false })
-        var scene = sample.copy(existing: [])
+        var scene = try sample.copy(existing: [])
         scene.bindings["editor"] = "/Applications/Local.app"
         next.scenes = [scene]
         next.actions[0] = RingAction(kind: .scene, target: scene.id.uuidString)

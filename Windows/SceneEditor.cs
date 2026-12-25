@@ -11,9 +11,13 @@ namespace OrbitRing
         private void NewScene(SceneRecipe source)
         {
             // The template stays pristine if the dialog is cancelled.
-            var draft = new Scene { recipe = SceneRecipe.Parse(source.Export()) };
-            draft.recipe.name = ImportDraft.SceneName(draft.recipe.name, model);
-            EditScene(draft);
+            try {
+                var draft = new Scene { recipe = SceneRecipe.Parse(source.Export()) };
+                draft.recipe.name = ImportDraft.SceneName(draft.recipe.name, model);
+                EditScene(draft);
+            } catch (InvalidDataException error) {
+                MessageBox.Show(error.Message, "无法创建场景");
+            }
         }
 
         private void EditScene(Scene draft)
@@ -84,7 +88,7 @@ namespace OrbitRing
                     draft.copyText = mode == 1 && !string.IsNullOrWhiteSpace(recipe.text);
                     draft.prefill = mode == 2;
                     draft.reuseApps = reuse.IsChecked == true;
-                    if (model.scenes.Any(s => s.id != draft.id && s.recipe.name.Equals(recipe.name, StringComparison.OrdinalIgnoreCase)))
+                    if (ImportDraft.SceneName(recipe.name, model, draft.id) != recipe.name)
                         throw new InvalidDataException("已有同名场景，请换个名称。");
                     if (draft.shortcut != 0 && model.scenes.Any(s => s.id != draft.id && s.shortcut == draft.shortcut))
                         throw new InvalidDataException("快捷键已绑定其他场景，请选择另一个。");

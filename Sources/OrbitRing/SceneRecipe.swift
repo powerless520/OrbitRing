@@ -53,6 +53,12 @@ struct SceneRecipe: Codable, Equatable {
     }
 
     func validate() throws {
+        #if canImport(OrbitCore)
+        if CoreConfig.supportsScenes {
+            _ = try CoreConfig.transform(.encodeScene, JSONEncoder().encode(self), validateOnly: true)
+            return
+        }
+        #endif
         guard format == "OrbitRingScene", version == 1 else { throw Issue.format }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               name.utf16.count <= 32, !PluginManifest.unsafe(name) else { throw Issue.name }
@@ -68,6 +74,11 @@ struct SceneRecipe: Codable, Equatable {
     }
 
     func encoded() throws -> Data {
+        #if canImport(OrbitCore)
+        if CoreConfig.supportsScenes {
+            return try CoreConfig.transform(.encodeScene, JSONEncoder().encode(self))
+        }
+        #endif
         try validate()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
@@ -79,6 +90,11 @@ struct SceneRecipe: Codable, Equatable {
     static func decode(_ data: Data) throws -> Self {
         typealias Object = [String: Any]
         guard data.count <= PluginManifest.limit else { throw Issue.size }
+        #if canImport(OrbitCore)
+        if CoreConfig.supportsScenes {
+            return try JSONDecoder().decode(Self.self, from: CoreConfig.transform(.readScene, data))
+        }
+        #endif
         guard let root = try? JSONSerialization.jsonObject(with: data) as? Object,
               Set(root.keys) == ["format", "version", "name", "steps", "text"],
               let items = root["steps"] as? [Object],
@@ -88,18 +104,31 @@ struct SceneRecipe: Codable, Equatable {
         return recipe
     }
 
-    func copy(existing: [SavedScene]) -> SavedScene {
+    func uniqueName(existing: [SavedScene]) throws -> String {
+        #if canImport(OrbitCore)
+        if CoreConfig.supportsScenes {
+            let input = try JSONEncoder().encode([name] + existing.map(\.recipe.name))
+            let output = try CoreConfig.transform(.sceneName, input)
+            guard let result = String(data: output, encoding: .utf8) else { throw Issue.name }
+            return result
+        }
+        #endif
         let base = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        var recipe = self
-        recipe.name = base
+        var candidate = base
         var number = 2
-        while existing.contains(where: { ProfileArchive.sameName($0.recipe.name, recipe.name) }) {
+        while existing.contains(where: { ProfileArchive.sameName($0.recipe.name, candidate) }) {
             let suffix = " (\(number))"
             var prefix = base
             while prefix.utf16.count + suffix.utf16.count > 32 { prefix.removeLast() }
-            recipe.name = prefix.trimmingCharacters(in: .whitespaces) + suffix
+            candidate = prefix.trimmingCharacters(in: .whitespaces) + suffix
             number += 1
         }
+        return candidate
+    }
+
+    func copy(existing: [SavedScene]) throws -> SavedScene {
+        var recipe = self
+        recipe.name = try uniqueName(existing: existing)
         return SavedScene(recipe: recipe)
     }
 }
@@ -157,7 +186,7 @@ struct SavedScene: Codable, Identifiable, Equatable {
         copy.recipe.name = recipe.name.trimmingCharacters(in: .whitespacesAndNewlines)
         _ = try copy.recipe.encoded()
         let others = existing.filter { $0.id != id }
-        guard !others.contains(where: { ProfileArchive.sameName($0.recipe.name, copy.recipe.name) })
+        guard try copy.recipe.uniqueName(existing: others) == copy.recipe.name
         else { throw SceneRecipe.Issue.duplicateName }
         if let shortcut, !(1...9).contains(shortcut) || others.contains(where: { $0.shortcut == shortcut }) {
             throw SceneRecipe.Issue.shortcut

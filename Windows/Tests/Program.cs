@@ -235,6 +235,10 @@ internal static class Tests
         string expected = Environment.GetEnvironmentVariable("ORBITRING_EXPECT_ENGINE");
         if (!string.IsNullOrEmpty(expected) && expected != engine)
             throw new Exception($"Expected {expected} engine, got {engine}");
+        if (args.Length == 3 && args[0] == "--exchange-scene") {
+            SharedSceneTests.Exchange(args[1], args[2]);
+            return 0;
+        }
         if (args.Length == 3 && args[0] == "--exchange-plugin") {
             var source = Plugin.Read(args[1]);
             var expectedPlugin = Plugin.Read("Shared/Plugins/Developer.plugin.json");
@@ -257,6 +261,7 @@ internal static class Tests
             Check(Product.ReleaseVersion(new Uri(input)) == null, "reject unexpected release " + input);
         CheckTriggers();
         CheckScenes();
+        SharedSceneTests.Run();
         CheckImports();
         var defaults = new Settings();
         var decoded = Settings.Load(Json.Write(defaults));

@@ -25,6 +25,10 @@ namespace OrbitRing
 
         public void Validate()
         {
+            if (RustCore.SupportsScenes) {
+                RustCore.Config(RustCore.ConfigOp.EncodeScene, Json.Write(this), validateOnly: true);
+                return;
+            }
             if (format != "OrbitRingScene" || version != 1) throw new InvalidDataException("需要 OrbitRingScene 版本 1。");
             if (string.IsNullOrWhiteSpace(name) || name.Length > 32 || Plugin.Unsafe(name))
                 throw new InvalidDataException("场景名称需要 1–32 个字符。");
@@ -42,11 +46,14 @@ namespace OrbitRing
             if (Json.Write(this).Length > Plugin.Limit) throw new InvalidDataException("场景不能超过 64 KB。");
         }
 
-        public string Export()
+        internal byte[] Encoded()
         {
+            if (RustCore.SupportsScenes) return RustCore.Config(RustCore.ConfigOp.EncodeScene, Json.Write(this));
             Validate();
-            return Encoding.UTF8.GetString(Json.Write(this));
+            return Json.Write(this);
         }
+
+        public string Export() => Encoding.UTF8.GetString(Encoded());
 
         public static string Unwrap(string source)
         {
@@ -64,6 +71,8 @@ namespace OrbitRing
             var data = Encoding.UTF8.GetBytes(Unwrap(input));
             if (data.Length == 0 || data.Length > Plugin.Limit) throw new InvalidDataException("请粘贴 64 KB 以内的场景 JSON。");
             try {
+                if (RustCore.SupportsScenes)
+                    return Json.Read<SceneRecipe>(RustCore.Config(RustCore.ConfigOp.ReadScene, data), Plugin.Limit);
                 var document = new XmlDocument { XmlResolver = null };
                 using (var reader = JsonReaderWriterFactory.CreateJsonReader(data,
                     new XmlDictionaryReaderQuotas { MaxDepth = 10, MaxStringContentLength = Plugin.Limit }))
