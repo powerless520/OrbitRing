@@ -120,6 +120,7 @@ struct SceneCenter: View {
     @ObservedObject var library: PluginLibrary
     @State private var issue: String?
     @State private var removing = false
+    @State private var binding: AppModel.SceneBinding?
     @State private var message: String?
     @AppStorage(TerminalApp.defaultKey) private var terminalID = TerminalApp.systemID
 
@@ -241,7 +242,7 @@ struct SceneCenter: View {
             if let key = scene.shortcut, model.unavailableShortcuts.contains(key) {
                 Text("\(scene.shortcutTitle) 已被占用，请编辑场景更换快捷键。").foregroundStyle(.orange)
             } else {
-                Text("快捷键 \(scene.shortcutTitle)  ·  在「轮盘编辑 → 动作类型 → 启动场景」绑定分区。")
+                Text("快捷键 \(scene.shortcutTitle)  ·  可在「轮盘编辑」中选择要绑定的分区。")
                     .foregroundStyle(Color.secondaryInk)
             }
             if let status {
@@ -276,6 +277,7 @@ struct SceneCenter: View {
             }
             Color.line.frame(height: 1)
             HStack {
+                bindButton(scene).disabled(library.running != nil || !missing.isEmpty)
                 if !recipe.text.isEmpty {
                     Button("复制文本") { copy { recipe.text } }
                 }
@@ -284,6 +286,18 @@ struct SceneCenter: View {
             }.buttonStyle(StudioButton())
             Text(message ?? "分享前请检查网址和文本。应用路径不会导出。").font(.caption).foregroundStyle(Color.secondaryInk)
         }.padding(27)
+    }
+
+    private func bindButton(_ scene: SavedScene) -> some View {
+        Button("绑定当前分区") { binding = model.proposedBinding(for: scene) }
+            .buttonStyle(StudioButton(primary: true))
+            .alert(item: $binding) { target in
+                let warning = target.old.kind == .group ? "\n原有二级分区也会被替换。" : ""
+                return Alert(title: Text("将「\(target.old.displayName)」替换为「\(target.scene.recipe.name)」？"),
+                             message: Text(target.location + warning),
+                             primaryButton: .default(Text("绑定")) { model.bindScene(target) },
+                             secondaryButton: .cancel(Text("取消")))
+            }
     }
 
     private func preview(_ text: String) {

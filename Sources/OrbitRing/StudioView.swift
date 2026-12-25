@@ -126,7 +126,7 @@ struct StudioView: View {
         let chosen = page == model.page
         return Button {
             NSApp.keyWindow?.makeFirstResponder(nil)
-            if page != .wheel && model.parent != nil { model.exitGroup() }
+            if page != .wheel && page != .scenes && model.parent != nil { model.exitGroup() }
             model.page = page
         } label: {
             HStack(spacing: 6) {
