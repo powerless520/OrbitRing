@@ -35,6 +35,23 @@ struct WorkflowDraft {
         }
     }
 
+    static func workspace(directory: URL, app: String) -> WorkflowDraft {
+        var draft = WorkflowDraft()
+        let folder = directory.lastPathComponent
+        let name = folder.isEmpty || folder.utf16.count > 35 || PluginManifest.unsafe(folder) ? "开发项目" : folder
+        draft.file.name = name
+        draft.project = directory.path
+        draft.bindings["editor"] = app
+        let editor = Step(kind: .projectApp, value: "editor")
+        let terminal = Step(kind: .projectTerminal, value: "")
+        draft.file.commands = [
+            Command(id: key(), name: "进入工作区 · " + name, steps: [editor, terminal]),
+            Command(id: key(), name: "仅打开项目 · " + name, steps: [editor]),
+            Command(id: key(), name: "仅打开终端 · " + name, steps: [terminal])
+        ]
+        return draft
+    }
+
     init(saved: InstalledPlugin) {
         file = saved.manifest
         bindings = saved.bindings
