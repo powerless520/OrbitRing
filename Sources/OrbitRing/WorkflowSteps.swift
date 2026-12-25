@@ -17,8 +17,8 @@ extension WorkflowDraft {
 struct WorkflowSteps: View {
     typealias Step = PluginManifest.Step
     @Binding var draft: WorkflowDraft
+    @Binding var selected: Int
     let run: (Int) -> Void
-    @State private var selected = 0
     @State private var removed: (Int, Step)?
     @State private var session = UUID()
 
@@ -274,6 +274,8 @@ struct WorkflowRunPanel: View {
     let draft: WorkflowDraft
     @ObservedObject var library: PluginLibrary
     let request: WorkflowRunRequest
+    var edit: ((Int) -> Void)? = nil
+    @State private var issue: WorkflowIssue?
     @Environment(\.dismiss) private var dismiss
     @State private var busy = true
     @State private var started = false
@@ -285,23 +287,50 @@ struct WorkflowRunPanel: View {
             ScrollView {
                 Text(verbatim: message).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button(busy ? "停止" : "返回编辑") {
-                if busy { library.cancel() } else { dismiss() }
-            }.buttonStyle(StudioButton())
-        }.padding(20).frame(width: 530, height: 350).interactiveDismissDisabled(busy)
-            .onAppear {
-                guard !started else { return }
-                started = true
-                library.runWorkflow(draft, only: request.only, check: request.check, runner: ActionRunner(),
-                                    progress: { message = $0 }) { result in
-                    busy = false
-                    switch result {
-                    case .success(let report): message = report
-                    case .failure(let error):
-                        message = error is CancellationError ? "已取消。已打开的窗口和文件更改会保留。" : error.localizedDescription
+            HStack {
+                Button(busy ? "停止" : "返回编辑") {
+                    if busy { library.cancel() } else { dismiss() }
+                }.buttonStyle(StudioButton())
+                if let issue, !busy {
+                    if let edit {
+                        Menu("定位问题步骤") {
+                            ForEach(issue.steps, id: \.self) { i in
+                                Button("第 \(i + 1) 步 · " + draft.current.steps[i].title) { edit(i); dismiss() }
+                            }
+                        }.fixedSize()
+                    }
+                    if issue.canRetry, !request.check, let i = issue.steps.first {
+                        Button("仅重试第 \(i + 1) 步") { start(i, retry: true) }.buttonStyle(StudioButton(primary: true))
                     }
                 }
             }
+        }.padding(20).frame(width: 570, height: 390).interactiveDismissDisabled(busy)
+            .onAppear {
+                guard !started else { return }
+                started = true
+                start(request.only)
+            }
             .onDisappear { if busy { library.cancel() } }
+    }
+
+    private func start(_ only: Int?, retry: Bool = false) {
+        issue = nil
+        busy = true
+        let prefix = retry ? "仅重试这一步，不继续执行后续步骤。\n\n" : ""
+        message = prefix + "正在检查本机配置…"
+        var progress = ""
+        library.runWorkflow(draft, only: only, check: request.check, runner: ActionRunner(),
+                            progress: { progress = $0; message = prefix + $0 }) { result in
+            busy = false
+            switch result {
+            case .success(let report): message = prefix + report
+            case .failure(let error):
+                issue = error as? WorkflowIssue
+                if error is CancellationError {
+                    message = prefix + (progress.isEmpty ? "已取消，未执行任何步骤。" :
+                        progress + "\n已停止。已打开的窗口和文件更改会保留。")
+                } else { message = prefix + error.localizedDescription }
+            }
+        }
     }
 }

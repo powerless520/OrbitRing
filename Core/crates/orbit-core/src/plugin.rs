@@ -38,7 +38,7 @@ struct Command {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Step {
+pub(crate) struct Step {
     kind: String,
     value: String,
 }
@@ -63,7 +63,7 @@ fn caption(text: &str) -> bool {
 }
 
 impl Step {
-    fn validate(&self) -> Result<u32, Error> {
+    pub(crate) fn validate(&self) -> Result<u32, Error> {
         let value = self.value.as_str();
         if value.len() > 2048 || value.chars().any(forbidden) {
             return Err(Error::Step);

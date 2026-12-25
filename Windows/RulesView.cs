@@ -26,9 +26,85 @@ namespace OrbitRing
             Render();
         }
 
+        private bool ReviewDirections(Profile before, Profile after)
+        {
+            var rows = DirectionReview.Compare(before, after).ToList();
+            if (rows.Count == 0) return true;
+            var dialog = new Window {
+                Title = "切换前核对方向", Width = 580, Height = 470, MinWidth = 430, MinHeight = 280,
+                WindowStartupLocation = IsVisible ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
+                ShowInTaskbar = !IsVisible
+            };
+            if (IsVisible) dialog.Owner = this;
+            var panel = new DockPanel { Margin = new Thickness(22) };
+            var title = Label(before.name + "  →  " + after.name, 18, Paint.Dark, true);
+            DockPanel.SetDock(title, Dock.Top); panel.Children.Add(title);
+            var hint = Gap(Label("按原来的方向划，正上方为 0°，顺时针排列。", 13, Paint.Muted), 8);
+            DockPanel.SetDock(hint, Dock.Top); panel.Children.Add(hint);
+            var cancel = Button("取消", () => dialog.DialogResult = false);
+            cancel.IsCancel = true;
+            var actions = Line(cancel, Gap(Button("确认切换", () => dialog.DialogResult = true, true), 0, 10));
+            var tasks = rows.Where(r => r.Target != null).ToList();
+            bool practice = false;
+            if (tasks.Count > 0)
+                actions.Children.Add(Gap(Button("切换并练习", () => { practice = true; dialog.DialogResult = true; }), 0, 10));
+            actions.HorizontalAlignment = HorizontalAlignment.Right;
+            DockPanel.SetDock(actions, Dock.Bottom); panel.Children.Add(actions);
+            var list = new StackPanel();
+            foreach (var row in rows) {
+                var label = Label(row.Text, 14, Paint.Dark);
+                label.TextWrapping = TextWrapping.Wrap;
+                label.TextTrimming = TextTrimming.None;
+                list.Children.Add(Gap(label, 14));
+            }
+            panel.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Margin = new Thickness(0, 4, 0, 15) });
+            dialog.Content = panel;
+            bool previous = modal;
+            modal = true;
+            try {
+                if (dialog.ShowDialog() != true) return false;
+                if (practice) {
+                    var snapshot = after.Snapshot();
+                    Dispatcher.BeginInvoke(new Action(() => PracticeDirections(snapshot, tasks)));
+                }
+                return true;
+            }
+            finally { modal = previous; }
+        }
+
+        private void PracticeDirections(Profile profile, List<DirectionReview.Row> tasks)
+        {
+            if (previewing || Exiting) return;
+            previewing = true;
+            int index = 0;
+            void Ask(string feedback) {
+                if (index == tasks.Count || Exiting) {
+                    previewing = false;
+                    if (!Exiting) MessageBox.Show("全部练习完成，未执行任何动作。", profile.name);
+                    return;
+                }
+                var row = tasks[index];
+                var target = row.Target;
+                string prompt = feedback + "请在新轮盘中选中「" + target.Label + "」" +
+                    (target.kind == "group" ? "下的任一已配置动作" : "") +
+                    "。\n\n点击确定后开始。练习不会执行动作，按 Esc 可退出。";
+                if (MessageBox.Show(prompt, "方向练习  " + (index + 1) + " / " + tasks.Count,
+                    MessageBoxButton.OKCancel) != MessageBoxResult.OK) { previewing = false; return; }
+                new Overlay(profile.actions, model, true, audio, picked => {
+                    if (picked == null) { previewing = false; return; }
+                    bool hit = row.Matches(picked);
+                    if (hit) index++;
+                    Dispatcher.BeginInvoke(new Action(() => Ask(hit ? "选对了。\n\n" :
+                        "刚才选中「" + picked.Label + "」。再试一次。\n" + row.Text + "\n\n")));
+                }).Show();
+            }
+            Ask("");
+        }
+
         internal void SetDefault(Profile profile)
         {
-            if (!model.profiles.Contains(profile)) return;
+            if (!model.profiles.Contains(profile) || !ReviewDirections(model.DefaultProfile, profile)) return;
             model.defaultID = profile.id;
             Changed(); Render();
         }
@@ -85,6 +161,7 @@ namespace OrbitRing
                     Note("该应用已有规则，请直接在列表中修改。");
                     return;
                 }
+                if (!ReviewDirections(model.DefaultProfile, model.Active)) return;
                 model.Bind(path, model.Active.id);
                 Changed(); Render();
                 Note("已绑定「" + Path.GetFileName(path) + "」到「" + model.Active.name + "」。");
@@ -179,11 +256,15 @@ namespace OrbitRing
                 text.Children.Add(label); text.Children.Add(Gap(detail, 4));
                 var options = model.profiles.Select(p => p.name).Concat(new[] { "在此应用中停用" });
                 int index = rule.profileID == null ? model.profiles.Count : model.profiles.FindIndex(p => p.id == rule.profileID);
+                var before = model.profiles.FirstOrDefault(p => p.id == rule.profileID);
                 var picker = Choice(options, index, i => {
-                    model.Bind(path, i == model.profiles.Count ? null : model.profiles[i].id);
+                    var after = i == model.profiles.Count ? null : model.profiles[i];
+                    if (!ReviewDirections(before, after)) { Render(); return; }
+                    model.Bind(path, after?.id);
                     Changed(); Render();
                 }, 190);
                 var row = Line(text, Gap(picker, 0, 12), Gap(Button("移除", () => {
+                    if (!ReviewDirections(before, model.DefaultProfile)) return;
                     model.rules.Remove(rule); Changed(); Render();
                 }), 0, 12));
                 rules.Children.Add(new Border { Child = row, Padding = new Thickness(10, 12, 8, 12),

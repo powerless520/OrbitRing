@@ -41,9 +41,9 @@ final class MCPTests: XCTestCase {
         XCTAssertEqual(calls.map(\.tool), [.capabilities])
     }
 
-    func testDraftLifetimeAndConfigurationCheck() {
+    func testDraftLifetimeAndConfigurationCheck() throws {
         let before = Configuration()
-        let ticket = ApprovedImport(draft: .scene(recipe.copy(existing: [])), before: before)
+        let ticket = ApprovedImport(draft: .scene(try recipe.copy(existing: [])), before: before)
         XCTAssertFalse(ticket.permits(id: UUID().uuidString, current: before))
         XCTAssertFalse(ticket.permits(id: ticket.id, current: before, now: ticket.expires))
         var changed = before

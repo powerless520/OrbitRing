@@ -4,6 +4,7 @@ mod geometry;
 mod gesture;
 pub mod plugin;
 pub mod profile;
+pub mod scene;
 mod workflow;
 
 pub use workflow::Workflow;

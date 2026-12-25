@@ -201,7 +201,7 @@ struct ProfilesView: View {
                 HStack {
                     Button("编辑分区") { model.page = .wheel }.buttonStyle(StudioButton(primary: true))
                     if !preferred {
-                        Button("设为默认") { model.config.defaultID = profile.id }.buttonStyle(StudioButton())
+                        Button("设为默认") { model.chooseDefault(profile.id) }.buttonStyle(StudioButton())
                     }
                     Button("试用") { model.preview() }.buttonStyle(StudioButton())
                 }
@@ -255,13 +255,13 @@ struct ProfilesView: View {
             Text(rule.name).lineLimit(1)
             Spacer()
             Picker("", selection: Binding<UUID?>(get: { rule.profileID }, set: { target in
-                model.bind(AppRule(id: rule.id, name: rule.name, profileID: target))
+                model.chooseRule(AppRule(id: rule.id, name: rule.name, profileID: target))
             })) {
                 ForEach(model.config.profiles) { Text($0.name).tag(Optional($0.id)) }
                 Divider()
                 Text("在此应用中停用").tag(nil as UUID?)
             }.labelsHidden().frame(width: 185)
-            Button { model.config.rules.removeAll { $0.id == rule.id } } label: {
+            Button { model.chooseRule(for: rule.id, name: rule.name, mode: .inherit) } label: {
                 Image(systemName: "xmark.circle.fill").foregroundStyle(Color.secondaryInk)
             }.buttonStyle(.plain).help("移除规则")
         }.padding(.vertical, 10).padding(.trailing, 3)
@@ -289,7 +289,7 @@ struct ProfilesView: View {
                 LazyVStack(alignment: .leading) {
                     ForEach(candidates) { app in
                         Button {
-                            model.bind(app)
+                            model.chooseRule(app)
                             choosingApp = false
                         } label: {
                             HStack {
@@ -324,7 +324,7 @@ struct ProfilesView: View {
             error = "该应用已添加，请直接修改列表中的规则。"
             return
         }
-        model.bind(AppRule(id: id, name: url.deletingPathExtension().lastPathComponent, profileID: model.editingID))
+        model.chooseRule(AppRule(id: id, name: url.deletingPathExtension().lastPathComponent, profileID: model.editingID))
     }
 }
 

@@ -46,15 +46,17 @@ namespace OrbitRing
             return true;
         }
 
+        internal bool Diagnosing { get; set; }
+
         internal void Refresh()
         {
             if (source == null || source.IsDisposed) return;
             foreach (var pair in registered.ToArray()) {
-                if (!settings.paused && settings.scenes.Any(s => s.id == pair.Value && s.shortcut == pair.Key)) continue;
+                if (!Diagnosing && !settings.paused && settings.scenes.Any(s => s.id == pair.Value && s.shortcut == pair.Key)) continue;
                 UnregisterHotKey(source.Handle, BaseId + pair.Key);
                 registered.Remove(pair.Key);
             }
-            if (settings.paused) return;
+            if (Diagnosing || settings.paused) return;
             foreach (var scene in settings.scenes) {
                 int key = scene.shortcut;
                 if (key != 0 && !registered.ContainsKey(key) &&
@@ -71,7 +73,7 @@ namespace OrbitRing
                 if (settings.paused || origin == IntPtr.Zero || studio.SceneBlocked || Snip.Active) return IntPtr.Zero;
                 if (settings.rules.Count > 0 && settings.Resolve(Native.ExecutableFor(origin)) == null) return IntPtr.Zero;
                 studio.Dispatcher.BeginInvoke(new Action(() => {
-                    if (!settings.paused && !studio.SceneBlocked && !Snip.Active && Native.GetForegroundWindow() == origin)
+                    if (!Diagnosing && !settings.paused && !studio.SceneBlocked && !Snip.Active && Native.GetForegroundWindow() == origin)
                         studio.RunScene(id, origin);
                 }));
             }
