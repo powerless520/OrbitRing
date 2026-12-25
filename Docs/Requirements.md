@@ -6,7 +6,7 @@
 
 ## 需求总表
 
-更新于 2026-12-25，对应 [3.1 开发版](https://github.com/powerless520/OrbitRing/commit/35cc293655964313349b6d8f55f887f54320c941)。候选版本沿用立项时的建议顺序，不代表实际发布版本。已发布能力以[发布记录](Releases/)为准。测试范围见[本轮验证记录](#本轮验证记录)。
+更新于 2026-12-25，对应 [3.1 开发版](https://github.com/powerless520/OrbitRing/commit/ec761ca145d467c3c736ff14be73b3364a56e20a)。候选版本沿用立项时的建议顺序，不代表实际发布版本。已发布能力以[发布记录](Releases/)为准。测试范围见[本轮验证记录](#本轮验证记录)。
 
 | 编号与需求 | 候选版本 | 优先级 | 状态 | 下一步或依赖 |
 | --- | --- | --- | --- | --- |
@@ -37,12 +37,13 @@ P0 影响发布可靠性。P1 用来验证手势和工作场景切换的价值�
 
 ## 本轮验证记录
 
-2026-12-25，在搭载 Apple 芯片、运行 macOS 27.0 的 Mac 上验证 [35cc293](https://github.com/powerless520/OrbitRing/commit/35cc293655964313349b6d8f55f887f54320c941)。每种模式运行同一批 Mac 测试，计数不相加。涉及真实应用、系统授权或物理设备的验收项另行记录。
+2026-12-25，在搭载 Apple 芯片、运行 macOS 27.0 的 Mac 上验证[图标合并](https://github.com/powerless520/OrbitRing/commit/35cc293655964313349b6d8f55f887f54320c941)与[场景预填合并](https://github.com/powerless520/OrbitRing/commit/ec761ca145d467c3c736ff14be73b3364a56e20a)。每种模式运行同一批 Mac 测试，计数不相加。涉及真实应用、系统授权或物理设备的验收项另行记录。
 
 | 范围 | 已验证 | 尚需验证 |
 | --- | --- | --- |
-| OR-01、OR-02、OR-03 | Swift 原生、Rust、强制原生回退各 203 项通过，Rust 核心与接口 26 项通过。覆盖[首次练习](../Tests/OrbitRingTests/AccessGuideTests.swift)、[手势回放](../Tests/OrbitRingTests/GestureReplayTests.swift)和[配置恢复](../Tests/OrbitRingTests/ConfigurationRecoveryTests.swift) | 两端新装、升级、权限变化、多屏真实划选及误执行率 |
+| OR-01、OR-02、OR-03 | Swift 原生、Rust、强制原生回退各 209 项通过，Rust 核心与接口 26 项通过。覆盖[首次练习](../Tests/OrbitRingTests/AccessGuideTests.swift)、[手势回放](../Tests/OrbitRingTests/GestureReplayTests.swift)和[配置恢复](../Tests/OrbitRingTests/ConfigurationRecoveryTests.swift) | 两端新装、升级、权限变化、多屏真实划选及误执行率 |
 | OR-04、OR-05A | [场景检查与取消](../Tests/OrbitRingTests/SceneRunTests.swift)、[二级分区绑定及撤销](../Tests/OrbitRingTests/SceneRecipeTests.swift)、[图标跟随和备份保留](../Tests/OrbitRingTests/SectorIconTests.swift)通过 | 同一 IDE 打开不同项目、同时绑定项目目录与应用、终端工作目录实测 |
+| OR-05A 末步预填 | [预填测试](../Tests/OrbitRingTests/ScenePrefillTests.swift)覆盖本机授权选择、空白与已有内容、焦点变化、超时和取消 | 在已授权的 Mac 上验证跨进程预填与跳过提示 |
 | OR-06 | 含主分区和子分区图标的轮盘，分别由原生与 Rust 引擎导出，均通过 [v7 规范校验](OrbitRingProfile.schema.json)。导入预览、确认与撤销另有[测试](../Tests/OrbitRingTests/MCPTests.swift) | Mac → Windows → Mac 的完整场景包往返 |
 
 合并后的 Rust 版应用已构建为 arm64 和 x86_64 通用包，临时签名、许可证和四个图标资源均已校验。合并前的 [Windows 检查](https://github.com/powerless520/OrbitRing/actions/runs/51646408598)和 [macOS 构建](https://github.com/powerless520/OrbitRing/actions/runs/51703565666)可作基线。本轮没有在 Windows 或 Intel Mac 桌面执行人工验收。
@@ -110,7 +111,7 @@ Mac 的[配置存储](../Sources/OrbitRing/ConfigurationStore.swift)使用 v12�
 
 **用户目标**　执行前能确认目标，出错时知道停在哪一步，也能中途停止。
 
-[插件 v1](Plugins.md#六种步骤)已有应用代号、顺序执行、等待、失败停止和取消。目录只支持四个通用位置，应用步骤只启动程序。[Mac](../Sources/OrbitRing/SceneCheck.swift) 和 [Windows](../Windows/Scenes.cs) 的场景检查可以一次列出多个失效步骤。项目目录角色仍需新增，绑定只保存在本机。
+[插件 v1](Plugins.md#六种步骤)已有应用代号、顺序执行、等待、失败停止和取消。目录只支持四个通用位置，应用步骤只启动程序。[Mac](../Sources/OrbitRing/SceneCheck.swift) 和 [Windows](../Windows/Scenes.cs) 的场景检查可以一次列出多个失效步骤。项目目录角色仍需新增，绑定只保存在本机。Mac 的[末步预填](../Sources/OrbitRing/ScenePrefill.swift)需在本机主动开启，导入场景不会自动获得写入权限。
 
 - [ ] 执行前一次检查所有必需的应用、目录、平台能力、参数与权限。缺失任何必需项时列出修复入口，第一步也不执行。
 - [ ] 同时移除编辑器和项目目录的绑定。一次列全缺失项，分别提供选择入口。修好一个后复检只剩另一个，全部修复后仍需用户主动触发。
