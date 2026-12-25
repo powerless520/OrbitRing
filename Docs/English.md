@@ -1,15 +1,19 @@
 <p align="center"><img src="Icon.png" width="88" alt="OrbitRing icon"></p>
 <h1 align="center">OrbitRing</h1>
+<p align="center"><strong>Hold a key, point to an action, and release.</strong></p>
+<p align="center">An open-source radial launcher for macOS and Windows · <a href="../README.md">简体中文</a> · <a href="../LICENSE">MIT</a></p>
 
-[简体中文](../README.md) · [macOS universal DMG](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/OrbitRing-2.5.3-macOS-universal.dmg) · [Windows portable ZIP](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/OrbitRing-2.5.3-Windows-portable.zip) · [v2.5.3 release notes and checksums](https://github.com/powerless520/OrbitRing/releases/tag/v2.5.3)
+<p align="center">
+  <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/OrbitRing-2.5.3-macOS-universal.dmg"><strong>Download for macOS</strong></a> ·
+  <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/OrbitRing-2.5.3-Windows-portable.zip"><strong>Windows preview</strong></a> ·
+  <a href="https://github.com/powerless520/OrbitRing/releases/tag/v2.5.3">v2.5.3 release notes and checksums</a>
+</p>
 
-OrbitRing is an open-source radial launcher for macOS and Windows. Hold <kbd>Option</kbd> on Mac or <kbd>Left Alt</kbd> on Windows to bring up a wheel at your pointer. Point to an action and release the key to run it.
+![Hold Option to open the wheel at the pointer, point toward Downloads and release to open the folder](OrbitRing.gif)
 
-![Hold Option to open the wheel, point to Downloads at the upper left, then release to open the folder](OrbitRing.gif)
+Hold <kbd>⌥ Option</kbd> on Mac or <kbd>Left Alt</kbd> on Windows. Move up and left to open Downloads, up and right to capture a screenshot, or straight up to launch a terminal. Both apps use Simplified Chinese, so this guide includes the labels you’ll see on screen.
 
-The Mac demo opens **下载** (Downloads). Both apps use **Simplified Chinese**, so this guide includes the labels you’ll see on screen.
-
-[Install](#install) · [First gesture](#first-gesture) · [Customize](#customize-the-wheel) · [Workflows](#workflow-plugins) · [Mac tools](#mac-tools) · [Privacy](#privacy)
+[Install](#install) · [First gesture](#first-gesture) · [Customize](#customize-the-wheel) · [Workflows](#workflow-plugins) · [Mac tools](#mac-tools) · [Privacy](#privacy) · [3.1 preview](#31-development-preview) · [Contributors](#contributors)
 
 ## Install
 
@@ -19,9 +23,7 @@ Quit any older copy from the menu bar or system tray before updating. Existing p
 
 On macOS 14 or later, open the DMG, drag OrbitRing into Applications and launch it from there. The universal app supports Apple silicon and Intel. It is ad hoc signed and has not been notarized by Apple. See [Build and run](#build-and-run) for a local build.
 
-Click **启用全局快捷键** (Enable global shortcuts). Allow OrbitRing under **System Settings → Privacy & Security → Input Monitoring**. Return to OrbitRing and look for **监听中** (Listening). If the status doesn’t change, expand **开关已打开，仍然没反应？** and click **重新检测** (Check again). Press Esc to dismiss the prompt, or choose **退出 OrbitRing** (Quit OrbitRing) to stop the app completely. The path in the prompt points to the running copy. If restarting that copy doesn't help after an update, remove the old OrbitRing entry from Input Monitoring, add the current app and enable it again.
-
-Mouse triggers also need **Accessibility**. Click **启用鼠标触发** and follow the prompt for the missing permission. If both permissions are already granted, click **重新连接** to retry.
+Click **启用全局快捷键** (Enable global shortcuts). Allow OrbitRing under **System Settings → Privacy & Security → Input Monitoring**. Return to OrbitRing and look for **监听中** (Listening). If the status doesn’t change, quit from the menu bar and reopen the authorized copy in Applications.
 
 Screen capture requires separate permission when you first use a screenshot action. Moving other apps’ windows, sending keyboard shortcuts and reading selected text require Accessibility access. You can preview the wheel without granting these permissions.
 
@@ -65,13 +67,13 @@ Select a sector under **轮盘编辑** (Wheel editor) and change **动作类型*
 
 For a submenu, choose **二级轮盘** and click **编辑二级轮盘**. Hover inside the parent sector continuously for about 250 ms. Once the outer ring appears, point to a child and release. The arc around the center follows the selected child.
 
-Development builds support modifier combinations and the middle or either side mouse button. The selected mouse button is reserved even for short clicks in enabled apps. Pause listening to restore its original action. Mouse triggers on Mac also require Accessibility access.
+Development builds support modifier combinations and the middle or either side mouse button. The selected mouse button is reserved even for short clicks in enabled apps. Pause listening to restore its original action. Mouse triggers on Mac also require Accessibility access. Click **启用鼠标触发** and follow the prompt for the missing permission.
 
 In Rust development builds, enable **连续划选** to turn into a submenu before the dwell timer expires. Move toward a group, turn toward the desired child and release when highlighted. The defaults are 60° and 44 logical units. Dwell time defaults to 250 ms on both engines. A wheel shifted away from the screen edge uses dwell only.
 
 ### Mac icon modes
 
-Select a sector and open **图标模式** (Icon mode). Window layout actions use **更改图标**. **原生** follows the app, browser or folder. **极简** uses a monochrome symbol. **自定义** lets you select or drop a PNG, ICNS or Mac app on the icon panel without changing what the sector opens.
+In the 3.1 development build, select a sector and open **图标模式** (Icon mode). Window layout actions use **更改图标**. **原生** follows the app, browser or folder. **极简** uses a monochrome symbol. **自定义** lets you select or drop a PNG, ICNS or Mac app on the icon panel without changing what the sector opens.
 
 Dropping an app on the wheel itself changes the action after confirmation. Dropping it on the icon panel copies only the icon. Image files must be at most 8 MB and 4096 pixels per side. Imported artwork is stored as a 96 × 96 local thumbnail and omitted from profile and theme exports. Mac profiles preserve the native and minimal modes. Portable profiles keep only the symbol and use the receiving computer’s terminal selection. [See the Mac editor](MacIconModes.png).
 
@@ -119,7 +121,7 @@ To open Downloads and start a terminal there with one gesture, download [Desk](h
 
 ![Visual workflow editor on Windows](WindowsWorkflow.png)
 
-Plugins combine six built-in operations. They cannot supply scripts or command-line arguments. Installation and replacement leave the plugin disabled. Replacement clears local app bindings. [Authoring guide in Chinese](Plugins.md) · [JSON Schema](OrbitRingPlugin.schema.json) · [Examples](../Shared/Plugins)
+Portable plugins support six built-in operations and cannot contain scripts or command-line arguments. After installing or replacing a plugin, enable it manually and check its local bindings. [Authoring guide in Chinese](Plugins.md) · [JSON Schema](OrbitRingPlugin.schema.json) · [Examples](../Shared/Plugins)
 
 ## Mac tools
 
@@ -158,9 +160,9 @@ Wheel settings take effect immediately. Both apps combine rapid changes into a b
 
 Closing the editor leaves OrbitRing running. Use the menu bar on Mac or double-click the Windows tray icon to reopen it. Windows stops trigger polling on lock or sleep. With quick flicks off and a hold delay of at least 200 ms, the interval increases from 32 to 64 ms after about 30 seconds of inactivity. Active holds and quick flicks use 16 ms.
 
-Mac keeps the previous wheel settings locally. If the active settings are unreadable, choose whether to restore a backup or reset the wheel. **退出并保留原配置** quits without changing the saved data. If only the trigger is unsupported, you can keep your wheels and pause listening until you choose another trigger.
+The Mac 3.1 development build keeps the previous wheel settings locally. If the active settings are unreadable, choose whether to restore a backup or reset the wheel. **退出并保留原配置** quits without changing the saved data. If only the trigger is unsupported, you can keep your wheels and pause listening until you choose another trigger.
 
-Version 2.5.3 and this build save settings separately. The older app reads a compatible snapshot, so later edits do not sync between versions. For unsupported triggers, the snapshot uses Option with listening paused.
+Mac v2.5.3 and the 3.1 development build save settings separately. The older app reads a compatible snapshot, so later edits do not sync between versions. For unsupported triggers, the snapshot uses Option with listening paused.
 
 Windows keeps the previous settings in `%LOCALAPPDATA%\OrbitRing\settings.json.bak`. If the main file is missing or damaged, OrbitRing can offer to restore a backup at startup. If no backup works, you can reset damaged settings. Choose **否** to quit without modifying files. Recovery preserves unreadable files with a `.corrupt-` marker.
 
@@ -168,9 +170,20 @@ Windows keeps the previous settings in `%LOCALAPPDATA%\OrbitRing\settings.json.b
 
 The global listener doesn’t record what you type. Automatic selection and clipboard history are off by default. Unmarked sensitive text may be retained if you enable clipboard history. OrbitRing doesn’t upload your configuration, clipboard history or file lists. Check paths, labels and URLs before sharing profiles or plugins.
 
+## 3.1 development preview
+
+The downloads above are for **v2.5.3**. [Build from `master`](#build-and-run) to try these features.
+
+- **Project workspaces** — Pick a folder and choose VS Code or Cursor. Open the project and a terminal in that directory together, or launch either one separately. You can retry a failed step on its own. [Workspace guide in Chinese](Plugins.md#31-预览版--用同一个目录开始开发)
+- **Gesture practice** — Compare directions before switching wheels. Choose **切换并练习** to practice the changed directions, or **试按触发键** from the menu bar or tray to test the trigger in another app without running an action.
+- **Scene sharing** — Review a file or import link before saving, then bind apps on the receiving computer. Project folders and scripts stay local. [Ten sample scenes](../Windows/Examples/Scenes/) · [Script review in Chinese](Plugins.md#本机脚本的边界)
+- **Mac icon modes** — Use an app’s original artwork, a monochrome symbol, or your own image. [See the editor](MacIconModes.png)
+
+Both apps keep their native interfaces. Standard builds use native engines. Rust builds share gesture handling, portable profiles, scene validation and workflow state. [Architecture](Architecture.md) · [3.1 development notes](OrbitRing-3.1.md) · [Roadmap](Roadmap.md)
+
 ## Build and run
 
-For macOS, install Xcode or the command line tools with Swift 5.9 or later.
+For macOS, install Xcode or the command line tools with Swift 5.9 or later. System translation requires a Swift 6 toolchain with the Translation framework.
 
 ```sh
 git clone https://github.com/powerless520/OrbitRing.git
@@ -180,10 +193,21 @@ swift test
 open OrbitRing.app
 ```
 
-Run `./Scripts/package-macos.sh` to produce a universal DMG and checksum in `dist/`. For Windows, see the [build commands](Platforms.md#windows).
+Run `./Scripts/package-macos.sh` to produce a universal DMG and checksum in `dist/`. See the [Windows build instructions](Platforms.md#windows) and [optional Rust build steps](Development.md#第二阶段可选-rust-构建).
 
 ## Open source
 
-OrbitRing is maintained by [powerless520](https://github.com/powerless520). Thanks to [@hind3ight](https://github.com/hind3ight) for [Windows settings recovery](https://github.com/powerless520/OrbitRing/pull/1) and [improvements to Unicode handling and idle polling](https://github.com/powerless520/OrbitRing/pull/2).
+### Contributors
+
+<table>
+  <tr>
+    <th align="center" width="50%"><a href="https://github.com/powerless520"><img src="https://avatars.githubusercontent.com/u/42666787?s=112&amp;v=4" width="56" height="56" alt="" /><br />@powerless520</a></th>
+    <th align="center" width="50%"><a href="https://github.com/hind3ight"><img src="https://avatars.githubusercontent.com/u/83194637?s=112&amp;v=4" width="56" height="56" alt="" /><br />@hind3ight</a></th>
+  </tr>
+  <tr>
+    <td valign="top">Started and maintains OrbitRing. Built the <a href="https://github.com/powerless520/OrbitRing/commit/e12207c75fa2b3b7490c96d62ab747e4ade6d157">Mac launcher</a>, the <a href="https://github.com/powerless520/OrbitRing/commit/e2c6fc0de800ec5f2fc8019bb5676e7f930123ee">first-run tutorial</a> and the <a href="https://github.com/powerless520/OrbitRing/commit/d9c862b7a9733e02e1881ec0142c89696d233944">shared Rust scene format</a>.</td>
+    <td valign="top">Contributed <a href="https://github.com/powerless520/OrbitRing/pull/1">Windows settings recovery</a>, <a href="https://github.com/powerless520/OrbitRing/pull/2">Unicode and idle polling improvements</a>, <a href="https://github.com/powerless520/OrbitRing/pull/3">Rust gestures and workflow integration</a>, and <a href="https://github.com/powerless520/OrbitRing/pull/5">icons and build automation</a>.</td>
+  </tr>
+</table>
 
 [All contributors](https://github.com/powerless520/OrbitRing/graphs/contributors) · [Contributing](../CONTRIBUTING.md) · [Report an issue](https://github.com/powerless520/OrbitRing/issues/new/choose) · [MIT License](../LICENSE)
