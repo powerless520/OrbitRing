@@ -207,6 +207,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(diagnostic)
         let toolMenu = NSMenu(title: "效率工具")
         toolMenu.addItem(entry("划词工具…", #selector(manualText)))
+        toolMenu.addItem(entry("屏幕取色 · HEX", #selector(pickHex)))
+        toolMenu.addItem(entry("屏幕取色 · RGB", #selector(pickRGB)))
         toolMenu.addItem(.separator())
         for section in ToolSection.allCases {
             let action = entry(section.title, #selector(openMenuTool(_:)))
@@ -386,6 +388,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
     }
+
+    @objc private func pickHex() { DispatchQueue.main.async { self.model.sampleColor(rgb: false) } }
+    @objc private func pickRGB() { DispatchQueue.main.async { self.model.sampleColor(rgb: true) } }
 
     @objc private func manualText() {
         DispatchQueue.main.async { [weak self] in self?.openText(.manual) }

@@ -2,169 +2,196 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
-private enum DrawingTool: String, CaseIterable {
-    case arrow = "箭头", rectangle = "矩形", pen = "画笔"
-    var symbol: String {
-        switch self {
-        case .arrow: return "arrow.up.right"
-        case .rectangle: return "rectangle"
-        case .pen: return "pencil"
-        }
-    }
-}
-
-/// Keep annotations in source pixels, independent of the window size and display scale.
-private struct Stroke {
-    let tool: DrawingTool
-    let color: Color
-    let width: CGFloat
-    var points: [CGPoint]
-
-    var path: Path {
-        Path { path in
-            guard let start = points.first, let end = points.last else { return }
-            switch tool {
-            case .rectangle:
-                path.addRect(CGRect(x: min(start.x, end.x), y: min(start.y, end.y),
-                                    width: abs(end.x - start.x), height: abs(end.y - start.y)))
-            case .pen:
-                path.addLines(points)
-            case .arrow:
-                path.move(to: start)
-                path.addLine(to: end)
-                let angle = atan2(end.y - start.y, end.x - start.x)
-                let length = min(width * 5, hypot(end.x - start.x, end.y - start.y) * 0.45)
-                for a in [angle - 0.55, angle + 0.55] {
-                    path.move(to: end)
-                    path.addLine(to: CGPoint(x: end.x - length * cos(a), y: end.y - length * sin(a)))
-                }
-            }
-        }
-    }
-}
-
 struct ScreenshotEditor: View {
     let image: CGImage
+    let pin: (CGImage) -> Void
+    let recognize: (CGImage) -> Void
     let copied: () -> Void
     @State private var tool: DrawingTool = .arrow
     @State private var color = Color.red
-    @State private var strokes: [Stroke] = []
-    @State private var undone: [Stroke] = []
-    @State private var draft: Stroke?
-    @State private var message = "在图片上拖动即可标注"
-    private var pixels: CGSize { CGSize(width: image.width, height: image.height) }
+    @State private var coverColor = Color.black
+    @State private var marks: [ScreenshotMark] = []
+    @State private var undone: [ScreenshotMark] = []
+    @State private var rendered: CGImage?
+    @State private var draft: ScreenshotMark?
+    @State private var message: String?
+    @State private var text = ""
+    @State private var textPoint: CGPoint?
+    @State private var fontSize: CGFloat = 22
+    @State private var textScale: CGFloat = 1
+    @FocusState private var typing: Bool
+    private var current: CGImage { rendered ?? image }
+    private var viewport: CGRect { ScreenshotMark.viewport(image, marks) }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Picker("标注工具", selection: $tool) {
-                    ForEach(DrawingTool.allCases, id: \.self) { item in
-                        Label(item.rawValue, systemImage: item.symbol).tag(item)
-                    }
-                }
-                .labelsHidden().pickerStyle(.segmented).fixedSize()
-                ColorPicker("颜色", selection: $color, supportsOpacity: false).labelsHidden()
-                Divider().frame(height: 18)
-                Button {
-                    if let stroke = strokes.popLast() { undone.append(stroke) }
-                } label: { Image(systemName: "arrow.uturn.backward") }
-                .help("撤销").disabled(strokes.isEmpty).keyboardShortcut("z")
-                Button {
-                    if let stroke = undone.popLast() { strokes.append(stroke) }
-                } label: { Image(systemName: "arrow.uturn.forward") }
-                .help("重做").disabled(undone.isEmpty).keyboardShortcut("z", modifiers: [.command, .shift])
-                Spacer()
-                Button("另存为…", action: save).keyboardShortcut("s")
-                Button("复制并关闭", action: copyImage).keyboardShortcut("c").buttonStyle(.borderedProminent)
-            }
-            .padding(12)
+            toolbar
             Divider()
             GeometryReader { proxy in
-                let scale = min(proxy.size.width / pixels.width, proxy.size.height / pixels.height)
+                let scale = min(proxy.size.width / viewport.width, proxy.size.height / viewport.height)
                 if scale > 0 {
-                    Image(decorative: image, scale: 1)
-                        .resizable()
-                        .frame(width: pixels.width * scale, height: pixels.height * scale)
-                        .overlay {
-                            Canvas { context, _ in
-                                context.scaleBy(x: scale, y: scale)
-                                for stroke in strokes + (draft.map { [$0] } ?? []) {
-                                    context.stroke(stroke.path, with: .color(stroke.color),
-                                                   style: StrokeStyle(lineWidth: stroke.width, lineCap: .round, lineJoin: .round))
-                                }
-                            }
-                        }
-                        .clipped().contentShape(Rectangle()).gesture(draw(scale: scale))
-                        .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
+                    Image(decorative: current, scale: 1).resizable()
+                        .frame(width: viewport.width * scale, height: viewport.height * scale)
+                        .overlay { preview(scale) }
+                        .clipped()
+                        .contentShape(Rectangle())
+                        .gesture(draw(scale: scale))
                         .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                 }
             }
-            .padding(20).background(.black.opacity(0.07))
+            .padding(18).background(.black.opacity(0.07))
             Divider()
-            Text(message).font(.callout).foregroundStyle(.secondary).padding(9)
+            HStack {
+                Text("\(current.width) × \(current.height)").monospacedDigit()
+                Spacer()
+                Text(message ?? tool.hint).lineLimit(2)
+            }.font(.callout).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.top, 10)
+            HStack {
+                Button { recognize(current) } label: { Label("识字", systemImage: "text.viewfinder") }
+                Button { pin(current) } label: { Label("贴图", systemImage: "pin") }
+                Spacer()
+                Button("另存为…", action: save).keyboardShortcut("s")
+                Button("复制并关闭", action: copyImage).keyboardShortcut("c").buttonStyle(.borderedProminent)
+            }.padding(12)
+        }
+        .sheet(isPresented: Binding(get: { textPoint != nil }, set: { if !$0 { textPoint = nil } })) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("添加文字").font(.headline)
+                    Spacer()
+                    ColorPicker("颜色", selection: $color, supportsOpacity: false).labelsHidden()
+                    Stepper("字号 \(Int(fontSize))", value: $fontSize, in: 10...72, step: 2).fixedSize()
+                }
+                TextEditor(text: $text).focused($typing).font(.system(size: 16))
+                    .frame(width: 350, height: 94).padding(6)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 7))
+                HStack {
+                    Spacer()
+                    Button("取消") { textPoint = nil }.keyboardShortcut(.cancelAction)
+                    Button("添加") {
+                        guard let point = textPoint else { return }
+                        commit(ScreenshotMark(tool: .text, color: color, width: max(1, fontSize / textScale),
+                                              points: [point], text: text))
+                        textPoint = nil
+                    }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent)
+                }
+            }.padding(20).onAppear { typing = true }
+        }
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 6) {
+            ForEach(DrawingTool.allCases, id: \.self) { item in
+                Button {
+                    tool = item
+                    message = nil
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: item.symbol).font(.system(size: 15, weight: .medium)).frame(height: 19)
+                        Text(item.rawValue).font(.system(size: 11))
+                    }
+                    .frame(width: 54, height: 46)
+                    .background(tool == item ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                    .foregroundStyle(tool == item ? Color.accentColor : .primary)
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain).help(item.hint)
+            }
+            Spacer(minLength: 0)
+            ColorPicker("颜色", selection: tool == .cover ? $coverColor : $color, supportsOpacity: false)
+                .labelsHidden().disabled(tool == .crop || tool == .mosaic)
+            Divider().frame(height: 20)
+            Button {
+                if let last = marks.last, update(Array(marks.dropLast())) { undone.append(last) }
+            } label: { Image(systemName: "arrow.uturn.backward") }
+            .help("撤销").disabled(marks.isEmpty).keyboardShortcut("z")
+            Button {
+                if let last = undone.last, update(marks + [last]) { undone.removeLast() }
+            } label: { Image(systemName: "arrow.uturn.forward") }
+            .help("重做").disabled(undone.isEmpty).keyboardShortcut("z", modifiers: [.command, .shift])
+        }.padding(10)
+    }
+
+    @ViewBuilder private func preview(_ scale: CGFloat) -> some View {
+        if let draft {
+            let path = draft.path.applying(CGAffineTransform(scaleX: scale, y: scale)
+                .translatedBy(x: -viewport.minX, y: -viewport.minY))
+            if draft.tool == .cover {
+                path.fill(draft.color)
+            } else if draft.tool == .crop || draft.tool == .mosaic {
+                ZStack {
+                    if draft.tool == .crop {
+                        Path { p in
+                            p.addRect(CGRect(origin: .zero, size: CGSize(width: viewport.width * scale, height: viewport.height * scale)))
+                            p.addPath(path)
+                        }.fill(.black.opacity(0.45), style: FillStyle(eoFill: true))
+                    } else { path.fill(.gray.opacity(0.65)) }
+                    path.stroke(.black.opacity(0.6), lineWidth: 2)
+                    path.stroke(.white, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                }
+            } else {
+                path.stroke(draft.color, style: StrokeStyle(lineWidth: draft.width * scale, lineCap: .round, lineJoin: .round))
+            }
         }
     }
 
     private func draw(scale: CGFloat) -> some Gesture {
         func pixel(_ point: CGPoint) -> CGPoint {
-            CGPoint(x: min(pixels.width, max(0, point.x / scale)),
-                    y: min(pixels.height, max(0, point.y / scale)))
+            CGPoint(x: viewport.minX + min(viewport.width, max(0, point.x / scale)),
+                    y: viewport.minY + min(viewport.height, max(0, point.y / scale)))
         }
-        return DragGesture(minimumDistance: 1)
+        return DragGesture(minimumDistance: 0)
             .onChanged { value in
+                guard tool != .text else { return }
                 if draft == nil {
-                    draft = Stroke(tool: tool, color: color, width: max(1, 3 / scale),
-                                   points: [pixel(value.startLocation)])
+                    draft = ScreenshotMark(tool: tool, color: tool == .cover ? coverColor : color,
+                                           width: max(1, 3 / scale), points: [pixel(value.startLocation)])
                 }
                 if draft?.tool != .pen && draft?.points.count == 2 { draft?.points.removeLast() }
                 draft?.points.append(pixel(value.location))
             }
-            .onEnded { _ in
-                guard let draft else { return }
-                strokes.append(draft)
-                undone.removeAll()
-                self.draft = nil
-                message = "⌘Z 撤销 · ⌘C 复制并关闭 · ⌘S 另存为"
+            .onEnded { value in
+                if tool == .text {
+                    text = ""
+                    textScale = scale
+                    textPoint = pixel(value.startLocation)
+                    return
+                }
+                guard var mark = draft else { return }
+                draft = nil
+                if [.mosaic, .crop, .cover, .rectangle].contains(mark.tool),
+                   mark.bounds.width < 2 || mark.bounds.height < 2 { message = "请拖动框选更大的区域"; return }
+                if mark.tool == .mosaic, !mark.pixelate(current, viewport: viewport) {
+                    message = "马赛克处理失败，请重新框选"
+                    return
+                }
+                commit(mark)
             }
     }
 
-    @MainActor private func png() -> Data? {
-        guard let canvas = CGContext(data: nil, width: image.width, height: image.height,
-                                     bitsPerComponent: 8, bytesPerRow: 0,
-                                     space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        canvas.draw(image, in: CGRect(origin: .zero, size: pixels))
-        canvas.translateBy(x: 0, y: pixels.height)
-        canvas.scaleBy(x: 1, y: -1)
-        canvas.setLineJoin(.round)
-        canvas.setLineCap(.round)
-        for stroke in strokes {
-            canvas.setStrokeColor(NSColor(stroke.color).cgColor)
-            canvas.setLineWidth(stroke.width)
-            canvas.addPath(stroke.path.cgPath)
-            canvas.strokePath()
-        }
-        guard let result = canvas.makeImage() else { return nil }
-        return NSBitmapImageRep(cgImage: result).representation(using: .png, properties: [:])
+    private func commit(_ mark: ScreenshotMark) {
+        if update(marks + [mark]) { undone.removeAll() }
     }
 
-    @MainActor private func copyImage() {
-        guard let data = png(), CaptureFeedback.copyPNG(data) else {
-            message = "复制失败，请重试或另存为 PNG"
-            return
+    private func update(_ next: [ScreenshotMark]) -> Bool {
+        guard let result = ScreenshotMark.render(image, next) else {
+            message = "处理失败，已保留上一步图片"
+            return false
         }
+        marks = next
+        rendered = result
+        message = nil
+        return true
+    }
+
+    private func copyImage() {
+        guard CaptureFeedback.copyImage(current) else { message = "复制失败，请重试或另存为 PNG"; return }
         copied()
     }
 
-    @MainActor private func save() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "截图标注.png"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard let data = png() else { message = "无法生成图片，请重试"; return }
+    private func save() {
         do {
-            try data.write(to: url, options: .atomic)
-            message = "已保存 · \(url.lastPathComponent)"
+            if let url = try CaptureFeedback.save(current) { message = "已保存 · \(url.lastPathComponent)" }
         } catch { message = "保存失败。\(error.localizedDescription)" }
     }
 }

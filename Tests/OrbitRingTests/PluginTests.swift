@@ -202,7 +202,12 @@ final class PluginTests: XCTestCase {
             for cross in [true, false] {
                 let bytes = try ProfileArchive.encode(model.editingProfile, crossPlatform: cross)
                 let imported = try ProfileArchive.decode(bytes, existing: [])
-                XCTAssertEqual(imported.pending.count, 2)
+                // The Mac file menu also contains Recent Files and Favorites, which are local-only.
+                let pending = imported.pending
+                XCTAssertEqual(pending.filter { $0.parent == nil }.map(\.position), [0])
+                XCTAssertEqual(pending.filter { $0.parent == imported.actions[2].id }.map(\.position), [1])
+                XCTAssertEqual(pending.filter { $0.parent == imported.actions[3].id }.map(\.position), cross ? [3, 4] : [])
+                XCTAssertEqual(pending.count, cross ? 4 : 2)
                 XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains(reference))
             }
             try model.installPlugin(manifest)

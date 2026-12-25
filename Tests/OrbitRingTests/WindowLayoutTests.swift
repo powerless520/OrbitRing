@@ -163,7 +163,14 @@ private final class SimulatedWindow: LayoutWindow {
     var minSize = CGSize.zero
     var failFirstMove = false
     var writes = 0
-    func frame() throws -> CGRect { rect }
+    var firstReadAfterMove: CGRect?
+    func frame() throws -> CGRect {
+        if writes > 0, let firstReadAfterMove {
+            self.firstReadAfterMove = nil
+            return firstReadAfterMove
+        }
+        return rect
+    }
     func checkFocus() throws { if !focused { throw LayoutIssue.focusChanged } }
     func permitsResize() -> Bool { resizable }
     func move(to point: CGPoint) throws {
@@ -179,6 +186,145 @@ private final class SimulatedWindow: LayoutWindow {
 
 final class WindowWriterTests: XCTestCase {
     private let desktop = CGRect(x: 0, y: 30, width: 1600, height: 900)
+
+    func testEnhancedUIRestoredOnSuccessAndFailure() async throws {
+        try await MainActor.run {
+            var state = true
+            var writes: [Bool] = []
+            let policy = WindowAnimationPolicy(read: { state }, writable: { true }, set: {
+                state = $0
+                writes.append($0)
+            })
+            let result = policy.perform { state }
+            XCTAssertFalse(result)
+            XCTAssertTrue(state)
+            XCTAssertThrowsError(try policy.perform {
+                XCTAssertFalse(state)
+                throw LayoutIssue.failed
+            })
+            XCTAssertTrue(state)
+            XCTAssertEqual(writes, [false, true, false, true])
+        }
+    }
+
+    func testUnsupportedDisabledOrReadOnlyEnhancedUIIsUntouched() async {
+        await MainActor.run {
+            for (value, writable) in [(nil as Bool?, true), (false, true), (true, false)] {
+                let policy = WindowAnimationPolicy(read: { value }, writable: { writable },
+                                                   set: { _ in XCTFail("Unexpected AX write") })
+                var calls = 0
+                policy.perform { calls += 1 }
+                XCTAssertEqual(calls, 1)
+            }
+        }
+    }
+
+    func testEnhancedUIRestorationRetriesAfterIgnoredWrite() async {
+        await MainActor.run {
+            var state = true
+            var restores = 0
+            let policy = WindowAnimationPolicy(read: { state }, writable: { true }, set: { enabled in
+                if enabled {
+                    restores += 1
+                    if restores == 1 { return }
+                }
+                state = enabled
+            })
+            policy.perform { XCTAssertFalse(state) }
+            XCTAssertTrue(state)
+            XCTAssertEqual(restores, 2)
+        }
+    }
+
+    func testOnlyHalfLayoutsOptInAndVerticalSwitchUsesOneMove() async throws {
+        XCTAssertEqual(WindowPlacement.allCases.filter { $0.isHalf }, [.top, .left, .right, .bottom])
+        try await MainActor.run {
+            let window = SimulatedWindow()
+            window.rect = WindowDesktop.tile(.top, window: window.rect, in: desktop)
+            window.resizable = false
+            for side in [WindowPlacement.bottom, .top] {
+                let target = WindowDesktop.tile(side, window: window.rect, in: desktop)
+                let writes = window.writes
+                let final = try WindowWriter.apply(target, before: window.rect, to: window,
+                                                   workArea: desktop, restoring: false)
+                XCTAssertEqual(final, target)
+                XCTAssertEqual(window.writes - writes, 1)
+            }
+        }
+    }
+
+    func testHalfScreenSwitchMovesOnceInEitherDirection() async throws {
+        try await MainActor.run {
+            let workArea = CGRect(x: 0, y: 33, width: 1470, height: 923)
+            let window = SimulatedWindow()
+            window.rect = WindowDesktop.tile(.right, window: window.rect, in: workArea)
+            window.resizable = false
+            for side in [WindowPlacement.left, .right] {
+                let target = WindowDesktop.tile(side, window: window.rect, in: workArea)
+                let writes = window.writes
+                let final = try WindowWriter.apply(target, before: window.rect, to: window,
+                                                   workArea: workArea, restoring: false)
+                XCTAssertEqual(final, target)
+                XCTAssertEqual(window.writes - writes, 1)
+            }
+        }
+    }
+
+    func testSwitchIgnoresAnIntermediateFrameReportedByTheApp() async throws {
+        try await MainActor.run {
+            let window = SimulatedWindow()
+            window.rect = WindowDesktop.tile(.left, window: window.rect, in: desktop)
+            let target = WindowDesktop.tile(.right, window: window.rect, in: desktop)
+            window.firstReadAfterMove = desktop.insetBy(dx: 250, dy: 90)
+            let final = try WindowWriter.apply(target, before: window.rect, to: window,
+                                               workArea: desktop, restoring: false)
+            XCTAssertEqual(final, target)
+            XCTAssertEqual(window.writes, 1)
+        }
+    }
+
+    func testHalfSwitchPreservesAcceptedSize() async throws {
+        try await MainActor.run {
+            let window = SimulatedWindow()
+            window.minSize = CGSize(width: 900, height: 500)
+            window.rect = CGRect(x: 700, y: 30, width: 900, height: 900)
+            let right = WindowDesktop.tile(.right, window: window.rect, in: desktop)
+            let left = WindowDesktop.tile(.left, window: window.rect, in: desktop)
+            let original = CGRect(x: 150, y: 100, width: 950, height: 650)
+            var history = WindowHistory<Int>()
+            history.remember(1, before: original, after: window.rect, requestedHalf: right)
+            window.resizable = false
+            for target in [left, right] {
+                let before = window.rect
+                let writes = window.writes
+                let final = try WindowWriter.apply(target, before: before, to: window,
+                                                   workArea: desktop, restoring: false,
+                                                   previousHalf: history.requestedHalf(for: 1, frame: before))
+                XCTAssertEqual(final, CGRect(x: target == left ? 0 : 700, y: 30, width: 900, height: 900))
+                XCTAssertEqual(window.writes - writes, 1)
+                history.remember(1, before: before, after: final, requestedHalf: target)
+                XCTAssertEqual(history.original(for: 1), original)
+            }
+            XCTAssertNil(history.requestedHalf(for: 2, frame: window.rect))
+            XCTAssertNil(history.requestedHalf(for: 1, frame: window.rect.offsetBy(dx: 50, dy: 0)))
+        }
+    }
+
+    func testHalfSwitchDoesNotReuseSizeAfterDesktopChangeOrForRestore() async throws {
+        try await MainActor.run {
+            let window = SimulatedWindow()
+            let oldArea = CGRect(x: 0, y: 30, width: 1800, height: 900)
+            let oldRight = WindowDesktop.tile(.right, window: window.rect, in: oldArea)
+            let left = WindowDesktop.tile(.left, window: window.rect, in: desktop)
+            let right = WindowDesktop.tile(.right, window: window.rect, in: desktop)
+            window.rect = oldRight
+            XCTAssertEqual(try WindowWriter.apply(left, before: window.rect, to: window, workArea: desktop,
+                                                  restoring: false, previousHalf: oldRight), left)
+            window.rect.size.width = 900
+            XCTAssertEqual(try WindowWriter.apply(right, before: window.rect, to: window, workArea: desktop,
+                                                  restoring: true, previousHalf: left), right)
+        }
+    }
 
     func testReadOnlyWindowMayCenterWithoutResizing() async throws {
         try await MainActor.run {

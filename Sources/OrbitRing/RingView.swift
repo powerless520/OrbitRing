@@ -79,6 +79,7 @@ struct RingView: View {
     let mode: Mode
     var branch: Int?
     var leaf: Int?
+    var crossing = false
     var previewHeld = false
     var highlight: WheelHighlight?
     var dragTarget: Int?
@@ -259,6 +260,12 @@ struct RingView: View {
                         .tracking(config.trigger.glyph.count > 1 ? 0 : 1.3)
                         .lineLimit(1).minimumScaleFactor(0.55).frame(width: size * 0.25)
                         .font(.system(size: size * 0.026, weight: .bold, design: .rounded))
+                        .foregroundStyle(paint.centerDetail)
+                } else if crossing {
+                    Text("滑向外圈")
+                        .font(.system(size: max(11, size * 0.039), weight: .semibold))
+                    Text("停留切换")
+                        .font(.system(size: max(10, size * 0.031), weight: .medium))
                         .foregroundStyle(paint.centerDetail)
                 } else if let item = pointedItem, let primary = item.primaryAction {
                     Text(primary.displayName)

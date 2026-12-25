@@ -122,7 +122,8 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     func move(to point: NSPoint) {
         guard panel != nil, let config, var state = gesture else { return }
         let previous = aim
-        state.trackOnScreen(point, time: ProcessInfo.processInfo.systemUptime)
+        let now = ProcessInfo.processInfo.systemUptime
+        state.trackOnScreen(point, time: now)
         gesture = state
         if previous != state.aim {
             aim = state.aim
@@ -138,13 +139,13 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
                 }
             }
         }
-        if state.awaitingBranch && dwell == nil {
+        if dwell == nil, let delay = state.nextWakeDelay(at: now) {
             let item = DispatchWorkItem { [weak self] in
                 self?.dwell = nil
                 self?.move(to: NSEvent.mouseLocation)
             }
             dwell = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + state.dwellInterval + 0.01, execute: item)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.01, execute: item)
         }
         if tracksHighlight && aim.root != nil {
             highlight.update(point, center: state.center, size: state.size)
@@ -154,7 +155,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     func release(at point: NSPoint, previewClick: Bool = false) {
         // Resolve the final pointer position without drawing a frame or playing a second hover cue.
         guard var released = gesture else { return }
-        released.trackOnScreen(point, time: ProcessInfo.processInfo.systemUptime)
+        released.trackOnScreen(point, time: ProcessInfo.processInfo.systemUptime, releasing: true)
         if previewClick, released.selection == nil, released.aim.target(in: released.items)?.kind == .group {
             move(to: point)
             return
@@ -224,7 +225,7 @@ private struct Stage: View {
             RingView(config: config, items: items, size: config.size,
                      active: overlay.aim.outsideFan ? nil : overlay.aim.root,
                      mode: preview ? .preview : .live, branch: overlay.aim.branch,
-                     leaf: overlay.aim.leaf, previewHeld: overlay.held, highlight: overlay.highlight)
+                     leaf: overlay.aim.leaf, crossing: overlay.aim.crossing, previewHeld: overlay.held, highlight: overlay.highlight)
                 .modifier(RingEntrance(look: config.look, live: !preview, instant: quick))
                 .position(point)
         }

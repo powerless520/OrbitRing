@@ -161,7 +161,7 @@ private struct ActionFields: View {
                     fieldTitle("动作类型")
                     Spacer()
                     if allowGroup && action.kind != .group && action.kind != .unassigned {
-                        Button(action.kind == .browser ? "自定义二级菜单" : "添加二级菜单") {
+                        Button(action.hasBuiltInMenu ? "自定义二级菜单" : "添加二级菜单") {
                             focused = nil
                             action = action.addingMenu()
                         }
@@ -223,6 +223,17 @@ private struct ActionFields: View {
                 }
                 if action.kind == .group {
                     menuOptions
+                } else if action.kind == .captureClipboard && !allowGroup {
+                    Picker("截图操作", selection: Binding(get: { action.captureCommand ?? .copy }, set: { command in
+                        var item = action
+                        let old = item.captureCommand ?? .copy
+                        if item.name.isEmpty || item.name == old.title || item.name == "选区截图" { item.name = command.title }
+                        if item.symbol.isEmpty || item.symbol == old.symbol { item.symbol = command.symbol }
+                        item.captureCommand = command
+                        action = item
+                    })) {
+                        ForEach(CaptureCommand.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }.controlSize(.small)
                 } else if !action.kind.needsTarget && ![.browser, .keyPress, .window].contains(action.kind) {
                     Text(hint)
                         .font(.system(size: 12))
@@ -346,7 +357,7 @@ private struct ActionFields: View {
 
     private var hint: String {
         switch action.kind {
-        case .captureClipboard: return "框选后按 ⌘V 粘贴，或点右下角的缩略图标注。"
+        case .captureClipboard: return "直接松键截图到剪贴板，停留可选贴图、识字、翻译或直接标注。"
         case .clipboardHistory: return "打开剪贴板历史，选择文字重新复制。需在效率工具中开启。"
         case .favorites: return "打开本机收藏的文件、文件夹、应用和网址。"
         case .textTools: return "打开手动输入面板。在效率工具中可另行启用选中文字后的专属轮盘。"

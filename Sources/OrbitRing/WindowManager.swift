@@ -24,15 +24,44 @@ protocol LayoutWindow {
 /// All writes go to the original window handle. A focus change never redirects the operation.
 @MainActor
 enum WindowWriter {
+    // Keep the accepted size when switching sides. Some apps enforce a minimum
+    // width or round to a character grid, so the last requested rectangle matters.
+    private static func translation(from start: CGRect, to target: CGRect, in area: CGRect,
+                                    previousHalf: CGRect?) -> CGRect? {
+        let horizontal = target.height == area.height
+        let first = WindowDesktop.tile(horizontal ? .left : .top, window: start, in: area)
+        let second = WindowDesktop.tile(horizontal ? .right : .bottom, window: start, in: area)
+        guard target == first || target == second else { return nil }
+        let opposite = target == first ? second : first
+        if !WindowDesktop.matches(start, opposite) {
+            let expected = WindowDesktop.anchored(start.size, target: opposite, in: area)
+            guard previousHalf == opposite, (horizontal ? start.width < area.width : start.height < area.height),
+                  WindowDesktop.matches(start, CGRect(origin: expected, size: start.size)) else { return nil }
+        }
+        // An odd desktop dimension can require a real one-point resize.
+        guard target.size == opposite.size || start.size == target.size else { return nil }
+        let origin = WindowDesktop.anchored(start.size, target: target, in: area)
+        return CGRect(origin: origin, size: start.size)
+    }
+
     static func apply(_ target: CGRect, before: CGRect, to window: LayoutWindow,
-                      workArea: CGRect, restoring: Bool) throws -> CGRect {
+                      workArea: CGRect, restoring: Bool, previousHalf: CGRect? = nil) throws -> CGRect {
         try window.checkFocus()
         let start = try window.frame()
         guard WindowDesktop.matches(start, before) else { throw LayoutIssue.focusChanged }
         if WindowDesktop.matches(start, target) { return start }
-        let resize = start.size != target.size
+        let direct = restoring ? nil : translation(from: start, to: target, in: workArea, previousHalf: previousHalf)
+        let resize = direct == nil && start.size != target.size
         if resize && !window.permitsResize() { throw LayoutIssue.unsupported }
         do {
+            if let direct {
+                if start.origin != direct.origin { try window.move(to: direct.origin) }
+                // AX can return an in-flight frame. Never use it to issue a second move.
+                var final = try window.frame()
+                if !WindowDesktop.matches(final, direct) { final = try window.frame() }
+                guard WindowDesktop.valid(final) else { throw LayoutIssue.failed }
+                return final
+            }
             // Shrink first to avoid a large source frame blocking a move onto a smaller display.
             let interim = CGSize(width: min(start.width, target.width), height: min(start.height, target.height))
             if interim != start.size { try window.resize(to: interim) }
@@ -54,6 +83,27 @@ enum WindowWriter {
             }
             throw error
         }
+    }
+}
+
+// A position write can interrupt an animated resize, leaving part of the window
+// off-screen. Only suspend enhanced UI for the duration of synchronous AX writes.
+@MainActor
+struct WindowAnimationPolicy {
+    let read: () -> Bool?
+    let writable: () -> Bool
+    let set: (Bool) -> Void
+
+    func perform<T>(_ write: () throws -> T) rethrows -> T {
+        guard read() == true, writable() else { return try write() }
+        // Some apps report attributeUnsupported even after applying the value.
+        // Always restore on exit and check the actual value instead of the status.
+        defer {
+            set(true)
+            if read() != true { set(true) }
+        }
+        set(false)
+        return try write()
     }
 }
 
@@ -119,6 +169,26 @@ private final class FocusedWindow: LayoutWindow {
     private func writable(_ name: String) -> Bool {
         var settable = DarwinBoolean(false)
         return AXUIElementIsAttributeSettable(element, name as CFString, &settable) == .success && settable.boolValue
+    }
+
+    func withLayoutAnimationPolicy<T>(for placement: WindowPlacement, _ write: () throws -> T) rethrows -> T {
+        let workspace = NSWorkspace.shared
+        guard placement.isHalf, !workspace.isVoiceOverEnabled,
+              workspace.frontmostApplication?.processIdentifier == key.pid else { return try write() }
+        let app = AXUIElementCreateApplication(key.pid)
+        AXUIElementSetMessagingTimeout(app, 0.08)
+        let attribute = "AXEnhancedUserInterface" as CFString
+        let policy = WindowAnimationPolicy(read: {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(app, attribute, &value) == .success else { return nil }
+            return value as? Bool
+        }, writable: {
+            var flag = DarwinBoolean(false)
+            return AXUIElementIsAttributeSettable(app, attribute, &flag) == .success && flag.boolValue
+        }, set: { enabled in
+            AXUIElementSetAttributeValue(app, attribute, enabled ? kCFBooleanTrue : kCFBooleanFalse)
+        })
+        return try policy.perform(write)
     }
 
     func permitsResize() -> Bool { writable(kAXSizeAttribute) }
@@ -230,13 +300,17 @@ final class WindowManager {
                 let destination = try snapshot.destination(placement)
                 let screen = try snapshot.desktop.screenIndex(for: destination)
                 let area = snapshot.desktop.screens[screen].visible
-                let final = try WindowWriter.apply(destination, before: snapshot.frame, to: target,
-                                                   workArea: area, restoring: placement == .restore)
+                let previousHalf = history.requestedHalf(for: target.key, frame: snapshot.frame)
+                let final = try target.withLayoutAnimationPolicy(for: placement) {
+                    try WindowWriter.apply(destination, before: snapshot.frame, to: target,
+                                           workArea: area, restoring: placement == .restore, previousHalf: previousHalf)
+                }
                 if placement == .restore && WindowDesktop.matches(destination, final) {
                     history.clear(target.key)
                 } else if placement != .restore {
                     history.remember(target.key, before: snapshot.frame, after: final,
-                                     maximized: placement == .maximize)
+                                     maximized: placement == .maximize,
+                                     requestedHalf: placement.isHalf ? destination : nil)
                 }
                 if !WindowDesktop.matches(final, destination) { notify("应用限制了窗口尺寸或位置，已尽量贴合。") }
             } catch {

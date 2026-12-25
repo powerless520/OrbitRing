@@ -108,6 +108,7 @@ struct RingAction: Codable, Identifiable, Equatable {
     var submenuDisabled: Bool?
     var togglesMaximize: Bool?
     var browserCommand: BrowserWheel.Command?
+    var captureCommand: CaptureCommand?
 
     init(id: UUID = UUID(), kind: ActionKind, name: String = "", symbol: String = "", target: String = "",
          browserID: String? = nil, terminalID: String? = nil, chord: KeyChord? = nil, placement: WindowPlacement? = nil) {
@@ -269,6 +270,7 @@ struct RingAction: Codable, Identifiable, Equatable {
 
     // Keep validation cheap while editing. Only access the actual file on execution.
     var validationMessage: String? {
+        if captureCommand != nil && kind != .captureClipboard { return "截图操作与动作类型不匹配。" }
         if kind == .unassigned && !target.isEmpty { return "待配置分区不能包含操作目标。" }
         if (kind == .window) != (placement != nil) || (kind == .window && !target.isEmpty) {
             return "请重新选择窗口布局。"
@@ -321,7 +323,12 @@ final class ActionRunner {
         case .unassigned:
             onError("此分区尚未配置。请打开轮盘编辑器选择本机动作。")
         case .screenshot, .captureClipboard:
-            capture(toClipboard: action.kind == .captureClipboard, notify: onCapture, onError: onError)
+            if action.captureCommand == .recent {
+                onCapture(.recent)
+                return
+            }
+            let command: CaptureCommand? = action.kind == .captureClipboard ? (action.captureCommand ?? .copy) : nil
+            capture(command: command, notify: onCapture, onError: onError)
         case .shortcut:
             launch("/usr/bin/shortcuts", arguments: ["run", action.value], onError: onError) { status in
                 if status != 0 { onError("运行失败，请检查快捷指令「\(action.value)」的名称和权限。") }
@@ -378,7 +385,7 @@ final class ActionRunner {
         }
     }
 
-    private func capture(toClipboard: Bool, notify: @escaping (CaptureFeedback) -> Void, onError: @escaping (String) -> Void) {
+    private func capture(command: CaptureCommand?, notify: @escaping (CaptureFeedback) -> Void, onError: @escaping (String) -> Void) {
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
             onError("请在「系统设置 → 隐私与安全性 → 屏幕与系统录音」允许 OrbitRing 录制屏幕，再重新打开应用。")
             return
@@ -386,7 +393,7 @@ final class ActionRunner {
         // Use the captured PNG for both outputs without reading other apps' clipboard data.
         let temporary: URL?
         let destination: URL
-        if toClipboard {
+        if command != nil {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -428,7 +435,9 @@ final class ActionRunner {
                 }
                 return
             }
-            if toClipboard {
+            if let command, command != .copy {
+                notify(.process(image, command))
+            } else if command == .copy {
                 let copied = CaptureFeedback.copyPNG(data)
                 notify(.preview(image, copied ? "已复制到剪贴板" : "复制失败，点此重试", copied))
             } else {
