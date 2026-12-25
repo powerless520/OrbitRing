@@ -34,7 +34,7 @@ struct SceneEditor: View {
 
     private var editor: some View {
         let editing = model.config.scenes.contains { $0.id == draft.id }
-        VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(editing ? "编辑场景" : "新增场景").font(.system(size: 19, weight: .bold))
                 Spacer()
