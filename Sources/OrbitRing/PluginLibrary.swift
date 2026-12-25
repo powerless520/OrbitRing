@@ -50,6 +50,7 @@ final class PluginLibrary: ObservableObject {
         }
     }
     @Published private(set) var running: String?
+    @Published private(set) var sceneStatus: SceneStatus?
     private var task: Task<Void, Never>?
 
     init(defaults: UserDefaults?) {
@@ -99,13 +100,15 @@ final class PluginLibrary: ObservableObject {
 
     func cancel() { task?.cancel() }
 
-    static func execute(_ plan: [InstalledPlugin.Operation], startingAt: Int = 0, open: (RingAction) async throws -> Void) async throws {
+    static func execute(_ plan: [InstalledPlugin.Operation], startingAt: Int = 0,
+                        onStep: (Int) -> Void = { _ in }, open: (RingAction) async throws -> Void) async throws {
         var cursor = try WorkflowCursor(count: plan.count)
         while cursor.index < plan.count {
             let index = cursor.index
             let operation = plan[index]
             do {
                 try Task.checkCancellation()
+                onStep(index)
                 switch operation {
                 case .delay(let ms):
                     guard (1...3000).contains(ms) else { throw PluginManifest.Issue.duration }
@@ -149,12 +152,6 @@ final class PluginLibrary: ObservableObject {
         let steps: [InstalledPlugin.Operation]
         do { steps = try plan(for: reference) }
         catch { onError(error.localizedDescription); return }
-        start(steps, reference: reference, runner: runner, onError: onError)
-    }
-
-    func start(_ steps: [InstalledPlugin.Operation], reference: String, runner: ActionRunner,
-               onError: @escaping (String) -> Void) {
-        guard running == nil else { onError(PluginManifest.Issue.busy.localizedDescription); return }
         running = reference
         task = Task {
             defer { running = nil; task = nil }
@@ -162,5 +159,50 @@ final class PluginLibrary: ObservableObject {
             catch is CancellationError { return }
             catch { onError(error.localizedDescription) }
         }
+    }
+
+    // Reserve the same slot as plugins before the first asynchronous check.
+    @discardableResult
+    func startScene(_ scene: SavedScene, checkOnly: Bool, terminalID: String,
+                    open: @escaping (RingAction) async throws -> Void, copy: @escaping (String) -> Bool,
+                    showIssues: @escaping () -> Void, onError: @escaping (String) -> Void) -> Task<Void, Never>? {
+        guard running == nil else { onError(PluginManifest.Issue.busy.localizedDescription); return nil }
+        running = scene.id.uuidString
+        sceneStatus = SceneStatus(scene: scene, terminalID: terminalID, message: "正在检查本机配置…")
+        task = Task {
+            defer { running = nil; task = nil }
+            do {
+                let report = try await SceneCheck.inspect(scene, terminalID: terminalID)
+                try Task.checkCancellation()
+                guard !checkOnly, let plan = report.plan else {
+                    sceneStatus = SceneStatus(scene: scene, terminalID: terminalID, message: report.summary, issues: report.issues)
+                    if !checkOnly { showIssues() }
+                    return
+                }
+                try await Self.execute(plan, onStep: { index in
+                    let title = scene.recipe.steps[index].title
+                    sceneStatus = SceneStatus(scene: scene, terminalID: terminalID,
+                                              message: "运行中  ·  \(index + 1) / \(plan.count)  ·  \(title)", step: index + 1)
+                }) { action in
+                    var item = action
+                    if item.kind == .terminal { item.terminalID = terminalID }
+                    try await open(item)
+                }
+                try Task.checkCancellation()
+                let text = scene.recipe.text
+                var message = "场景已完成。"
+                if scene.copyText == true && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    message = copy(text) ? "文本已复制，请确认输入位置后按 ⌘V 粘贴。" : "剪贴板写入失败，请手动复制。"
+                }
+                sceneStatus = SceneStatus(scene: scene, terminalID: terminalID, message: message)
+            } catch is CancellationError {
+                let message = sceneStatus?.step == nil ? "检查已停止，未运行任何步骤。" : "已停止后续步骤，已打开的项目会保留。"
+                sceneStatus = SceneStatus(scene: scene, terminalID: terminalID, message: message)
+            } catch {
+                sceneStatus = SceneStatus(scene: scene, terminalID: terminalID, message: error.localizedDescription)
+                onError(error.localizedDescription)
+            }
+        }
+        return task
     }
 }

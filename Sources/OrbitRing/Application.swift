@@ -92,6 +92,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         model.showTool = { [weak self] in self?.openPanel($0) }
+        model.revealScenes = { [weak self] in self?.showScenes() }
         model.showTextPanel = { [weak self] in self?.openText($0) }
         installMenu()
         model.start()
@@ -283,6 +284,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         profilesItem?.submenu = profiles
         updateFrontRules()
         pluginStop?.isHidden = model.plugins.running == nil
+        pluginStop?.title = model.plugins.running == model.plugins.sceneStatus?.scene.id.uuidString ? "停止场景" : "停止工作流"
         pauseItem?.representedObject = model.access != .running
         switch model.access {
         case .running: pauseItem?.title = "暂停监听 \(model.config.trigger.title)"
@@ -335,6 +337,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func showScenes() {
         showStudio()
+        if let status = model.plugins.sceneStatus, model.plugins.running == status.scene.id.uuidString {
+            model.selectedScene = status.scene.id
+        }
         if studio?.attachedSheet == nil { model.page = .scenes }
     }
 

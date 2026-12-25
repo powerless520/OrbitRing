@@ -82,6 +82,7 @@ final class AppModel: ObservableObject {
     let updates = UpdateChecker()
     let tools: Toolbox
     var showTool: ((ToolSection) -> Void)?
+    var revealScenes: (() -> Void)?
     var showTextPanel: ((TextRequest) -> Void)?
 
     private lazy var monitor = TriggerMonitor(
@@ -612,11 +613,17 @@ final class AppModel: ObservableObject {
         showToast("当前轮盘已恢复默认分区")
     }
 
-    func runScene(_ scene: SavedScene, onError: @escaping (String) -> Void) {
-        do {
-            let steps = try scene.plan { Bundle(url: URL(fileURLWithPath: $0))?.bundleIdentifier != nil }
-            plugins.start(steps, reference: scene.id.uuidString, runner: runner, onError: onError)
-        } catch { onError(error.localizedDescription) }
+    func runScene(_ scene: SavedScene, checkOnly: Bool = false, onError: @escaping (String) -> Void) {
+        let terminal = UserDefaults.standard.string(forKey: TerminalApp.defaultKey) ?? TerminalApp.systemID
+        plugins.startScene(scene, checkOnly: checkOnly, terminalID: terminal, open: { [runner] action in
+            try await runner.open(action, reuseApps: scene.reuseApps ?? true)
+        }, copy: { text in
+            NSPasteboard.general.clearContents()
+            return NSPasteboard.general.setString(text, forType: .string)
+        }, showIssues: { [weak self] in
+            self?.selectedScene = scene.id
+            self?.revealScenes?()
+        }, onError: onError)
     }
 
     var canReceiveAgent: Bool {
