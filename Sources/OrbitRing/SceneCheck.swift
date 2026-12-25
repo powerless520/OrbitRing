@@ -52,6 +52,7 @@ struct SceneCheck {
                 continue
             }
             switch operation {
+            case .local: throw PluginManifest.Issue.localOnly
             case .open(.folder, let path), .open(.terminal, let path):
                 let terminal = step.kind == .terminal
                 let action = RingAction(kind: terminal ? .terminal : .folder, target: path,

@@ -18,11 +18,25 @@ namespace OrbitRing
         [DataMember] public string kind = null;
         [DataMember] public string value = null;
 
-        public int Validate()
+        public bool IsApp => kind == "application" || kind == "projectApp";
+        public bool IsScript => kind == "script" || kind == "scriptFile";
+        public bool UsesProject => kind == "projectApp" || kind == "projectFolder" || kind == "projectTerminal";
+        public int Validate(bool local = false)
         {
+            if (local && kind == "script") {
+                if (string.IsNullOrWhiteSpace(value) || Encoding.UTF8.GetByteCount(value) > 16384 ||
+                    Plugin.Unsafe(value.Replace("\r", "").Replace("\n", "").Replace("\t", "")))
+                    throw new InvalidDataException("请填写 16 KB 以内的脚本，不能包含隐藏控制字符。");
+                return 0;
+            }
             if (value == null || Encoding.UTF8.GetByteCount(value) > 2048 || Plugin.Unsafe(value))
                 throw new InvalidDataException("步骤内容为空、过长或包含控制字符。");
             switch (kind) {
+                case "scriptFile" when local && value.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase) &&
+                    Regex.IsMatch(value, @"^[A-Za-z]:\\"): return 0;
+                case "projectFolder" when local && value == "":
+                case "projectTerminal" when local && value == "": return 0;
+                case "projectApp" when local && Plugin.Token(value): return 0;
                 case "website":
                     if (value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && !value.Any(char.IsWhiteSpace)
                         && Sector.ValidWeb(value)) return 0;
@@ -41,6 +55,9 @@ namespace OrbitRing
 
         public string Summary {
             get {
+                if (IsScript) return "本机脚本 · " + (kind == "script" ? "PowerShell" : value);
+                if (UsesProject) return kind == "projectApp" ? "打开项目 · " + value :
+                    kind == "projectFolder" ? "打开项目目录" : "在项目目录打开终端";
                 if (kind == "wait") return "等待 " + value + " 毫秒";
                 if (kind == "application") return "本机应用 · " + value;
                 if (kind == "browser") return "打开默认浏览器";
@@ -60,12 +77,12 @@ namespace OrbitRing
         public string Target { get; }
         public int Delay { get; }
 
-        public PluginOperation(PluginStep step, Func<string, string> binding, Func<string, bool> exists)
+        public PluginOperation(PluginStep step, Func<string, string> binding, Func<string, bool> exists, bool local = false)
         {
-            Delay = step.Validate();
+            Delay = step.Validate(local);
             Kind = step.kind;
             Target = step.value;
-            if (Kind != "application") return;
+            if (!step.IsApp) return;
             Target = LocalApp.Canonical(binding(step.value));
             if (Target == null || !exists(Target))
                 throw new InvalidDataException("请先选择有效的本机应用 · " + step.value);
@@ -116,7 +133,8 @@ namespace OrbitRing
             return parts.Length == 2 && Identifier(parts[0]) && Token(parts[1]);
         }
         public IEnumerable<string> Slots => commands.SelectMany(c => c.steps)
-            .Where(s => s.kind == "application").Select(s => s.value).Distinct();
+            .Where(s => s.IsApp).Select(s => s.value).Distinct();
+        public bool LocalOnly => commands?.Any(c => c?.steps?.Any(s => s != null && (s.IsScript || s.UsesProject)) == true) == true;
 
         [DataContract]
         private sealed class PlanRequest
@@ -127,20 +145,23 @@ namespace OrbitRing
 
         internal List<PluginStep> Steps(string commandID)
         {
-            if (RustCore.Enabled) {
+            if (RustCore.Enabled && !LocalOnly) {
                 var request = new PlanRequest { manifest = this, command = commandID };
                 var bytes = RustCore.Config(RustCore.ConfigOp.PlanCommand, Json.Write(request));
                 return Json.Read<List<PluginStep>>(bytes, Limit);
             }
-            Validate();
+            Validate(true);
             var command = commands.FirstOrDefault(c => c.id == commandID);
             if (command == null) throw new InvalidDataException("找不到此插件动作，请重新绑定。");
             return command.steps;
         }
 
-        public void Validate()
+        public void Validate() => Validate(false);
+
+        public void Validate(bool local)
         {
-            if (RustCore.Enabled) {
+            if (LocalOnly && !local) throw new InvalidDataException("本机项目和脚本无法导出为插件 v1。");
+            if (RustCore.Enabled && !LocalOnly) {
                 RustCore.Config(RustCore.ConfigOp.EncodePlugin, Json.Write(this));
                 return;
             }
@@ -152,7 +173,7 @@ namespace OrbitRing
                 if (command == null || !Token(command.id) || !ids.Add(command.id) || !Caption(command.name) ||
                     command.steps == null || command.steps.Count < 1 || command.steps.Count > 8 ||
                     command.steps.Any(s => s == null)) throw new InvalidDataException("动作标识须唯一，每个动作支持 1–8 步。");
-                int delay = command.steps.Sum(step => step.Validate());
+                int delay = command.steps.Sum(step => step.Validate(local));
                 if (delay > 5000 || command.steps.Last().kind == "wait")
                     throw new InvalidDataException("每个动作最多等待 5 秒，不能以等待结束。");
             }
@@ -206,6 +227,7 @@ namespace OrbitRing
 
         public byte[] Export()
         {
+            if (LocalOnly) throw new InvalidDataException("含本机项目或脚本，无法导出为插件 v1。");
             if (RustCore.Enabled) return RustCore.Config(RustCore.ConfigOp.EncodePlugin, Json.Write(this));
             Validate();
             var bytes = Json.Write(this);
@@ -244,11 +266,12 @@ namespace OrbitRing
         [DataMember] public Plugin manifest;
         [DataMember] public bool enabled;
         [DataMember] public Dictionary<string, string> bindings = new Dictionary<string, string>();
+        [DataMember(EmitDefaultValue = false)] public string project;
 
         public bool Valid {
             get {
                 if (manifest == null || bindings == null) return false;
-                try { manifest.Validate(); }
+                try { manifest.Validate(true); }
                 catch (InvalidDataException) { return false; }
                 return ValidBindings;
             }
@@ -264,7 +287,7 @@ namespace OrbitRing
             if (!ValidBindings) throw new InvalidDataException("本机应用绑定无效，请重新选择。");
             // Materialize every target now. No partial dispatch if a later slot is missing.
             return steps.Select(step => new PluginOperation(step,
-                slot => bindings.TryGetValue(slot, out var path) ? path : null, exists)).ToList();
+                slot => bindings.TryGetValue(slot, out var path) ? path : null, exists, true)).ToList();
         }
     }
 

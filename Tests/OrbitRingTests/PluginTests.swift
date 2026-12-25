@@ -59,6 +59,7 @@ final class PluginTests: XCTestCase {
             XCTAssertEqual(plan.count, steps.count, name)
             for (operation, step) in zip(plan, file.commands[0].steps) {
                 switch operation {
+                case .local: XCTFail("Portable fixture contains a local step")
                 case .delay(let ms):
                     XCTAssertEqual(step.kind, .wait, name)
                     XCTAssertEqual(String(ms), step.value, name)

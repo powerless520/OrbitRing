@@ -776,8 +776,8 @@ final class AppModel: ObservableObject {
         config = next
     }
 
-    func installPlugin(_ manifest: PluginManifest) throws {
-        try plugins.install(manifest)
+    func installPlugin(_ manifest: PluginManifest, editor: InstalledPlugin? = nil) throws {
+        try plugins.install(manifest, editor: editor)
         detachMissing(id: manifest.id, keeping: Set(manifest.commands.map(\.id)))
     }
 

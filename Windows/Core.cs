@@ -432,6 +432,7 @@ namespace OrbitRing
         [DataMember] public int turnDistance = 44;
         [DataMember] public bool sound = true;
         [DataMember] public ThemeSpec look = new ThemeSpec();
+        [DataMember(EmitDefaultValue = false)] public InstalledPlugin workflowDraft;
         [DataMember] public List<InstalledPlugin> plugins = new List<InstalledPlugin>();
         [DataMember] public List<Scene> scenes = new List<Scene>();
         [DataMember(EmitDefaultValue = false)] public bool mcpEnabled;
@@ -454,17 +455,21 @@ namespace OrbitRing
             copy.scenes = scenes.ToList();
             // Installed manifests are replaced as a unit. Editing always uses a detached WorkflowDraft.
             copy.plugins = plugins.Select(p => new InstalledPlugin {
-                manifest = p.manifest, enabled = p.enabled, bindings = new Dictionary<string, string>(p.bindings)
+                manifest = p.manifest, enabled = p.enabled, project = p.project, bindings = new Dictionary<string, string>(p.bindings)
             }).ToList();
             return copy;
         }
 
-        public void Install(Plugin manifest)
+        public void Install(Plugin manifest, WorkflowDraft draft = null)
         {
-            manifest.Validate();
+            manifest.Validate(draft != null);
             var existing = plugins.FindIndex(p => p.manifest.id == manifest.id);
-            // A replacement always starts disabled and never inherits local app bindings.
+            // An external replacement starts unbound. Editor installs keep the reviewed bindings.
             var next = new InstalledPlugin { manifest = manifest };
+            if (draft != null && draft.File.id == manifest.id) {
+                next.bindings = draft.Bindings.Where(p => manifest.Slots.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value);
+                next.project = manifest.LocalOnly ? draft.Project : null;
+            }
             if (existing < 0) plugins.Add(next);
             else plugins[existing] = next;
             ForgetCommands(manifest.id, manifest.commands.Select(c => manifest.id + "/" + c.id));
@@ -553,6 +558,7 @@ namespace OrbitRing
             data.delay = Math.Max(100, Math.Min(600, data.delay));
             data.size = Math.Max(260, Math.Min(440, data.size));
             if (data.look == null || !data.look.Valid) data.look = new ThemeSpec();
+            if (data.workflowDraft != null && !data.workflowDraft.Valid) data.workflowDraft = null;
             var seenPlugins = new HashSet<string>();
             data.plugins = (data.plugins ?? new List<InstalledPlugin>())
                 .Where(p => p != null && p.Valid && seenPlugins.Add(p.manifest.id)).ToList();

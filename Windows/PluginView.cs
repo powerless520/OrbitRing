@@ -22,16 +22,19 @@ namespace OrbitRing
         internal async void RunPlugin(string reference)
         {
             if (PluginRunning) { Note("已有工作流正在运行。"); return; }
-            workflow = new CancellationTokenSource();
             try {
-                Note("工作流运行中，可从托盘停止。");
-                await PluginFlow.Run(model, reference, File.Exists, item => Native.Run(item, IntPtr.Zero, model.terminalPath), workflow.Token);
+                if (!Plugin.Reference(reference)) throw new InvalidDataException("请选择插件动作。");
+                var key = reference.Split('/');
+                var entry = model.plugins.FirstOrDefault(p => p.enabled && p.manifest.id == key[0]);
+                int index = entry?.manifest.commands.FindIndex(c => c.id == key[1]) ?? -1;
+                if (index < 0) throw new InvalidDataException("插件动作不可用，请重新绑定。");
+                var draft = new WorkflowDraft(entry.manifest, entry);
+                draft.Select(index);
+                await ExecuteWorkflow(this, draft, null, null, false, Note);
                 Note("工作流已完成");
             } catch (OperationCanceledException) { Note("工作流已停止"); }
             catch (Exception ex) {
                 MessageBox.Show(ex.Message, "工作流未完成", MessageBoxButton.OK, MessageBoxImage.Warning);
-            } finally {
-                workflow.Dispose(); workflow = null;
             }
         }
 
@@ -82,8 +85,16 @@ namespace OrbitRing
             header.Children.Add(Label("我的插件", 19, Paint.Dark, true));
             header.Children.Add(Gap(Line(Button("＋ 新建插件", () => EditPlugin(null), true),
                 Gap(Button("导入文件", ImportPlugin), 0, 9)), 15));
+            if (model.workflowDraft != null) {
+                var resume = Button("继续草稿", () => EditPlugin(model.workflowDraft.manifest), false, 130);
+                resume.ToolTip = model.workflowDraft.manifest.name;
+                header.Children.Add(Gap(Line(resume, Gap(Tool("删除草稿", () => {
+                    if (!Confirm("删除本机草稿「" + model.workflowDraft.manifest.name + "」？")) return;
+                    model.workflowDraft = null; Changed(); Render();
+                }, true, 78), 0, 8)), 9));
+            }
             DockPanel.SetDock(header, Dock.Top); left.Children.Add(header);
-            var note = Body("插件只支持列出的内置动作。安装或替换后默认停用，不会直接运行。");
+            var note = Body("安装后默认停用。项目和脚本仅限本机，脚本每次运行前需确认。");
             DockPanel.SetDock(note, Dock.Bottom); left.Children.Add(note);
             var list = new StackPanel();
             var current = model.plugins.FirstOrDefault(p => p.manifest.id == pluginID) ?? model.plugins.FirstOrDefault();
@@ -126,6 +137,7 @@ namespace OrbitRing
             info.Children.Add(Gap(Body("当前目标 · " + model.Active.name + " / " + (group == null ? "" : group.Label + " / ") + Items[selected].Label), 11));
             DockPanel.SetDock(info, Dock.Top); main.Children.Add(info);
             var actions = new StackPanel();
+            if (current.project != null) actions.Children.Add(Body("项目目录 · " + current.project));
             foreach (var slot in plugin.Slots) {
                 string bound; current.bindings.TryGetValue(slot, out bound);
                 var summary = Label(slot + "   ·   " + (bound ?? "尚未绑定本机应用"), 13);
@@ -167,18 +179,21 @@ namespace OrbitRing
         {
             modal = true;
             try {
-                var picker = new OpenFileDialog { Filter = "本机应用|*.exe", Title = "绑定应用 · " + key };
-                if (picker.ShowDialog(this) != true) return;
-                var app = LocalApp.Canonical(picker.FileName);
-                if (app == null) { Note("请选择有效的本机程序。"); return; }
+                var app = PickSceneApp(this);
+                if (app == null) return;
                 StopPlugin(); plugin.bindings[key] = app; Changed(); Render();
             } finally { modal = false; }
         }
 
-        private bool Review(Plugin plugin, Window editor = null)
+        private bool Review(Plugin plugin, Window editor = null, WorkflowDraft draft = null)
         {
             bool replacing = model.plugins.Any(p => p.manifest.id == plugin.id);
             var text = new StringBuilder(plugin.name + "\n" + plugin.id + " · 修订 " + plugin.revision);
+            if (draft != null) {
+                if (plugin.LocalOnly) text.Append("\n仅本机 · 项目目录 " + (draft.Project ?? "未设置"));
+                foreach (var slot in plugin.Slots)
+                    text.Append("\n" + slot + " → " + (draft.Bindings.TryGetValue(slot, out var app) ? app : "尚未绑定"));
+            }
             foreach (var command in plugin.commands) {
                 text.Append("\n\n" + command.name + "  [" + command.id + "]");
                 foreach (var action in command.steps) text.Append("\n   •  " + action.Summary);
@@ -186,13 +201,18 @@ namespace OrbitRing
             var dialog = Dialog("预览全部步骤");
             if (editor != null) dialog.Owner = editor;
             var main = (StackPanel)dialog.Content;
-            main.Children.Add(Body(replacing ? "将替换同名 ID 的插件，停用并清除本机绑定。移除的动作会标记为待配置。" :
+            main.Children.Add(Body(replacing ? (draft == null ? "将替换插件、停用并清除旧绑定。" : "将停用旧版本并保存当前草稿中的本机绑定。") + "移除的动作会标记为待配置。" :
                 "安装后默认停用，请核对所有网址和动作。插件不会自动执行。", 13));
             main.Children.Add(Gap(CodeBox(text.ToString(), true), 14));
             main.Children.Add(Gap(Line(Button(editor == null ? "取消" : "返回编辑", () => dialog.DialogResult = false),
                 Gap(Button(replacing ? "确认替换" : "安装插件", () => dialog.DialogResult = true, true), 0, 8)), 16));
             if (dialog.ShowDialog() != true) return false;
-            StopPlugin(); history.Reset(); model.Install(plugin); pluginID = plugin.id;
+            var next = model.Snapshot();
+            next.Install(plugin, draft);
+            if (draft != null && next.workflowDraft?.manifest.id == plugin.id) next.workflowDraft = null;
+            if (Json.Write(next).Length > Settings.MaxBytes) throw new InvalidDataException("设置超过 8 MB，请减少脚本或插件内容。");
+            StopPlugin(); history.Reset(); model.Install(plugin, draft); pluginID = plugin.id;
+            model.workflowDraft = next.workflowDraft;
             Changed(); Render(); Note("插件已安装。启用后即可绑定分区。");
             return true;
         }
@@ -221,6 +241,7 @@ namespace OrbitRing
 
         private void ExportPlugin(Plugin plugin)
         {
+            if (plugin.LocalOnly) { Note("含本机项目或脚本，无法导出为插件 v1。"); return; }
             modal = true;
             try {
                 var picker = new SaveFileDialog { FileName = plugin.id + ".plugin.json", Filter = "OrbitRing 插件|*.json" };

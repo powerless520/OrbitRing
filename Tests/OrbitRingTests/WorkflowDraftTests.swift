@@ -3,6 +3,37 @@ import XCTest
 @testable import OrbitRing
 
 final class WorkflowDraftTests: XCTestCase {
+    func testLocalWorkflowIsSeparateFromPortableManifest() throws {
+        var draft = WorkflowDraft()
+        draft.current.steps.removeAll()
+        draft.addStep(.application)
+        draft.addStep(.application)
+        let key = draft.current.steps[0].value
+        XCTAssertNotEqual(key, draft.current.steps[1].value)
+        draft.bindings[key] = "/Applications/Code.app"
+        draft.current.steps[1] = WorkflowDraft.make(.script)
+        XCTAssertNotNil(draft.problem)
+        XCTAssertEqual(try draft.trialStep(0, app: nil, exists: { _ in true }), .open(.application, "/Applications/Code.app"))
+        let temp = URL(fileURLWithPath: "/Applications/Other.app")
+        XCTAssertEqual(try draft.trialStep(0, app: temp, exists: { _ in true }), .open(.application, temp.path))
+        XCTAssertEqual(draft.bindings[key], "/Applications/Code.app")
+        draft.current.steps[0].kind = .projectApp
+        draft.project = "/Users/me/项目 Demo"
+        draft.current.steps[1].value = "print 'ok'"
+        draft.addStep(.projectTerminal)
+        XCTAssertNil(draft.problem)
+        XCTAssertThrowsError(try draft.file.encoded())
+        XCTAssertThrowsError(try PluginManifest.decode(JSONEncoder().encode(draft.file)))
+        for step in draft.current.steps { XCTAssertThrowsError(try step.validate()) }
+        let saved = try JSONDecoder().decode(InstalledPlugin.self, from: JSONEncoder().encode(draft.entry))
+        XCTAssertFalse(saved.enabled)
+        XCTAssertEqual(WorkflowDraft(saved: saved).entry, draft.entry)
+        XCTAssertEqual(saved.project, draft.project)
+        XCTAssertEqual(saved.bindings, draft.bindings)
+        XCTAssertThrowsError(try WorkflowDraft.Step(kind: .script, value: "a\u{202e}").validate(local: true))
+        XCTAssertThrowsError(try WorkflowDraft.Step(kind: .scriptFile, value: "a.sh").validate(local: true))
+    }
+
     private func original(_ name: String = "Desk") throws -> PluginManifest {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()

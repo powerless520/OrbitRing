@@ -3,7 +3,6 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using Microsoft.Win32;
 
 namespace OrbitRing
 {
@@ -15,15 +14,6 @@ namespace OrbitRing
             var draft = new Scene { recipe = SceneRecipe.Parse(source.Export()) };
             draft.recipe.name = ImportDraft.SceneName(draft.recipe.name, model);
             EditScene(draft);
-        }
-
-        private static string PickSceneApp(Window owner, string slot)
-        {
-            var picker = new OpenFileDialog { Filter = "本机应用|*.exe", Title = "选择本机应用 · " + slot };
-            if (picker.ShowDialog(owner) != true) return null;
-            string path = LocalApp.Canonical(picker.FileName);
-            if (path == null) MessageBox.Show(owner, "请选择本机的 .exe 应用。", "无法绑定");
-            return path;
         }
 
         private void EditScene(Scene draft)
@@ -124,7 +114,17 @@ namespace OrbitRing
             top.Children.Add(Gap(Line(count, add), 14));
             scroller.Margin = new Thickness(24, 0, 15, 0);
             root.Children.Add(scroller);
+            string LastSlot() => steps.LastOrDefault()?.IsApp == true ? steps.Last().value : null;
+            string lastSlot = LastSlot();
+            string lastApp = lastSlot != null && draft.bindings.TryGetValue(lastSlot, out var pathBefore) ? pathBefore : null;
             draw = () => {
+                string slotNow = LastSlot();
+                string appNow = slotNow != null && draft.bindings.TryGetValue(slotNow, out var pathNow) ? pathNow : null;
+                if (mode == 2 && lastSlot != null && (slotNow != lastSlot || (lastApp != null && appNow != lastApp))) {
+                    delivery.SelectedIndex = 0;
+                    message.Text = "末步应用已更改，请重新选择是否预填。";
+                }
+                lastSlot = slotNow; lastApp = appNow;
                 rows.Children.Clear();
                 reuse.Visibility = recipe.Slots.Any() ? Visibility.Visible : Visibility.Collapsed;
                 count.Text = "执行顺序    " + steps.Count + " / 8";
@@ -152,8 +152,20 @@ namespace OrbitRing
                         var caption = FixedLabel(bound == null ? "待绑定 · " + step.value : Path.GetFileName(bound), 190);
                         caption.ToolTip = bound ?? step.value;
                         value = Line(caption, Button("选择应用", () => {
-                            string path = PickSceneApp(dialog, step.value);
+                            string path = PickSceneApp(dialog);
                             if (path == null) return;
+                            var shared = steps.Where(item => item != step && item.IsApp && item.value == step.value).ToList();
+                            if (shared.Count > 0) {
+                                var answer = MessageBox.Show(dialog, "同时更改第 " +
+                                    string.Join("、", shared.Select(item => steps.IndexOf(item) + 1)) +
+                                    " 步？选「否」只改这一步。", "共用应用", MessageBoxButton.YesNoCancel);
+                                if (answer == MessageBoxResult.Cancel) return;
+                                if (answer == MessageBoxResult.No) {
+                                    int n = 1;
+                                    while (recipe.Slots.Contains("app" + n) || draft.bindings.ContainsKey("app" + n)) n++;
+                                    step.value = "app" + n;
+                                }
+                            }
                             draft.bindings[step.value] = path; draw();
                         }, false, 93, 6));
                     } else value = WorkflowValue(step, () => { });
@@ -162,6 +174,16 @@ namespace OrbitRing
                         Gap(Tool("↑", () => Move(index - 1), index > 0), 0, 15),
                         Gap(Tool("↓", () => Move(index + 1), index + 1 < steps.Count), 0, 7),
                         Gap(Tool("×", () => { steps.RemoveAt(index); draw(); }, steps.Count > 1), 0, 7));
+                    if (import == null && !agent) {
+                        var test = Tool("试", () => {
+                            var copy = new WorkflowDraft { Bindings = draft.bindings };
+                            copy.Current.steps = steps;
+                            copy.Current.name = recipe.name;
+                            TestWorkflow(dialog, copy, index);
+                        });
+                        test.ToolTip = "单步试运行，不复制或预填文本";
+                        row.Children.Add(Gap(test, 0, 6));
+                    }
                     rows.Children.Add(Gap(Card(row, "#F6F6FC", 12), 6));
                 }
             };

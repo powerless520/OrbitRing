@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -35,9 +34,29 @@ namespace OrbitRing
             parent.Children.Add(element);
         }
 
+        private static string BaseKind(string kind)
+        {
+            switch (kind) {
+                case "projectApp": return "application";
+                case "projectFolder": return "folder";
+                case "projectTerminal": return "terminal";
+                case "scriptFile": return "script";
+                default: return kind;
+            }
+        }
+
+        private static string WorkflowTitle(string kind) => kind == "wait" ? "等待" :
+            BaseKind(kind) == "script" ? "运行脚本" : Sector.Titles[BaseKind(kind)];
+
         internal Window WorkflowWindow(Plugin original)
         {
-            var draft = new WorkflowDraft(original);
+            var draft = original != null && original == model.workflowDraft?.manifest
+                ? WorkflowDraft.Resume(model.workflowDraft)
+                : new WorkflowDraft(original, model.plugins.FirstOrDefault(p => p.manifest == original));
+            int selectedStep = 0;
+            Border selectedBox = null;
+            PluginStep removed = null;
+            int removedIndex = 0;
             var root = new DockPanel { Background = Paint.White, Width = 910, Height = 548 };
             var dialog = new Window {
                 Owner = this, Title = "OrbitRing · 工作流编辑器", FontFamily = Paint.Font,
@@ -50,16 +69,17 @@ namespace OrbitRing
             Action draw = null;
             double offset = 0;
             bool saved = false;
-            var baseline = draft.File.EditableSource();
+            var baseline = draft.Fingerprint;
             string lastSource = null;
             dialog.Closing += (s, e) => {
                 if (saved || (source == null || source.Text == lastSource) &&
-                    draft.Problem() == null && draft.File.EditableSource() == baseline) return;
+                    draft.Fingerprint == baseline) return;
                 if (MessageBox.Show(dialog, "关闭后将丢弃尚未保存的修改。", "放弃编辑？",
                     MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
                     e.Cancel = true;
             };
 
+            Action reset = () => { removed = null; selectedStep = 0; offset = 0; draw(); };
             draw = () => {
                 root.Children.Clear();
                 var head = new DockPanel { Margin = new Thickness(23, 12, 23, 12) };
@@ -71,7 +91,7 @@ namespace OrbitRing
                             source.Height = 405;
                         } else {
                             draft.LoadSource(Encoding.UTF8.GetBytes(source.Text));
-                            source = null;
+                            source = null; reset(); return;
                         }
                         draw();
                     } catch (Exception ex) { MessageBox.Show(dialog, ex.Message, "请检查插件"); }
@@ -82,6 +102,11 @@ namespace OrbitRing
                         if (MessageBox.Show(dialog, "恢复到进入 JSON 模式前的表单？", "放弃源码修改",
                             MessageBoxButton.YesNo) == MessageBoxResult.Yes) { source = null; draw(); }
                     }), Dock.Right);
+                if (source == null) {
+                    DockItem(head, Gap(Button("运行全部", () => TestWorkflow(dialog, draft), true), 0, 8), Dock.Right);
+                    DockItem(head, Button("检查", () => TestWorkflow(dialog, draft, check: true)), Dock.Right);
+                    mode.Margin = new Thickness(8, 0, 0, 0);
+                }
                 head.Children.Add(Line(Label("工作流编辑器", 19, Paint.Dark, true),
                     Gap(Label("修订 " + draft.File.revision, 12, Paint.Muted), 0, 14)));
                 DockItem(root, head);
@@ -90,14 +115,35 @@ namespace OrbitRing
                 var trial = Button("逐步试运行", () => Trial(dialog, draft));
                 var review = Button("预览步骤", () => {
                     try {
-                        var candidate = source == null ? Plugin.Parse(draft.File.Export()) :
-                            Plugin.Parse(Encoding.UTF8.GetBytes(source.Text));
-                        if (Review(candidate, dialog)) { saved = true; dialog.Close(); }
+                        if (source != null) {
+                            draft.LoadSource(Encoding.UTF8.GetBytes(source.Text));
+                            source = null; reset();
+                        }
+                        if (Review(draft.File, dialog, draft)) { saved = true; dialog.Close(); }
                     } catch (Exception ex) { MessageBox.Show(dialog, ex.Message, "请检查插件"); }
                 }, true);
                 DockItem(foot, Gap(review, 0, 9), Dock.Right);
                 if (source == null) DockItem(foot, trial, Dock.Right);
-                var status = Label("检查全部动作和网址后再安装。", 12, Paint.Muted);
+                var status = FixedLabel("检查全部动作和网址后再安装。", 485, 12, Paint.Muted);
+                var saveDraft = Button("保存草稿", () => {
+                    try {
+                        var previous = model.workflowDraft;
+                        if (previous != null && previous.manifest.id != draft.File.id &&
+                            MessageBox.Show(dialog, "替换本机草稿「" + previous.manifest.name + "」？", "保存草稿",
+                                MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+                        var snapshot = model.Snapshot();
+                        snapshot.workflowDraft = draft.SaveCopy();
+                        if (Json.Write(snapshot).Length > Settings.MaxBytes) throw new InvalidDataException("设置超过 8 MB。");
+                        model.workflowDraft = snapshot.workflowDraft;
+                        Changed(); Render();
+                        baseline = draft.Fingerprint;
+                        status.Text = "已保存到本机，可从插件页继续编辑。";
+                    } catch (Exception ex) { MessageBox.Show(dialog, ex.Message, "无法保存草稿"); }
+                });
+                if (source == null) {
+                    trial.Margin = new Thickness(9, 0, 0, 0);
+                    DockItem(foot, saveDraft, Dock.Right);
+                }
                 foot.Children.Add(status);
                 DockItem(root, foot, Dock.Bottom);
                 if (source != null) {
@@ -108,77 +154,75 @@ namespace OrbitRing
                 var steps = command.steps;
                 var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
                 Action repaint = () => { offset = scroll.VerticalOffset; draw(); };
-                Action validate = () => {
-                    string problem = draft.Problem();
-                    int total = steps.Where(step => step.kind == "wait").Sum(step =>
-                        int.TryParse(step.value, out int ms) && ms > 0 && ms <= 3000 ? ms : 0);
-                    status.Text = problem ?? (steps.Count + " 个步骤    ·    等待 " + total + " / 5000 毫秒    ·    拖动左侧序号排序");
-                    status.Foreground = problem == null ? Paint.Muted : Paint.Ink("#BB364D");
-                    trial.IsEnabled = review.IsEnabled = mode.IsEnabled = problem == null;
-                    trial.Opacity = review.Opacity = mode.Opacity = problem == null ? 1 : .42;
-                };
+                var step = steps[selectedStep];
+                var types = WorkflowDraft.EditorKinds;
+                var commands = draft.File.commands;
+                var name = Input(draft.File.name, v => draft.File.name = v, 156);
+                var action = Input(command.name, v => command.name = v, 151);
+                name.MaxLength = action.MaxLength = 48;
+                var picker = Choice(commands.Select(c => c.name), commands.IndexOf(command),
+                    i => { if (commands[i] != command) { draft.Select(i); reset(); } }, 136);
+                var top = Line(Label("插件", 13, Paint.Muted), Gap(name, 0, 9),
+                    Gap(Label("动作", 13, Paint.Muted), 0, 22), Gap(picker, 0, 9),
+                    Gap(Label("名称", 13, Paint.Muted), 0, 16), Gap(action, 0, 9),
+                    Gap(Tool("＋ 新动作", () => { draft.AddCommand(); reset(); }, commands.Count < 12, 96), 0, 17),
+                    Gap(Tool("删除动作", () => {
+                        if (MessageBox.Show(dialog, "删除「" + command.name + "」和全部步骤？", "删除动作",
+                            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes) {
+                            draft.RemoveCommand(); reset();
+                        }
+                    }, commands.Count > 1, 91), 0, 8));
+                top.Margin = new Thickness(23, 2, 0, 14);
+                DockItem(root, top);
                 var area = new DockPanel();
                 root.Children.Add(area);
-                var side = new DockPanel { Width = 232, Background = Paint.Ink("#F6F6FC") };
+                var side = new DockPanel { Width = 301, Background = Paint.Ink("#F6F6FC") };
                 DockItem(area, side, Dock.Left);
-                var info = new StackPanel { Margin = new Thickness(17, 18, 16, 8) };
-                info.Children.Add(Label("插件名称", 12, Paint.Muted, true));
-                var name = Input(draft.File.name, v => { draft.File.name = v; validate(); }, 198);
-                name.MaxLength = 48;
-                info.Children.Add(Gap(name, 7));
-                info.Children.Add(Gap(Label("动作    " + draft.File.commands.Count + " / 12", 12, Paint.Muted, true), 22));
-                DockItem(side, info);
-                var addCommand = Button("＋ 添加动作", () => { draft.AddCommand(); offset = 0; draw(); }, false, 198);
-                addCommand.IsEnabled = draft.File.commands.Count < 12;
-                addCommand.Margin = new Thickness(17, 9, 17, 16);
-                DockItem(side, addCommand, Dock.Bottom);
-                var commands = new StackPanel { Margin = new Thickness(16, 0, 0, 0) };
-                var list = new ScrollViewer { Content = commands, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-                side.Children.Add(list);
-                TextBlock selectedTitle = null;
-                foreach (var item in draft.File.commands) {
-                    bool selectedItem = item == command;
-                    var choice = Button("", () => {
-                        draft.Select(draft.File.commands.IndexOf(item)); offset = 0; draw();
-                    }, false, 198);
-                    choice.Height = 43;
-                    var title = Label(item.name, 13, selectedItem ? Paint.Accent : Paint.Dark, true);
-                    title.Width = 135;
-                    choice.Content = Line(title, Label(item.steps.Count + " 步", 11, Paint.Muted));
-                    if (selectedItem) {
-                        selectedTitle = title; choice.Background = Paint.Ink("#E8E4FF");
-                        choice.BorderBrush = Paint.Ink("#D2C9FF");
-                        choice.Loaded += (s, e) => choice.BringIntoView();
-                    }
-                    commands.Children.Add(Gap(choice, 5));
+                var addMenu = new ContextMenu();
+                foreach (string kind in types) {
+                    var option = new MenuItem { Header = WorkflowTitle(kind) };
+                    option.Click += (_, __) => {
+                        draft.AddStep(kind); selectedStep = steps.Count - 1;
+                        if (kind == "application") ChooseWorkflowApp(dialog, draft, steps.Last());
+                        offset = 10000; draw();
+                    };
+                    addMenu.Items.Add(option);
                 }
-
-                var right = new DockPanel { Margin = new Thickness(22, 17, 16, 0) };
-                area.Children.Add(right);
-                var action = Input(command.name, v => { selectedTitle.Text = command.name = v; validate(); }, 264);
-                action.MaxLength = 48;
-                var remove = Button("删除动作", () => {
-                    if (MessageBox.Show(dialog, "从草稿删除「" + command.name + "」和全部步骤？", "删除动作",
-                        MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes) {
-                        draft.RemoveCommand(); offset = 0; draw();
-                    }
-                });
-                remove.IsEnabled = draft.File.commands.Count > 1;
-                if (!remove.IsEnabled) remove.Opacity = .4;
-                DockItem(right, Line(Label("动作名称", 13, Paint.Dark, true), Gap(action, 0, 12), Gap(remove, 0, 191)));
-                var add = Button("＋ 添加步骤", () => { draft.AddStep("folder"); offset = 10000; draw(); });
-                add.IsEnabled = steps.Count < 8;
-                if (!add.IsEnabled) add.Opacity = .4;
-                var bar = new DockPanel { Margin = new Thickness(0, 17, 18, 4) };
-                DockItem(bar, add, Dock.Right);
-                bar.Children.Add(Label("执行顺序    " + steps.Count + " / 8", 13, Paint.Dark, true));
-                DockItem(right, bar);
-                var rows = new StackPanel();
-                scroll.Content = rows;
-                right.Children.Add(scroll);
+                var add = Tool("＋ 添加步骤", () => addMenu.IsOpen = true, steps.Count < 8, 104);
+                addMenu.PlacementTarget = add;
+                addMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+                DockItem(side, Gap(Line(FixedLabel("执行顺序    " + steps.Count + " / 8", 158, 14, Paint.Dark, true), add), 12, 20));
+                if (removed != null && steps.Count < 8)
+                    DockItem(side, Gap(Button("撤销删除", () => {
+                        selectedStep = Math.Min(removedIndex, steps.Count);
+                        steps.Insert(selectedStep, removed); removed = null; repaint();
+                    }), 5, 20), Dock.Bottom);
+                var rows = new StackPanel { Margin = new Thickness(14, 0, 0, 10) };
+                scroll.Content = rows; side.Children.Add(scroll);
+                TextBlock summary = null;
+                Action validate = () => {
+                    string problem = draft.Problem();
+                    int total = steps.Where(item => item.kind == "wait").Sum(item =>
+                        int.TryParse(item.value, out int ms) && ms > 0 && ms <= 3000 ? ms : 0);
+                    status.Text = problem ?? ("等待 " + total + " / 5000 毫秒    ·    " +
+                        (draft.File.LocalOnly ? "含本机步骤，无法导出或编辑 JSON" : "拖动左侧序号排序，安装后需启用"));
+                    status.ToolTip = status.Text;
+                    status.Foreground = problem == null ? Paint.Muted : Paint.Ink("#BB364D");
+                    EnableTool(saveDraft, problem == null);
+                    EnableTool(review, problem == null);
+                    EnableTool(mode, problem == null && !draft.File.LocalOnly);
+                    if (summary != null) summary.ToolTip = summary.Text = WorkflowTarget(draft, step);
+                };
+                name.TextChanged += (_, __) => validate();
+                action.TextChanged += (_, __) => {
+                    ((string[])picker.ItemsSource)[commands.IndexOf(command)] = command.name;
+                    picker.Items.Refresh();
+                    picker.SelectedIndex = commands.IndexOf(command);
+                    validate();
+                };
                 int moving = -1;
-                foreach (var step in steps) {
-                    int index = steps.IndexOf(step);
+                foreach (var item in steps) {
+                    int index = steps.IndexOf(item);
                     var handle = Label("⠿  " + (index + 1).ToString("00"), 13, Paint.Accent, true);
                     handle.Cursor = Cursors.SizeAll;
                     handle.Width = 49;
@@ -195,39 +239,188 @@ namespace OrbitRing
                         try { DragDrop.DoDragDrop(handle, new DataObject("OrbitRing.Step", index), DragDropEffects.Move); }
                         finally { moving = -1; }
                     };
-                    var kinds = Choice(WorkflowDraft.Kinds.Select(k => k == "wait" ? "等待" : Sector.Titles[k]),
-                        Array.IndexOf(WorkflowDraft.Kinds, step.kind), k => {
-                            steps[index] = WorkflowDraft.NewStep(WorkflowDraft.Kinds[k], step.value); repaint();
-                        }, 123);
-                    var parameter = new Border { Width = 274, Child = WorkflowValue(step, validate) };
-                    var back = Tool("↑", () => { draft.Move(index, index - 1); repaint(); }, index > 0);
-                    var next = Tool("↓", () => { draft.Move(index, index + 1); repaint(); }, index + 1 < steps.Count);
-                    var delete = Tool("×", () => { draft.RemoveStep(index); repaint(); }, steps.Count > 1);
-                    back.ToolTip = "上移"; next.ToolTip = "下移"; delete.ToolTip = "删除步骤";
+                    bool active = index == selectedStep;
+                    var background = Paint.Ink(active ? "#E8E3FF" : "#FFFFFF");
+                    var target = FixedLabel(WorkflowTarget(draft, item), 183, 12, Paint.Muted);
+                    target.ToolTip = target.Text;
+                    if (active) summary = target;
+                    var detail = new StackPanel();
+                    detail.Children.Add(Label(WorkflowTitle(item.kind), 14, active ? Paint.Accent : Paint.Dark, true));
+                    detail.Children.Add(Gap(target, 3));
                     var box = new Border {
-                        Width = 612, Padding = new Thickness(13, 11, 9, 11), CornerRadius = new CornerRadius(10),
-                        HorizontalAlignment = HorizontalAlignment.Left, AllowDrop = true, Background = Paint.Ink("#F6F6FC"),
-                        Child = Line(handle, kinds, Gap(parameter, 0, 11), Gap(back, 0, 10), Gap(next, 0, 5), Gap(delete, 0, 5))
+                        Width = 261, Padding = new Thickness(12, 9, 7, 9), CornerRadius = new CornerRadius(10),
+                        HorizontalAlignment = HorizontalAlignment.Left, AllowDrop = true, Background = background,
+                        Cursor = Cursors.Hand, Child = Line(handle, detail), Focusable = true
                     };
+                    box.MouseLeftButtonDown += (_, e) => {
+                        if (e.OriginalSource == handle) return;
+                        if (!active) { selectedStep = index; repaint(); }
+                        selectedBox?.Focus();
+                    };
+                    box.KeyDown += (_, e) => {
+                        if (e.Key != Key.Up && e.Key != Key.Down) return;
+                        e.Handled = true;
+                        int to = index + (e.Key == Key.Up ? -1 : 1);
+                        if (to < 0 || to >= steps.Count) return;
+                        if (Keyboard.Modifiers == ModifierKeys.Control) draft.Move(index, to);
+                        selectedStep = to; repaint();
+                        selectedBox?.Focus();
+                    };
+                    if (active) selectedBox = box;
+                    if (active) box.Loaded += (_, __) => box.BringIntoView();
                     box.PreviewDragOver += (s, e) => {
                         if (moving < 0) return;
                         e.Handled = true; e.Effects = DragDropEffects.Move;
                         box.Background = Paint.Ink("#E8E3FF");
                     };
-                    box.DragLeave += (s, e) => box.Background = Paint.Ink("#F6F6FC");
+                    box.DragLeave += (s, e) => box.Background = background;
                     box.PreviewDrop += (s, e) => {
                         if (moving < 0) return;
                         e.Handled = true;
-                        box.Background = Paint.Ink("#F6F6FC");
-                        if (draft.Move(moving, index)) repaint();
+                        box.Background = background;
+                        if (draft.Move(moving, index)) { selectedStep = index; repaint(); }
                     };
                     rows.Children.Add(Gap(box, 9));
                 }
                 scroll.ScrollToVerticalOffset(offset);
+                var right = new DockPanel { Margin = new Thickness(24, 12, 18, 5) };
+                area.Children.Add(right);
+                var kindPicker = Choice(types.Select(WorkflowTitle), Array.IndexOf(types, BaseKind(step.kind)), i => {
+                    if (step.IsScript && step.value.Length > 0 && MessageBox.Show(dialog, "放弃这一步的脚本？", "更换类型",
+                        MessageBoxButton.YesNo) != MessageBoxResult.Yes) { repaint(); return; }
+                    steps[selectedStep] = draft.Create(types[i], step.value);
+                    if (types[i] == "application") ChooseWorkflowApp(dialog, draft, steps[selectedStep]);
+                    repaint();
+                }, 136);
+                Action<int> move = i => { if (draft.Move(selectedStep, i)) { selectedStep = i; repaint(); } };
+                var controls = Line(FixedLabel("第 " + (selectedStep + 1) + " 步", 62, 14, Paint.Dark, true), kindPicker,
+                    Gap(Tool("↑", () => move(selectedStep - 1), selectedStep > 0), 0, 19),
+                    Gap(Tool("↓", () => move(selectedStep + 1), selectedStep + 1 < steps.Count), 0, 6),
+                    Gap(Tool("删除", () => {
+                        removed = step; removedIndex = selectedStep;
+                        draft.RemoveStep(selectedStep); selectedStep = Math.Min(selectedStep, steps.Count - 1); repaint();
+                    }, steps.Count > 1, 60), 0, 6),
+                    Gap(Button("单步试运行", () => TestWorkflow(dialog, draft, selectedStep)), 0, 57));
+                DockItem(right, controls);
+                var inspector = new StackPanel();
+                right.Children.Add(new ScrollViewer { Content = inspector, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+                WorkflowInspector(dialog, inspector, draft, step, validate, repaint);
                 validate();
             };
             draw();
             return dialog;
+        }
+
+        private static string WorkflowTarget(WorkflowDraft draft, PluginStep step)
+        {
+            if (step.IsApp) return draft.Bindings.TryGetValue(step.value, out string path) ?
+                (File.Exists(path) ? Path.GetFileName(path) : "应用已失效") + (step.UsesProject ? " · " + (draft.Project ?? "待选目录") : "") :
+                "待选择本机应用";
+            if (step.UsesProject) return draft.Project ?? "待选择项目目录";
+            if (step.IsScript) return step.kind == "scriptFile" ? step.value :
+                string.IsNullOrWhiteSpace(step.value) ? "待填写脚本" : "PowerShell · 内联";
+            return step.Summary;
+        }
+
+        private static void ChooseWorkflowApp(Window dialog, WorkflowDraft draft, PluginStep step, string path = null)
+        {
+            path = path ?? PickSceneApp(dialog);
+            if (path == null) return;
+            string canonical = LocalApp.Canonical(path);
+            if (canonical == null || !File.Exists(canonical)) { MessageBox.Show(dialog, "请选择本机 .exe 文件。"); return; }
+            var shared = draft.File.commands.SelectMany(c => c.steps.Where(s => s != step && s.IsApp && s.value == step.value)
+                .Select(s => c.name + " · 第 " + (c.steps.IndexOf(s) + 1) + " 步")).ToArray();
+            if (shared.Length > 0) {
+                var result = MessageBox.Show(dialog, "同时更改以下步骤？选「否」只改这一步。\n" +
+                    string.Join("\n", shared), "应用共用", MessageBoxButton.YesNoCancel);
+                if (result == MessageBoxResult.Cancel) return;
+                if (result == MessageBoxResult.No) step.value = draft.Create("application").value;
+            }
+            draft.Bindings[step.value] = canonical;
+        }
+
+        private static void WorkflowInspector(Window dialog, StackPanel panel, WorkflowDraft draft, PluginStep step,
+            Action validate, Action repaint)
+        {
+            string kind = BaseKind(step.kind);
+            Action selectProject = () => {
+                using (var picker = new System.Windows.Forms.FolderBrowserDialog {
+                    Description = "选择工作流的共享项目目录", SelectedPath = draft.Project ?? ""
+                }) {
+                    if (picker.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+                    var affected = draft.File.commands.SelectMany(c => c.steps.Where(s => s.UsesProject || s.IsScript)
+                        .Select(s => c.name + " · 第 " + (c.steps.IndexOf(s) + 1) + " 步")).ToArray();
+                    if (affected.Length > 1 && MessageBox.Show(dialog, "以下步骤将使用 " + picker.SelectedPath +
+                        "\n" + string.Join("\n", affected), "更改项目目录", MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+                    draft.Project = picker.SelectedPath; repaint();
+                }
+            };
+            void Target(string label, string value, string button, Action choose, bool showIcon = false) {
+                bool app = showIcon && File.Exists(value);
+                var path = FixedLabel(value, app ? 365 : 403, 13, Paint.Dark, true);
+                path.ToolTip = value;
+                panel.Children.Add(Gap(Label(label, 12, Paint.Muted), 18));
+                var row = Line(path, Button(button, choose));
+                if (app) {
+                    row.Children.Insert(0, WorkflowIcon(value));
+                    path.Margin = new Thickness(10, 0, 0, 0);
+                }
+                panel.Children.Add(Gap(row, 6));
+            }
+            if (step.IsApp) {
+                draft.Bindings.TryGetValue(step.value, out string app);
+                Target("本机应用    ·    可拖入 .exe 文件", app ?? "尚未选择",
+                    app == null ? "选择应用" : "更换应用", () => { ChooseWorkflowApp(dialog, draft, step); repaint(); }, true);
+                panel.Background = Brushes.Transparent;
+                panel.AllowDrop = true;
+                panel.Drop += (_, e) => {
+                    if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length == 1) {
+                        ChooseWorkflowApp(dialog, draft, step, files[0]); repaint();
+                    }
+                };
+                panel.Children.Add(Gap(Choice(new[] { "仅启动应用", "用此应用打开项目" }, step.UsesProject ? 1 : 0,
+                    i => { step.kind = i == 0 ? "application" : "projectApp"; repaint(); }, 222), 12));
+                if (step.UsesProject && !WorkflowDraft.SupportsProject(app))
+                    panel.Children.Add(Gap(Label("打开项目仅支持 VS Code 和 Cursor，请更换应用或改为仅启动。", 12, Paint.Ink("#BB364D")), 8));
+                var slot = Input(step.value, v => { step.value = v; validate(); }, 200);
+                slot.MaxLength = 32;
+                panel.Children.Add(Gap(new Expander { Header = "高级 · 共享应用代号",
+                    Content = Gap(Line(slot, Gap(Label("相同代号共用绑定", 12, Paint.Muted), 0, 8)), 6) }, 12));
+            } else if (kind == "terminal" || kind == "folder") {
+                panel.Children.Add(Gap(Label(kind == "terminal" ? "工作目录    ·    只打开终端，不输入命令" : "目标目录", 13, Paint.Muted), 23));
+                panel.Children.Add(Gap(Choice(WorkflowDraft.FolderNames.Concat(new[] { "项目目录…" }),
+                    step.UsesProject ? 4 : Array.IndexOf(WorkflowDraft.Folders, step.value), i => {
+                        step.kind = i == 4 ? (kind == "terminal" ? "projectTerminal" : "projectFolder") : kind;
+                        step.value = i == 4 ? "" : WorkflowDraft.Folders[i];
+                        repaint();
+                        if (i == 4 && draft.Project == null) selectProject();
+                    }, 274), 10));
+            } else if (step.IsScript) {
+                panel.Children.Add(Gap(Line(Label("Windows PowerShell    ·    30 秒    ·    每次运行前确认", 12, Paint.Muted),
+                    Gap(Button(step.kind == "script" ? "选择 .ps1" : "更换文件", () => {
+                        var picker = new OpenFileDialog { Filter = "PowerShell 脚本|*.ps1" };
+                        if (picker.ShowDialog(dialog) != true) return;
+                        if (step.kind == "script" && step.value.Length > 0 &&
+                            MessageBox.Show(dialog, "用文件替换当前代码？", "更换脚本", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+                        step.kind = "scriptFile"; step.value = picker.FileName; repaint();
+                    }), 0, 14)), 12));
+                if (step.kind == "scriptFile") Target("脚本文件", step.value, "改为编写", () => {
+                    step.kind = "script"; step.value = ""; repaint();
+                });
+                else {
+                    var code = CodeBox(step.value, false);
+                    code.Height = 122; code.Width = 516; code.MaxLength = 16384;
+                    code.HorizontalAlignment = HorizontalAlignment.Left;
+                    code.TextChanged += (_, __) => { step.value = code.Text; validate(); };
+                    panel.Children.Add(Gap(code, 8));
+                }
+            } else {
+                panel.Children.Add(Gap(Label(kind == "website" ? "HTTPS 网址" :
+                    kind == "wait" ? "等待时长    ·    1–3000 毫秒，不能作为最后一步" : "浏览器", 13, Paint.Muted), 22));
+                panel.Children.Add(Gap(WorkflowValue(step, validate), 10));
+            }
+            if (step.UsesProject || step.IsScript)
+                Target("共享项目目录", draft.Project ?? (step.IsScript ? "使用用户主目录" : "尚未选择"), "选择目录", selectProject);
         }
 
         private static FrameworkElement WorkflowValue(PluginStep step, Action validate)
@@ -237,11 +430,10 @@ namespace OrbitRing
                     i => { step.value = WorkflowDraft.Folders[i]; validate(); }, 274);
             if (step.kind == "browser") return Label("跟随系统默认浏览器", 13, Paint.Muted);
             var edit = Input(step.value, v => { step.value = v; validate(); }, step.kind == "website" ? 274 : 177);
-            edit.MaxLength = step.kind == "website" ? 2048 : step.kind == "wait" ? 4 : 32;
-            edit.ToolTip = step.kind == "application" ? "代号仅用小写字母、数字、短横线和下划线，安装后选择本机应用" :
-                step.kind == "wait" ? "1–3000 毫秒" : "完整的 HTTPS 网址";
+            edit.MaxLength = step.kind == "website" ? 2048 : 4;
+            edit.ToolTip = step.kind == "wait" ? "1–3000 毫秒" : "完整的 HTTPS 网址";
             if (step.kind == "website") return edit;
-            return Line(edit, Gap(Label(step.kind == "wait" ? "毫秒" : "应用代号", 12, Paint.Muted), 0, 10));
+            return Line(edit, Gap(Label("毫秒", 12, Paint.Muted), 0, 10));
         }
     }
 }

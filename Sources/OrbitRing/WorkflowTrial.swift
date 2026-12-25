@@ -29,14 +29,13 @@ struct WorkflowTrial: View {
                     Label("第 \(index + 1) 步   ·   \(step.title)", systemImage: step.icon)
                         .foregroundStyle(Color.accent).fontWeight(.semibold)
                     ScrollView {
-                        Text(verbatim: step.kind == .browser ? "系统默认浏览器" :
-                                step.value + (step.kind == .wait ? " 毫秒" : ""))
+                        Text(verbatim: draft.target(step))
                             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }.id(index).frame(height: 58)
-                    if step.kind == .application {
+                    if step.isApp {
                         HStack {
-                            Button("选择应用…") { choose() }.buttonStyle(StudioButton()).disabled(working)
+                            Button("仅本次更换…") { choose() }.buttonStyle(StudioButton()).disabled(working)
                             Text(selectedApp?.path ?? "仅用于当前步骤，不会保存。")
                                 .foregroundStyle(Color.secondaryInk).lineLimit(2).help(selectedApp?.path ?? "")
                         }
@@ -57,7 +56,7 @@ struct WorkflowTrial: View {
                 } else if index < steps.count {
                     Button("跳过") { advance() }.buttonStyle(StudioButton())
                     Button("运行第 \(index + 1) 步") { run() }.buttonStyle(StudioButton(primary: true))
-                        .disabled(library.running != nil || (steps[index].kind == .application && selectedApp == nil))
+                        .disabled(library.running != nil || (steps[index].isApp && draft.bindings[steps[index].value] == nil && selectedApp == nil))
                 }
             }
         }.padding(22).frame(width: 550, height: 365)
@@ -78,20 +77,23 @@ struct WorkflowTrial: View {
 
     private func run() {
         guard !working else { return }
-        do {
-            let operation = try draft.trialStep(index, app: selectedApp) {
-                Bundle(url: URL(fileURLWithPath: $0))?.bundleIdentifier != nil
-            }
-            working = true
-            message = nil
-            library.trial(operation, index: index, open: { try await ActionRunner().open($0) }) { result in
-                working = false
-                switch result {
-                case .success: completed += 1; advance()
-                case .failure(let error):
-                    message = error is CancellationError ? "已停止，可以重试或返回编辑。" : error.localizedDescription
+        working = true
+        message = nil
+        library.runWorkflow(draft, only: index, app: selectedApp, runner: ActionRunner()) { result in
+            working = false
+            switch result {
+            case .success(let output):
+                if draft.current.steps[index].isScript {
+                    let alert = NSAlert()
+                    alert.messageText = "脚本已完成"
+                    alert.informativeText = String(output.prefix(800))
+                    alert.runModal()
                 }
+                completed += 1
+                advance()
+            case .failure(let error):
+                message = error is CancellationError ? "已停止，可以重试或返回编辑。" : error.localizedDescription
             }
-        } catch { message = error.localizedDescription }
+        }
     }
 }

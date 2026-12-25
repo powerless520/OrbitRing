@@ -758,6 +758,47 @@ internal static class Tests
         Invalid(() => draft.TrialStep(5, @"C:\Apps\demo.exe", _ => false));
         Check(draft.TrialStep(5, @"C:\Apps\demo.exe", _ => true).Target == @"C:\Apps\demo.exe" &&
             !draft.File.EditableSource().Contains("demo.exe"), "ephemeral trial application");
+        var local = new WorkflowDraft();
+        local.Current.steps.Clear();
+        local.AddStep("application");
+        local.AddStep("application");
+        var first = local.Current.steps[0];
+        Check(first.value != local.Current.steps[1].value, "new applications use distinct slots");
+        local.Bindings[first.value] = @"C:\Apps\Code.exe";
+        local.Current.steps[1] = WorkflowDraft.NewStep("script");
+        Check(local.Problem() != null && local.TrialStep(0, null, _ => true).Target == @"C:\Apps\Code.exe",
+            "single trial resolves saved binding despite another incomplete step");
+        Check(local.TrialStep(0, @"C:\Apps\Other.exe", _ => true).Target == @"C:\Apps\Other.exe" &&
+              local.Bindings[first.value] == @"C:\Apps\Code.exe", "trial override is ephemeral");
+        first.kind = "projectApp";
+        local.Project = @"D:\项目 Demo";
+        local.Current.steps[1].value = "Write-Output 'ok'";
+        local.Current.steps.Add(new PluginStep { kind = "projectTerminal", value = "" });
+        Check(local.Problem() == null && local.File.LocalOnly, "editor accepts native project and scripts");
+        Invalid(() => local.File.Export());
+        Invalid(() => Plugin.Parse(Json.Write(local.File)));
+        Invalid(() => new Settings().Install(local.File));
+        foreach (var item in local.Current.steps) Invalid(() => item.Validate());
+        Invalid(() => new PluginStep {kind = "script", value = "hello\u202e"}.Validate(true));
+        Invalid(() => new PluginStep {kind = "script", value = new string('a',16385)}.Validate(true));
+        Invalid(() => new PluginStep {kind = "scriptFile", value = @"C:\Bad.cmd"}.Validate(true));
+        var saved = new Settings();
+        saved.workflowDraft = local.SaveCopy();
+        var resumed = WorkflowDraft.Resume(Settings.Load(Json.Write(saved)).workflowDraft);
+        Check(resumed.File.revision == local.File.revision && resumed.Project == local.Project &&
+              resumed.Bindings[first.value] == local.Bindings[first.value], "saved draft resumes without a revision bump");
+        resumed.Current.steps.Clear();
+        Check(saved.workflowDraft.manifest.commands[0].steps.Count == 3, "resume is detached");
+        saved.Install(local.File, local);
+        var restored = Settings.Load(Json.Write(saved)).plugins.Single();
+        Check(!restored.enabled && restored.project == local.Project && restored.bindings[first.value] == @"C:\Apps\Code.exe",
+            "local install persists only draft targets and remains disabled");
+        restored.enabled = true;
+        Check(restored.Plan(local.Current.id, _ => true)[0].Target == @"C:\Apps\Code.exe", "local project plan");
+        var edited = new WorkflowDraft(restored.manifest, restored);
+        edited.Bindings.Clear();
+        Check(restored.bindings.Count == 1 && !local.Current.steps[1].Summary.Contains("Write-Output"),
+              "edit cancellation and secret-free summaries");
         var effects = new List<string>();
         PluginFlow.Execute(new[] { draft.TrialStep(3, null, _ => false) }, a => effects.Add(a.target),
             System.Threading.CancellationToken.None).GetAwaiter().GetResult();

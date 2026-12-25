@@ -9,13 +9,20 @@ namespace OrbitRing
     internal sealed class WorkflowDraft
     {
         internal static readonly string[] Kinds = { "folder", "terminal", "browser", "website", "application", "wait" };
+        internal static readonly string[] EditorKinds = Kinds.Concat(new[] { "script" }).ToArray();
+        internal Dictionary<string, string> Bindings = new Dictionary<string, string>();
+        internal string Project;
+        internal static bool SupportsProject(string path) =>
+            new[] { "Code.exe", "Code - Insiders.exe", "Cursor.exe" }.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
+        internal string Fingerprint => Convert.ToBase64String(Json.Write(File)) + "|" + Project + "|" +
+            Convert.ToBase64String(Json.Write(Bindings));
         internal static readonly string[] Folders = { "~", "~/Desktop", "~/Documents", "~/Downloads" };
         internal static readonly string[] FolderNames = { "主目录", "桌面", "文档", "下载" };
         internal Plugin File { get; private set; }
         internal PluginCommand Current { get; private set; }
         private static string Key() => "a" + Guid.NewGuid().ToString("N").Substring(0, 16);
 
-        internal WorkflowDraft(Plugin original = null)
+        internal WorkflowDraft(Plugin original = null, InstalledPlugin installed = null)
         {
             if (original == null) {
                 File = new Plugin { id = "local." + Key(), format = "OrbitRingPlugin", version = 1,
@@ -25,15 +32,39 @@ namespace OrbitRing
                 Current.steps.Add(NewStep("wait"));
                 Current.steps.Add(NewStep("terminal"));
             } else {
-                File = Plugin.Parse(original.Export());
+                File = Json.Read<Plugin>(Json.Write(original), Settings.MaxBytes);
+                if (installed != null && installed.manifest.id == original.id) {
+                    Bindings = new Dictionary<string, string>(installed.bindings);
+                    Project = installed.project;
+                }
                 File.revision = Math.Min(999999, File.revision + 1);
                 Current = File.commands[0];
             }
         }
 
+        internal InstalledPlugin SaveCopy()
+        {
+            var problem = Problem();
+            if (problem != null) throw new InvalidDataException(problem);
+            return new InstalledPlugin {
+                manifest = Json.Read<Plugin>(Json.Write(File), Plugin.Limit),
+                bindings = Bindings.Where(pair => File.Slots.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value),
+                project = File.LocalOnly ? Project : null
+            };
+        }
+
+        internal static WorkflowDraft Resume(InstalledPlugin saved)
+        {
+            var copy = new WorkflowDraft(saved.manifest, saved);
+            copy.File.revision = saved.manifest.revision;
+            return copy;
+        }
+
         internal void LoadSource(byte[] data)
         {
             var parsed = Plugin.Parse(data);
+            if (parsed.id != File.id) Bindings.Clear();
+            foreach (var key in Bindings.Keys.Except(parsed.Slots).ToArray()) Bindings.Remove(key);
             Current = parsed.commands.FirstOrDefault(c => c.id == Current.id) ?? parsed.commands[0];
             File = parsed;
         }
@@ -65,14 +96,23 @@ namespace OrbitRing
                 case "website": value = "https://"; break;
                 case "wait": value = "350"; break;
                 case "browser": value = ""; break;
+                case "script": value = ""; break;
                 default: throw new InvalidDataException("不支持此步骤");
             }
             return new PluginStep { kind = kind, value = value };
         }
 
+        internal PluginStep Create(string kind, string previous = "")
+        {
+            var next = NewStep(kind, previous);
+            int n = 1;
+            while (next.IsApp && (File.Slots.Contains(next.value) || Bindings.ContainsKey(next.value))) next.value = "app" + n++;
+            return next;
+        }
+
         internal void AddStep(string kind)
         {
-            if (Current.steps.Count < 8) Current.steps.Add(NewStep(kind));
+            if (Current.steps.Count < 8) Current.steps.Add(Create(kind));
         }
 
         internal void RemoveStep(int index)
@@ -103,8 +143,9 @@ namespace OrbitRing
                 for (int i = 0; i < command.steps.Count; ++i) {
                     var step = command.steps[i];
                     string at = prefix + "第 " + (i+1) + " 步 · ";
-                    try { wait += step.Validate(); }
-                    catch (InvalidDataException) {
+                    try { wait += step.Validate(true); }
+                    catch (InvalidDataException error) {
+                        if (step.IsScript) return at + error.Message;
                         return at + (step.kind == "website" ? "请输入完整的 HTTPS 网址" :
                             step.kind == "application" ? "应用代号需以小写字母开头，最多 32 位" :
                             step.kind == "wait" ? "等待时长需为 1–3000 的整数" : "请检查参数");
@@ -113,15 +154,19 @@ namespace OrbitRing
                 }
                 if (command.steps.Last().kind == "wait") return prefix + "最后一步不能是等待";
             }
-            try { File.Export(); return null; }
+            try {
+                File.Validate(true);
+                if (Json.Write(File).Length > Plugin.Limit) return "工作流内容超过 64 KB";
+                return null;
+            }
             catch (InvalidDataException e) { return e.Message; }
         }
 
         internal PluginOperation TrialStep(int index, string selectedApp, Func<string, bool> exists)
         {
-            File.Export();
             if (index < 0 || index >= Current.steps.Count) throw new InvalidDataException("试运行步骤不存在。");
-            return new PluginOperation(Current.steps[index], _ => selectedApp, exists);
+            return new PluginOperation(Current.steps[index], slot => selectedApp ??
+                (Bindings.TryGetValue(slot, out var app) ? app : null), exists, true);
         }
     }
 }
