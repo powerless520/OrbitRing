@@ -15,7 +15,7 @@
 
 [安装](#安装) · [第一次划选](#快捷操作) · [自定义轮盘](#自定义轮盘) · [工作流](#插件与工作流) · [常见问题](#常见问题) · [使用指南](Docs/Guide.md) · [需求与迭代计划](Docs/Requirements.md) · [贡献者](#贡献者)
 
-> **3.1 开发进度**　[Windows](Windows/README.md) 和 [macOS](Docs/OrbitRing-3.1.md#3-macos-同步) 开发版支持场景编辑、统一导入预览和一键导入链接。可先用「检查场景」找出需要修复的步骤，再绑定轮盘或设置独立快捷键。Mac 分区支持[原生应用图标、极简符号和自定义图片](Docs/Guide.md#mac-图标模式)。试用 [10 个场景示例](Windows/Examples/Scenes/)。上方下载链接仍指向已发布的 2.5.3。
+> **3.1 开发进度**　[Windows](Windows/README.md) 和 [macOS](Docs/OrbitRing-3.1.md#4-macos-同步) 开发版支持场景编辑、统一导入预览、导入链接和可选的本机 MCP。可先用「检查场景」找出需要修复的步骤，再绑定轮盘或设置独立快捷键。Mac 分区支持[原生应用图标、极简符号和自定义图片](Docs/Guide.md#mac-图标模式)。试用 [10 个场景示例](Windows/Examples/Scenes/)。上方下载链接仍指向已发布的 2.5.3。
 
 ## 安装
 

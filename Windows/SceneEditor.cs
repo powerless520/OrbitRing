@@ -38,7 +38,7 @@ namespace OrbitRing
             } finally { modal = false; }
         }
 
-        internal Window SceneWindow(Scene draft, ImportDraft import = null)
+        internal Window SceneWindow(Scene draft, ImportDraft import = null, bool agent = false)
         {
             var recipe = draft.recipe;
             var steps = recipe.steps;
@@ -51,6 +51,7 @@ namespace OrbitRing
             };
             var top = new StackPanel { Margin = new Thickness(24, 18, 24, 12) };
             DockItem(root, top);
+            if (agent) top.Children.Add(Label("MCP 草稿 · 批准后，Agent 可在 5 分钟内保存此副本。", 13, Paint.Accent, true));
             top.Children.Add(Line(FixedLabel("场景名称", 414, 14, Paint.Dark, true), Label("全局快捷键", 14, Paint.Dark, true)));
             var name = Input(recipe.name, v => recipe.name = v, 392);
             name.MaxLength = 32;
@@ -102,7 +103,7 @@ namespace OrbitRing
             var cancel = Button("取消", () => dialog.DialogResult = false);
             cancel.IsCancel = true;
             footer.Children.Add(Gap(Line(message, cancel,
-                Gap(Button("保存场景", SaveDraft, true, 127), 0, 10)), 14));
+                Gap(Button(agent ? "批准草稿" : "保存场景", SaveDraft, true, 127), 0, 10)), 14));
             Action draw = null;
             var count = FixedLabel("", 514, 14, Paint.Dark, true);
             var add = Button("＋ 添加步骤", () => {
@@ -173,7 +174,7 @@ namespace OrbitRing
                         Gap(Tool("↑", () => Move(index - 1), index > 0), 0, 15),
                         Gap(Tool("↓", () => Move(index + 1), index + 1 < steps.Count), 0, 7),
                         Gap(Tool("×", () => { steps.RemoveAt(index); draw(); }, steps.Count > 1), 0, 7));
-                    if (import == null) {
+                    if (import == null && !agent) {
                         var test = Tool("试", () => {
                             var copy = new WorkflowDraft { Bindings = draft.bindings };
                             copy.Current.steps = steps;

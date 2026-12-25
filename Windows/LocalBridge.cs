@@ -46,10 +46,9 @@ namespace OrbitRing
         }
     }
 
-    // Only import links may be forwarded to a running instance.
+    // One strictly bounded request per connection. The desktop owns all consent and draft state.
     internal static class LocalBridge
     {
-        private const string LinkPrefix = "link\n";
         private static readonly SecurityIdentifier User = WindowsIdentity.GetCurrent().User;
         private static readonly int Session = Process.GetCurrentProcess().SessionId;
         private static readonly string Name = "OrbitRing.Import." + User.Value + "." + Session;
@@ -68,7 +67,7 @@ namespace OrbitRing
                 PipeOptions.Asynchronous, 4096, 4096, acl);
         }
 
-        internal static async Task Listen(Func<string, string> dispatch, CancellationToken stop)
+        internal static async Task Listen(Func<string, string, string> dispatch, CancellationToken stop)
         {
             while (!stop.IsCancellationRequested) {
                 try {
@@ -77,9 +76,10 @@ namespace OrbitRing
                         await pipe.WaitForConnectionAsync().ConfigureAwait(false);
                         string request;
                         using (var timer = new Timer(_ => pipe.Dispose(), null, 5000, Timeout.Infinite))
-                            request = Read(pipe, ImportLink.Limit + LinkPrefix.Length);
-                        if (!request.StartsWith(LinkPrefix, StringComparison.Ordinal)) continue;
-                        string response = dispatch(request.Substring(LinkPrefix.Length));
+                            request = Read(pipe, Archive.Limit + 64);
+                        int split = request.IndexOf('\n');
+                        if (split < 1) continue;
+                        string response = dispatch(request.Substring(0, split), request.Substring(split + 1));
                         using (var timer = new Timer(_ => pipe.Dispose(), null, 5000, Timeout.Infinite))
                             Write(pipe, response);
                     }
@@ -91,7 +91,7 @@ namespace OrbitRing
             }
         }
 
-        internal static string Send(string link)
+        internal static string Send(string method, string value)
         {
             using (var pipe = new NamedPipeClientStream(".", Name, PipeDirection.InOut, PipeOptions.Asynchronous,
                 TokenImpersonationLevel.Identification)) {
@@ -103,8 +103,8 @@ namespace OrbitRing
                         Assembly.GetExecutingAssembly().Location, StringComparison.OrdinalIgnoreCase))
                         throw new IOException("请使用正在运行的 OrbitRing 所在路径。");
                 }
-                Write(pipe, LinkPrefix + link);
-                return Read(pipe, 8192);
+                Write(pipe, method + "\n" + value);
+                return Read(pipe, 2 * 1024 * 1024);
             }
         }
 

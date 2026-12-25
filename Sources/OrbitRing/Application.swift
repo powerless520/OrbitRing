@@ -56,8 +56,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var launchLink: URL?
 
     static func main() {
-        // Ignore unsupported command modes without opening the desktop from a stale launcher.
-        if CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") && $0 != "--render-ui" }) { return }
+        if CommandLine.arguments.dropFirst().elementsEqual(["--mcp"]) {
+            MCPServer.run()
+            return
+        }
         let app = NSApplication.shared
         let delegate = Application()
         app.delegate = delegate
@@ -94,6 +96,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.showTextPanel = { [weak self] in self?.openText($0) }
         installMenu()
         model.start()
+        model.agent.start(model: model) { [weak self] in
+            guard let self, studio?.attachedSheet == nil else { return false }
+            showStudio()
+            return !model.showsAccess
+        }
         if !Self.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent) { showStudio() }
         if let link = launchLink {
             launchLink = nil
@@ -110,7 +117,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func previewLink(_ url: URL) {
         guard studio?.attachedSheet == nil, model.pendingImport == nil, model.sceneDraft == nil,
-              NSApp.modalWindow == nil else {
+              model.agentReview == nil, NSApp.modalWindow == nil else {
             NSSound.beep()
             return
         }
@@ -462,6 +469,10 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func windowWillClose(_ notification: Notification) {
         if let closing = notification.object as? NSWindow, closing === studio {
+            if model.agentReview != nil {
+                model.agent.cancelReview()
+                model.pauseForLocalInput(false)
+            }
             if model.pendingImport != nil || model.sceneDraft != nil {
                 model.pendingImport = nil
                 model.sceneDraft = nil

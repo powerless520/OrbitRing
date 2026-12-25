@@ -63,6 +63,7 @@ struct PreferencesEditor: View {
             Toggle("允许从链接预览场景或轮盘", isOn: $acceptLinks).toggleStyle(.switch).controlSize(.small)
             Text("仅接受 orbitring:// 导入链接。预览后手动确认保存，关闭后仍可粘贴链接。")
                 .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+            MCPPreferences(agent: model.agent)
             UndoImportButton(model: model)
             Button { model.page = .appearance } label: {
                 HStack {
