@@ -46,7 +46,8 @@ jobs:
     uses: ./.github/workflows/windows.yml
   build:
     runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.intel && 'macos-26-intel' || 'macos-latest' }}
-    timeout-minutes: 20
+    # The Intel job builds both engines and four optimized universal binary slices.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
