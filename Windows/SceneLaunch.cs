@@ -54,7 +54,7 @@ namespace OrbitRing
                     }
                 }
 
-                using (var process = Process.Start(new ProcessStartInfo(item.target) { UseShellExecute = false })) {
+                using (var process = Process.Start(Native.DesktopApp(item.target))) {
                     if (process == null) return false;
                     var clock = Stopwatch.StartNew();
                     while (clock.ElapsedMilliseconds < WindowTimeout) {

@@ -3,6 +3,45 @@ import XCTest
 @testable import OrbitRing
 
 final class WorkflowDraftTests: XCTestCase {
+    @MainActor
+    func testWorkspacePreflightCollectsAllMissingTargets() async throws {
+        var draft = WorkflowDraft.workspace(directory: URL(fileURLWithPath: "/tmp/项目 A"), app: "/Applications/Code.app")
+        XCTAssertEqual(draft.file.commands.count, 3)
+        XCTAssertEqual(draft.current.steps.map(\.kind), [.projectApp, .projectTerminal])
+        XCTAssertEqual(draft.file.commands[1].steps.first?.value, draft.current.steps.first?.value)
+        draft.project = nil
+        draft.bindings.removeAll()
+        do {
+            _ = try await WorkflowExecution.run(draft, only: nil, app: nil, check: true,
+                                                runner: ActionRunner(), progress: { _ in XCTFail("Unexpected execution") })
+            XCTFail("Expected missing bindings")
+        } catch let error as WorkflowIssue {
+            XCTAssertEqual(error.steps, [0, 1])
+            XCTAssertEqual(error.message.components(separatedBy: "第 1 步").count, 3)
+            XCTAssertFalse(error.canRetry)
+        }
+    }
+
+    func testDirectionReviewUsesOldBearings() {
+        let five = WheelProfile(name: "旧", actions: (0..<5).map { RingAction(kind: .folder, name: "目录\($0)", target: "/\($0)") })
+        var eight = WheelProfile(name: "新", actions: (0..<8).map { RingAction(kind: .folder, name: "新\($0)", target: "/\($0)") })
+        eight.actions[2].name = "目录1"
+        eight.actions[3] = RingAction(kind: .unassigned)
+        eight.actions[5] = RingAction(kind: .browser)
+        let review = DirectionReview.compare(five, eight)
+        let rows = review.map(\.text)
+        XCTAssertEqual(review.compactMap(\.target).count, 3)
+        XCTAssertTrue(review[1].matches(eight.actions[2]))
+        XCTAssertFalse(review[1].matches(eight.actions[1]))
+        XCTAssertEqual(rows.count, 5)
+        XCTAssertTrue(rows[0].contains("仅外观"))
+        XCTAssertTrue(rows[1].contains("目标改变") && rows[1].contains("/2"))
+        XCTAssertTrue(rows[2].contains("待配置"))
+        XCTAssertTrue(rows[3].contains("动作改变"))
+        XCTAssertTrue(rows[4].contains("新6"))
+        XCTAssertTrue(DirectionReview.compare(five, five).isEmpty)
+    }
+
     func testLocalWorkflowIsSeparateFromPortableManifest() throws {
         var draft = WorkflowDraft()
         draft.current.steps.removeAll()

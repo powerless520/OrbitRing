@@ -42,6 +42,27 @@ namespace OrbitRing
             }
         }
 
+        internal static WorkflowDraft Workspace(string directory, string app)
+        {
+            var draft = new WorkflowDraft { Project = directory };
+            var name = new DirectoryInfo(directory).Name;
+            if (name.Length > 35 || Plugin.Unsafe(name)) name = "开发项目";
+            draft.File.name = name;
+            draft.Bindings["editor"] = app;
+            draft.File.commands.Clear();
+            void Add(string title, params string[] kinds) {
+                draft.File.commands.Add(new PluginCommand { id = Key(), name = title + " · " + name,
+                    steps = kinds.Select(kind => new PluginStep {
+                        kind = kind, value = kind == "projectApp" ? "editor" : ""
+                    }).ToList() });
+            }
+            Add("进入工作区", "projectApp", "projectTerminal");
+            Add("仅打开项目", "projectApp");
+            Add("仅打开终端", "projectTerminal");
+            draft.Select(0);
+            return draft;
+        }
+
         internal InstalledPlugin SaveCopy()
         {
             var problem = Problem();
@@ -160,6 +181,20 @@ namespace OrbitRing
                 return null;
             }
             catch (InvalidDataException e) { return e.Message; }
+        }
+
+        // Check the two independent bindings even if one cannot be resolved.
+        internal IEnumerable<string> ProjectProblems(PluginStep step, string temporaryApp,
+            Func<string, bool> fileExists, Func<string, bool> directoryExists)
+        {
+            if (!step.UsesProject) yield break;
+            if (step.IsApp) {
+                string app = LocalApp.Canonical(temporaryApp ??
+                    (Bindings.TryGetValue(step.value, out var path) ? path : null));
+                if (app == null || !fileExists(app)) yield return "请选择有效的本机应用。";
+                else if (!SupportsProject(app)) yield return "打开项目仅支持 VS Code 或 Cursor，请更换应用或改为仅启动。";
+            }
+            if (string.IsNullOrEmpty(Project) || !directoryExists(Project)) yield return "请选择有效的项目目录。";
         }
 
         internal PluginOperation TrialStep(int index, string selectedApp, Func<string, bool> exists)

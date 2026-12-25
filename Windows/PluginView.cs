@@ -30,7 +30,7 @@ namespace OrbitRing
                 if (index < 0) throw new InvalidDataException("插件动作不可用，请重新绑定。");
                 var draft = new WorkflowDraft(entry.manifest, entry);
                 draft.Select(index);
-                await ExecuteWorkflow(this, draft, null, null, false, Note);
+                await ExecuteWorkflow(this, draft, null, null, false, progress => Note(progress.Split('\n').FirstOrDefault(line => line.StartsWith("执行中")) ?? "正在运行工作流…"));
                 Note("工作流已完成");
             } catch (OperationCanceledException) { Note("工作流已停止"); }
             catch (Exception ex) {
@@ -85,6 +85,9 @@ namespace OrbitRing
             header.Children.Add(Label("我的插件", 19, Paint.Dark, true));
             header.Children.Add(Gap(Line(Button("＋ 新建插件", () => EditPlugin(null), true),
                 Gap(Button("导入文件", ImportPlugin), 0, 9)), 15));
+            var workspaceButton = Button("＋ 项目工作区", CreateWorkspace, false, 216);
+            workspaceButton.ToolTip = "选择目录和编辑器，生成进入工作区、仅打开项目、仅打开终端三个动作";
+            header.Children.Add(Gap(workspaceButton, 9));
             if (model.workflowDraft != null) {
                 var resume = Button("继续草稿", () => EditPlugin(model.workflowDraft.manifest), false, 130);
                 resume.ToolTip = model.workflowDraft.manifest.name;

@@ -84,7 +84,9 @@ namespace OrbitRing
                 case "wt.exe": args = "-d ."; break;
                 case "cmd.exe": args = "/D"; break;
             }
-            return new ProcessStartInfo(exe, args) { WorkingDirectory = directory, UseShellExecute = false };
+            var info = Native.DesktopApp(exe, args);
+            info.WorkingDirectory = directory;
+            return info;
         }
     }
 }

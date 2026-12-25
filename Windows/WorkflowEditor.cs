@@ -12,6 +12,27 @@ namespace OrbitRing
 {
     internal sealed partial class Studio
     {
+        private void CreateWorkspace()
+        {
+            modal = true;
+            try {
+                using (var folder = new System.Windows.Forms.FolderBrowserDialog {
+                    Description = "第 1 步 · 选择项目目录，接下来选择 VS Code 或 Cursor"
+                }) {
+                    if (folder.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+                    string app = PickSceneApp(this);
+                    if (app == null) return;
+                    if (!WorkflowDraft.SupportsProject(app)) {
+                        MessageBox.Show(this, "请选择 VS Code 或 Cursor。其他应用可在新建插件中设置为仅启动。");
+                        return;
+                    }
+                    var draft = WorkflowDraft.Workspace(folder.SelectedPath, app);
+                    WorkflowWindow(null, draft).ShowDialog();
+                }
+            } catch (Exception ex) { MessageBox.Show(this, ex.Message, "无法创建工作区"); }
+            finally { modal = false; }
+        }
+
         private void EditPlugin(Plugin original)
         {
             modal = true;
@@ -48,11 +69,11 @@ namespace OrbitRing
         private static string WorkflowTitle(string kind) => kind == "wait" ? "等待" :
             BaseKind(kind) == "script" ? "运行脚本" : Sector.Titles[BaseKind(kind)];
 
-        internal Window WorkflowWindow(Plugin original)
+        internal Window WorkflowWindow(Plugin original, WorkflowDraft workspaceDraft = null)
         {
-            var draft = original != null && original == model.workflowDraft?.manifest
+            var draft = workspaceDraft ?? (original != null && original == model.workflowDraft?.manifest
                 ? WorkflowDraft.Resume(model.workflowDraft)
-                : new WorkflowDraft(original, model.plugins.FirstOrDefault(p => p.manifest == original));
+                : new WorkflowDraft(original, model.plugins.FirstOrDefault(p => p.manifest == original)));
             int selectedStep = 0;
             Border selectedBox = null;
             PluginStep removed = null;
@@ -69,7 +90,7 @@ namespace OrbitRing
             Action draw = null;
             double offset = 0;
             bool saved = false;
-            var baseline = draft.Fingerprint;
+            var baseline = workspaceDraft == null ? draft.Fingerprint : null;
             string lastSource = null;
             dialog.Closing += (s, e) => {
                 if (saved || (source == null || source.Text == lastSource) &&
@@ -79,6 +100,7 @@ namespace OrbitRing
                     e.Cancel = true;
             };
 
+            Action<int> locate = i => { selectedStep = i; draw(); };
             Action reset = () => { removed = null; selectedStep = 0; offset = 0; draw(); };
             draw = () => {
                 root.Children.Clear();
@@ -103,8 +125,8 @@ namespace OrbitRing
                             MessageBoxButton.YesNo) == MessageBoxResult.Yes) { source = null; draw(); }
                     }), Dock.Right);
                 if (source == null) {
-                    DockItem(head, Gap(Button("运行全部", () => TestWorkflow(dialog, draft), true), 0, 8), Dock.Right);
-                    DockItem(head, Button("检查", () => TestWorkflow(dialog, draft, check: true)), Dock.Right);
+                    DockItem(head, Gap(Button("运行全部", () => TestWorkflow(dialog, draft, edit: locate), true), 0, 8), Dock.Right);
+                    DockItem(head, Button("检查", () => TestWorkflow(dialog, draft, check: true, edit: locate)), Dock.Right);
                     mode.Margin = new Thickness(8, 0, 0, 0);
                 }
                 head.Children.Add(Line(Label("工作流编辑器", 19, Paint.Dark, true),
