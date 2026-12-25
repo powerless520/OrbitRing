@@ -23,7 +23,7 @@
 | [OR-13 在目标应用里试按](#or-13-在目标应用里试按) | 未排期 | P1 | 待验证 | 复用 OR-02 的取消原因，试按期间禁止派发动作 |
 | [OR-07 个性化手势](#or-07-个性化手势) | 未排期 | P2 | 待验证 | 收集固定分区下可重复的方向误判 |
 | [OR-08 场景模板](#or-08-场景模板) | 未排期 | P2 | 待验收 | 已有五套模板和十个场景示例，验证新用户配置耗时及一周复用率 |
-| [OR-09 自然语言草稿](#or-09-自然语言草稿) | 未排期 | P2 | 开发中 | 已有提示词和导入预览，验证生成草稿的可用性及人工确认流程 |
+| [OR-09 自然语言草稿](#or-09-自然语言草稿) | 未排期 | P2 | 开发中 | 已有提示词、预览和本机 MCP，验证生成草稿的可用性及人工确认流程 |
 
 P0 影响发布可靠性。P1 用来验证手势和工作场景切换的价值。P2 先收集需求证据，再决定是否投入。OR-05 沿用原编号，拆成可分别交付的 A、B 两部分。
 
@@ -33,7 +33,7 @@ P0 影响发布可靠性。P1 用来验证手势和工作场景切换的价值�
 - [3.1 开发版](OrbitRing-3.1.md)已支持场景编辑、绑定分区、执行前检查和导入预览。Mac 可为分区选择[原生、极简或自定义图标](Guide.md#mac-图标模式)。跨平台方案沿用 v7，保留符号，不携带 Mac 图标模式、缩略图标识或终端应用标识。
 - 主线已接入可选的 [Rust 共享核心](RustIntegration.md)。[v2.6 实验分支](https://github.com/powerless520/OrbitRing/blob/343df83e26d1bf6532d8dc7a8aa6e0d89cc32f73/Docs/RustCore.md)及其[性能数据](https://github.com/powerless520/OrbitRing/blob/343df83e26d1bf6532d8dc7a8aa6e0d89cc32f73/Docs/Performance-v2.6.md)保留作对照，真实桌面上的唤出速度与误触率仍待测。
 - **轮盘方案**决定在当前应用里显示哪些分区。**工作流**定义触发后按什么顺序执行。拟新增的**工作区**把项目、应用、目录和工作流绑定到一个分区。**场景包**用于把这些设置迁往另一台电脑。
-- 本机优先。用户主动触发才执行动作，预览和导入不执行。3.1 工作流编辑器支持逐次确认的本机脚本，禁止从分享文件或链接导入及授权脚本。近期不做自动捕获整个桌面、云账户、模板商城或 Linux 正式发行。
+- 本机优先。用户主动触发才执行动作，预览和导入不执行。3.1 工作流编辑器支持逐次确认的本机脚本，禁止从分享文件、链接或 MCP 导入及授权脚本。近期不做自动捕获整个桌面、云账户、模板商城或 Linux 正式发行。
 
 ## 本轮验证记录
 
@@ -44,7 +44,7 @@ P0 影响发布可靠性。P1 用来验证手势和工作场景切换的价值�
 | OR-01、OR-02、OR-03 | Swift 原生、Rust、强制原生回退各 209 项通过，Rust 核心与接口 26 项通过。覆盖[首次练习](../Tests/OrbitRingTests/AccessGuideTests.swift)、[手势回放](../Tests/OrbitRingTests/GestureReplayTests.swift)和[配置恢复](../Tests/OrbitRingTests/ConfigurationRecoveryTests.swift) | 两端新装、升级、权限变化、多屏真实划选及误执行率 |
 | OR-04、OR-05A | [场景检查与取消](../Tests/OrbitRingTests/SceneRunTests.swift)、[二级分区绑定及撤销](../Tests/OrbitRingTests/SceneRecipeTests.swift)、[图标跟随和备份保留](../Tests/OrbitRingTests/SectorIconTests.swift)通过 | 同一 IDE 打开不同项目、同时绑定项目目录与应用、终端工作目录实测 |
 | OR-05A 末步预填 | [预填测试](../Tests/OrbitRingTests/ScenePrefillTests.swift)覆盖本机授权选择、空白与已有内容、焦点变化、超时和取消 | 在已授权的 Mac 上验证跨进程预填与跳过提示 |
-| OR-06 | 含主分区和子分区图标的轮盘，分别由原生与 Rust 引擎导出，均通过 [v7 规范校验](OrbitRingProfile.schema.json)。导入预览、确认与撤销另有[测试](../Tests/OrbitRingTests/SceneRecipeTests.swift) | Mac → Windows → Mac 的完整场景包往返 |
+| OR-06 | 含主分区和子分区图标的轮盘，分别由原生与 Rust 引擎导出，均通过 [v7 规范校验](OrbitRingProfile.schema.json)。导入预览、确认与撤销另有[测试](../Tests/OrbitRingTests/MCPTests.swift) | Mac → Windows → Mac 的完整场景包往返 |
 
 合并后的 Rust 版应用已构建为 arm64 和 x86_64 通用包，临时签名、许可证和四个图标资源均已校验。合并前的 [Windows 检查](https://github.com/powerless520/OrbitRing/actions/runs/51646408598)和 [macOS 构建](https://github.com/powerless520/OrbitRing/actions/runs/51703565666)可作基线。本轮没有在 Windows 或 Intel Mac 桌面执行人工验收。
 
@@ -123,7 +123,7 @@ Mac 的[配置存储](../Sources/OrbitRing/ConfigurationStore.swift)使用 v12�
 
 **用户故事**　正在处理项目 A 的开发者临时切换到 B。划向「项目 B」后，指定 IDE 打开 B，终端进入 B 的根目录，浏览器打开 B 的文档。
 
-[场景](OrbitRing-3.1.md#3-macos-同步)已能绑定到轮盘分区。Mac 的[应用步骤](../Sources/OrbitRing/Actions.swift)还没有把项目目录传给 IDE，[文件夹与终端步骤](../Sources/OrbitRing/PluginManifest.swift)仍使用通用位置。下一步先把 `editor` 和 `projectFolder` 关联到同一项目，再验证切换结果。
+[场景](OrbitRing-3.1.md#4-macos-同步)已能绑定到轮盘分区。Mac 的[应用步骤](../Sources/OrbitRing/Actions.swift)还没有把项目目录传给 IDE，[文件夹与终端步骤](../Sources/OrbitRing/PluginManifest.swift)仍使用通用位置。下一步先把 `editor` 和 `projectFolder` 关联到同一项目，再验证切换结果。
 
 **首个验收样例**　用两个虚构项目 `demo-a` 和 `demo-b`，将 `editor` 绑定到本机受支持的 IDE，`projectFolder` 绑定到 `demo-b`。文档地址使用 `https://example.org/`。分别从 IDE 未启动和已打开 A 两种状态开始。
 
@@ -199,7 +199,7 @@ Mac 的[配置存储](../Sources/OrbitRing/ConfigurationStore.swift)使用 v12�
 
 ### OR-09 自然语言草稿
 
-[提示词助手](../Sources/OrbitRing/AssistantView.swift)已经提供生成提示词、预览和确认导入的入口。若试用表明主要困难是编排步骤，比较表单与自然语言草稿的完成率和修正次数。草稿仅使用受支持的动作，通过结构、参数和平台校验后供用户预览。禁止直接执行或默认上传本机路径、剪贴板和屏幕内容。模型成本与用户同意方式另行评估。
+[提示词助手](../Sources/OrbitRing/AssistantView.swift)和[可选本机 MCP](OrbitRing-3.1.md#3-本机-mcp-接入)已经提供生成提示词、预览和确认导入的入口。若试用表明主要困难是编排步骤，比较表单与自然语言草稿的完成率和修正次数。草稿仅使用受支持的动作，通过结构、参数和平台校验后供用户预览。禁止直接执行或默认上传本机路径、剪贴板和屏幕内容。模型成本与用户同意方式另行评估。
 
 ## 试用指标
 

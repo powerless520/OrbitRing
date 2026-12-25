@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
         didSet {
             guard oldValue != config else { return }
             if recentImport != nil { recentImport = nil }
+            agent.configurationChanged()
             if persists && !committingImport { saver.schedule(config) }
             if persists && oldValue.profiles != config.profiles {
                 retiredIcons.formUnion(oldValue.customIconIDs.subtracting(config.customIconIDs))
@@ -55,8 +56,12 @@ final class AppModel: ObservableObject {
     private var waitingForSettings: AccessState?
     @Published var showsSounds = false
     @Published var showsPlugins = false
-    @Published var pendingImport: PortableImport?
+    @Published var pendingImport: PortableImport? {
+        didSet { if pendingImport != nil && agent.approved != nil { agent.revoke() } }
+    }
     @Published var sceneDraft: SavedScene?
+    @Published var agentReview: PortableImport?
+    let agent: MCPDesktop
     private var committingImport = false
     struct RecentImport {
         let id = UUID()
@@ -94,7 +99,8 @@ final class AppModel: ObservableObject {
     )
     private lazy var overlay = WheelOverlay(audio: audio)
 
-    init(config: Configuration, persists: Bool = true) {
+    init(config: Configuration, persists: Bool = true, agent: MCPDesktop? = nil) {
+        self.agent = agent ?? MCPDesktop()
         self.persists = persists
         self.plugins = PluginLibrary(defaults: persists ? .standard : nil)
         self.tools = Toolbox(defaults: persists ? .standard : nil)
@@ -128,6 +134,7 @@ final class AppModel: ObservableObject {
     }
 
     func stop() {
+        agent.stop()
         sceneShortcuts?.stop()
         sceneShortcuts = nil
         plugins.cancel()
@@ -664,6 +671,11 @@ final class AppModel: ObservableObject {
         }, onError: onError)
     }
 
+    var canReceiveAgent: Bool {
+        pendingImport == nil && sceneDraft == nil && agentReview == nil && !localInputActive && !overlay.isPreview &&
+            !showsAccess && !showsPlugins && !showsSounds && plugins.running == nil && NSApp?.modalWindow == nil
+    }
+
     // Flush older edits before rotating the backup. Skip the second save normally scheduled by didSet.
     private func commitImport(_ next: Configuration) -> Bool {
         guard next.validLayout else { return false }
@@ -707,7 +719,7 @@ final class AppModel: ObservableObject {
 
     func undoImport(_ expected: RecentImport) throws {
         guard let undo = recentImport, undo.id == expected.id, plugins.running == nil,
-              pendingImport == nil, sceneDraft == nil else { throw PortableImport.Issue.stale }
+              agentReview == nil, pendingImport == nil, sceneDraft == nil else { throw PortableImport.Issue.stale }
         guard commitImport(undo.before) else { throw PortableImport.Issue.save }
         if !config.profiles.contains(where: { $0.id == editingID }) { edit(undo.wheel) }
         if let id = selectedScene, !config.scenes.contains(where: { $0.id == id }) { selectedScene = undo.scene }
@@ -715,7 +727,7 @@ final class AppModel: ObservableObject {
 
     private func triggerScene(_ number: Int) {
         guard monitor.isEnabled, !monitor.suspended, !localInputActive, !overlay.isPreview, !showsAccess,
-              pendingImport == nil, sceneDraft == nil,
+              pendingImport == nil, sceneDraft == nil, agentReview == nil,
               NSApp.modalWindow == nil, NSApp.keyWindow?.sheetParent == nil,
               config.profile(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) != nil,
               let scene = config.scenes.first(where: { $0.shortcut == number }) else { return }

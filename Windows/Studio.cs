@@ -581,10 +581,11 @@ namespace OrbitRing
             finally { modal = false; }
         }
 
-        private bool PreviewProfile(ImportDraft draft)
+        private bool PreviewProfile(ImportDraft draft, bool agent)
         {
             var profile = draft.Wheel;
             var text = new StringBuilder(draft.Summary + "\n「" + profile.name + "」不会替换默认轮盘或执行动作。\n");
+            if (agent) text.AppendLine("批准后，Agent 可在 5 分钟内保存此副本。");
             text.AppendLine();
             foreach (var item in profile.All)
                 text.AppendLine("• " + item.Label + "  ·  " + Sector.Titles[item.kind] + "  " + item.target);
@@ -597,7 +598,7 @@ namespace OrbitRing
             var cancel = Button("取消", () => confirm.DialogResult = false);
             cancel.IsCancel = true;
             column.Children.Add(Gap(Line(cancel,
-                Gap(Button("导入副本", () => confirm.DialogResult = true, true), 0, 8)), 15));
+                Gap(Button(agent ? "批准草稿" : "导入副本", () => confirm.DialogResult = true, true), 0, 8)), 15));
             confirm.Content = column;
             return confirm.ShowDialog() == true;
         }

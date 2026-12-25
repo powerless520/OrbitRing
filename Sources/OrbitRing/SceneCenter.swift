@@ -90,14 +90,16 @@ private struct SceneSteps: View {
 
 struct SceneReview: View {
     let scene: SavedScene
-    let edit: () -> Void
+    var edit: (() -> Void)? = nil
     let confirm: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("新增场景「\(scene.recipe.name)」").font(.system(size: 19, weight: .bold))
-            Text("共 \(scene.recipe.steps.count) 步。请核对网址和文本，保存不会运行步骤或复制文本。")
+            Text(edit == nil
+                 ? "MCP 草稿 · \(scene.recipe.steps.count) 步。批准后，Agent 可在 5 分钟内保存副本，不会运行场景。"
+                 : "共 \(scene.recipe.steps.count) 步。请核对网址和文本，保存不会运行步骤或复制文本。")
                 .foregroundStyle(Color.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
             if !scene.recipe.slots.isEmpty {
@@ -106,10 +108,10 @@ struct SceneReview: View {
             }
             ScrollView { SceneSteps(recipe: scene.recipe) }.frame(height: 300)
             HStack {
-                Button("编辑后保存", action: edit).buttonStyle(.link)
+                if let edit { Button("编辑后保存", action: edit).buttonStyle(.link) }
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("保存场景", action: confirm).buttonStyle(StudioButton(primary: true))
+                Button(edit == nil ? "批准草稿" : "保存场景", action: confirm).buttonStyle(StudioButton(primary: true))
             }
         }.padding(24).frame(width: 550)
     }

@@ -435,6 +435,8 @@ namespace OrbitRing
         [DataMember(EmitDefaultValue = false)] public InstalledPlugin workflowDraft;
         [DataMember] public List<InstalledPlugin> plugins = new List<InstalledPlugin>();
         [DataMember] public List<Scene> scenes = new List<Scene>();
+        [DataMember(EmitDefaultValue = false)] public bool mcpEnabled;
+        [DataMember(EmitDefaultValue = false)] public bool shareSceneSummaries;
         [DataMember] public int? volume = 42;
         [DataMember] public bool quickFlick = false;
         [DataMember] public bool paused = false;
