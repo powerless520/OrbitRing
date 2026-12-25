@@ -81,7 +81,7 @@ enum AppRuleMode: Equatable {
 
 struct Configuration: Codable, Equatable {
     static let capacity = 3...8
-    var profiles: [WheelProfile] = [.original()]
+    var profiles: [WheelProfile] = [.original(actions: RingAction.dailyDefaults)]
     var defaultID = WheelProfile.originalID
     var rules: [AppRule] = []
     // Optional storage keeps existing configurations readable without a migration.

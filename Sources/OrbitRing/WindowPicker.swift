@@ -22,7 +22,14 @@ struct WindowPicker: View {
                     button(placement)
                 }
             }
-            button(.restore)
+            HStack {
+                button(.restore)
+                if action.placement == .maximize {
+                    Toggle("再次划选还原", isOn: Binding(get: { action.togglesMaximize == true }, set: {
+                        action.togglesMaximize = $0 ? true : nil
+                    })).controlSize(.small)
+                }
+            }
         }
         .onAppear { trusted = AXIsProcessTrusted() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

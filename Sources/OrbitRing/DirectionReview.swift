@@ -5,9 +5,14 @@ enum DirectionReview {
         if next.kind == .unassigned { return "待配置" }
         if old.kind != next.kind { return "动作改变" }
         if old.target != next.target || old.browserID != next.browserID || old.terminalID != next.terminalID ||
-            old.placement != next.placement || old.chord != next.chord { return "目标改变" }
+            old.placement != next.placement || old.chord != next.chord ||
+            old.browserCommand != next.browserCommand || old.togglesMaximize != next.togglesMaximize { return "目标改变" }
         if next.kind == .group {
             let a = old.children ?? [], b = next.children ?? []
+            if old.hasSubmenu != next.hasSubmenu ||
+                a.firstIndex(where: { $0.id == old.primaryID }) != b.firstIndex(where: { $0.id == next.primaryID }) {
+                return "二级有变化"
+            }
             let changes = zip(a, b).map { change($0.0, $0.1) }
             if a.count != b.count || changes.contains(where: { $0 != "不变" && $0 != "仅外观" }) {
                 return "二级有变化"

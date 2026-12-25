@@ -54,3 +54,33 @@ enum RingGeometry {
         return selection(dx: cursor.x - center.x, dy: center.y - cursor.y, size: size, count: count)
     }
 }
+
+/// The first child is straight ahead. Wrap the remaining indices around that axis,
+/// keeping adjacent choices one slot apart even when the menu has only three items.
+struct SubmenuFan {
+    static let slots = 15
+    static let step = 2 * Double.pi / Double(slots)
+    let parent: Int
+    let roots: Int
+    let count: Int
+
+    private var axis: Double { RingGeometry.angle(parent, count: roots) }
+    private var first: Int { -(count - 1) / 2 }
+    private var last: Int { count / 2 }
+
+    func angle(_ index: Int) -> Double {
+        axis + Double(index <= last ? index : index - count) * Self.step
+    }
+
+    func hit(dx: CGFloat, dy: CGFloat, previous: Int?) -> Int? {
+        let offset = atan2(dy, dx) - axis
+        let slot = atan2(sin(offset), cos(offset)) / Self.step
+        guard slot >= Double(first) - 0.5, slot < Double(last) + 0.5 else { return nil }
+        if let previous, (0..<count).contains(previous) {
+            let old = previous <= last ? previous : previous - count
+            if abs(slot - Double(old)) < 0.56 { return previous }
+        }
+        let index = Int(floor(slot + 0.5))
+        return index < 0 ? index + count : index
+    }
+}
