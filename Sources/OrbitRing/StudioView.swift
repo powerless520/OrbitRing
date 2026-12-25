@@ -59,19 +59,6 @@ struct StudioView: View {
         .sheet(isPresented: $model.showsSounds) {
             SoundEditor(model: model)
         }
-        .sheet(item: $model.agentReview, onDismiss: {
-            model.pauseForLocalInput(false)
-            model.agent.reviewDismissed()
-        }) { draft in
-            Group {
-                switch draft {
-                case .scene(let scene):
-                    SceneReview(scene: scene, confirm: model.agent.approve)
-                case .wheel(let profile):
-                    ImportReview(profile: profile, agent: true, confirm: model.agent.approve)
-                }
-            }.onAppear { model.pauseForLocalInput(true) }
-        }
         .sheet(item: $model.sceneDraft, onDismiss: { model.pauseForLocalInput(false) }) { scene in
             SceneEditor(model: model, scene: scene)
                 .onAppear { model.pauseForLocalInput(true) }

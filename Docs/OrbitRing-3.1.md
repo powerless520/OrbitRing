@@ -44,43 +44,29 @@ dotnet build Windows/OrbitRing.csproj -c Release -p:OrbitRust=true -o win-rust
 
 ### 1. 先统一导入与预览
 
-[ConfigImport.cs](../Windows/ConfigImport.cs) 负责解析、重名处理、未绑定项和摘要。[ImportView.cs](../Windows/ImportView.cs) 复用场景编辑器与轮盘预览。剪贴板、链接与 MCP 共用校验，确认前不写设置、不启动应用。文件入口保留旧版对本机路径的迁移处理。提交前等候已有设置写入完成，再轮换备份。可在设置未变且未退出的情况下撤销最近一次导入。
+[ConfigImport.cs](../Windows/ConfigImport.cs) 负责解析、重名处理、未绑定项和摘要。[ImportView.cs](../Windows/ImportView.cs) 复用场景编辑器与轮盘预览。剪贴板与链接共用校验，确认前不写设置、不启动应用。文件入口保留旧版对本机路径的迁移处理。提交前等候已有设置写入完成，再轮换备份。可在设置未变且未退出的情况下撤销最近一次导入。
 
 ### 2. 一键链接导入
 
-格式为 `orbitring://import?data=<base64url>`，载荷为 UTF-8 JSON，最长 8000 个字符。[LocalBridge.cs](../Windows/LocalBridge.cs) 提供当前用户的协议注册和注销。[Program.cs](../Windows/Program.cs) 冷启动时打开预览，已运行时通过命名管道转交。
+格式为 `orbitring://import?data=<base64url>`，载荷为 UTF-8 JSON，最长 8000 个字符。[LocalBridge.cs](../Windows/LocalBridge.cs) 提供当前用户的协议注册和注销。[Program.cs](../Windows/Program.cs) 冷启动时打开预览，已运行时通过当前用户及登录会话的命名管道转交。协议注册默认关闭。
 
 - 只接受导入，拒绝未知操作、重复参数、无效编码、超限内容和外部文件路径。不要通过协议运行场景、执行命令或下载远程配置。
 - 链接只适合短且不敏感的配置。可从 Windows 场景详情、轮盘方案或 AI 助手直接复制。链接太长时改用 JSON，不支持协议唤起时仍可粘贴链接。
 
-### 3. 本机 MCP 接入
-
-[McpServer.cs](../Windows/McpServer.cs) 使用 [MCP stdio](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports)，以 `OrbitRing.exe --mcp` 启动。管道按用户及登录会话隔离，接收端在桌面线程核对权限。协议注册、MCP 和摘要授权均默认关闭。
-
-| 接口 | 第一版行为 |
-| --- | --- |
-| `get_capabilities` | 返回平台、版本、动作类型、格式限制和示例 |
-| `list_scenes` | 仅在授权后返回场景摘要，默认省略路径、网址和模板正文 |
-| `preview_config` | `json` 接受场景、跨平台轮盘 JSON 或导入链接，校验后显示本机预览 |
-| `apply_config` | 仅接受已预览且由用户确认的草稿，保存前核对版本并备份 |
-
-用户在预览中批准后，Agent 仅能用返回的 `draft_id` 保存该份草稿。批准五分钟内有效，成功后失效。关闭权限、撤销批准或预览新草稿会清除之前的批准。暂不支持启动应用、运行场景或自动填写。
-
-### 4. macOS 同步
+### 3. macOS 同步
 
 - [统一预览](../Sources/OrbitRing/PortableImport.swift) 识别跨平台轮盘 v7 与场景 v1。可从「场景」或「轮盘方案」粘贴 JSON 和链接。完整 macOS 轮盘继续使用原文件导入入口。
 - [场景管理](../Sources/OrbitRing/SceneCenter.swift) 支持导入文件、五套模板和同名副本。在「轮盘编辑」选中主分区或二级分区，切到「场景」，点「绑定当前分区」。确认时核对轮盘和分区，替换后可按 ⌘Z 撤销。删除场景会把关联分区改为待配置。导出轮盘不包含场景内容，场景需单独分享。
 - 点「检查场景」可检查应用包及其可执行文件、普通目录、终端和默认浏览器。网址只检查格式。详情、轮盘与快捷键每次运行都会重新[逐步检查](../Sources/OrbitRing/SceneCheck.swift)。检查失败时会列出步骤号，未启动任何步骤。从菜单栏或「场景」可停止后续步骤，已打开的项目会保留。
 - 默认请求 macOS 使用已打开的应用。取消「优先使用已打开的应用」后会请求新实例，部分应用只支持单实例。每一步等待系统处理打开请求，应用内部加载和网页渲染可能仍在继续。文本默认手动复制。「复制到剪贴板」只在全部步骤成功时复制，用 ⌘V 自行粘贴。
 - [自动预填](../Sources/OrbitRing/ScenePrefill.swift) 需将末步设为「本机应用」，在编辑器选择「预填末步应用」，绑定程序并填写单行文字。保存后点「检查场景」，按提示授予辅助功能权限。检查只核对配置和权限。实际运行会请求新开末步应用，最多等约 5 秒，仅向焦点稳定的空白可写输入框插入文字。已有内容、密码框、排除的应用、复用旧进程、焦点改变或不支持辅助功能写入时会跳过。预填不改剪贴板、不模拟按键或回车。不要在模板中存放密码或密钥。
-- 应用复用、复制及预填选择只保存在本机。更换末步绑定后需重新开启预填。导入链接、JSON 和 MCP 草稿不会开启预填。[预填测试](../Tests/OrbitRingTests/ScenePrefillTests.swift) 覆盖本机授权、顺序、取消、超时和 AppKit 文本视图焦点切换。跨进程写入还需用已授予辅助功能权限的 Mac 验证。
+- 应用复用、复制及预填选择只保存在本机。更换末步绑定后需重新开启预填。导入链接和 JSON 不会开启预填。[预填测试](../Tests/OrbitRingTests/ScenePrefillTests.swift) 覆盖本机授权、顺序、取消、超时和 AppKit 文本视图焦点切换。跨进程写入还需用已授予辅助功能权限的 Mac 验证。
 - 从「场景」或「轮盘方案」打开 [AI 助手](../Sources/OrbitRing/AssistantView.swift)。可生成入门练习、场景设计、轮盘设计或优化提示词。优化时仅引用当前主分区的类型。用户主动复制提示词到外部 AI，返回后可校验并预览结果。
 - macOS 应用包声明 `orbitring` 协议。首次使用时在「偏好设置」开启「允许从链接预览场景或轮盘」。关闭时系统仍可能唤起应用，但不会打开配置预览。
 - [配置存储](../Sources/OrbitRing/ConfigurationStore.swift) 使用 v12，保留原 v11 和它的备份。场景模板与应用绑定只存在本机配置中，分享场景时会包含模板，不包含应用路径。
 - [场景编辑器](../Sources/OrbitRing/SceneEditor.swift) 可新建、修改和拖动排序步骤，编辑文本模板，指定 [⌃⌥1–9 快捷键](../Sources/OrbitRing/SceneShortcuts.swift)。快捷键只在本机保存，暂停监听、预览轮盘或进入排除的应用时释放。重命名时跟随更新轮盘上的原始名称，保留自定义名称。
-- 在「偏好设置」打开「本机 MCP」并点击「复制 MCP 配置」，将配置粘贴到支持 stdio 的客户端。保持桌面应用运行。客户端以 `OrbitRing.app/Contents/MacOS/OrbitRing --mcp` 启动[协议进程](../Sources/OrbitRing/MCPServer.swift)，通过[当前用户的 Unix 套接字](../Sources/OrbitRing/MCPTransport.swift)请求桌面端处理上表四个工具。MCP 和场景摘要权限默认关闭。
-- [桌面批准](../Sources/OrbitRing/MCPDesktop.swift)只针对当前预览的副本。设置变动、关闭服务或撤销批准会使草稿失效。手动导入和 MCP 共用备份、保存和撤销流程。设置未改动时，可在本次运行期间从场景、轮盘方案或偏好设置撤销最近一次导入。
-- [场景测试](../Tests/OrbitRingTests/SceneRecipeTests.swift) 使用 Windows 的十份示例，覆盖二级分区绑定与撤销。[运行测试](../Tests/OrbitRingTests/SceneRunTests.swift) 使用本机目录和终端检查，记录打开和复制请求，覆盖多个错误、通过后再失效、重复触发和取消。[MCP 测试](../Tests/OrbitRingTests/MCPTests.swift) 覆盖握手、参数、取消、过期、一次性保存、摘要权限和撤销。仍需在 Mac 桌面验证冷启动、菜单栏驻留、窗口复用、快捷键冲突和真实客户端连接。
+- 设置未改动时，可在本次运行期间从场景、轮盘方案或偏好设置撤销最近一次导入。
+- [场景测试](../Tests/OrbitRingTests/SceneRecipeTests.swift) 使用 Windows 的十份示例，覆盖二级分区绑定与撤销。[运行测试](../Tests/OrbitRingTests/SceneRunTests.swift) 使用本机目录和终端检查，记录打开和复制请求，覆盖多个错误、通过后再失效、重复触发和取消。仍需在 Mac 桌面验证冷启动、菜单栏驻留、窗口复用、快捷键冲突和链接导入。
 
 ## Windows 场景回归
 
@@ -89,8 +75,8 @@ dotnet build Windows/OrbitRing.csproj -c Release -p:OrbitRust=true -o win-rust
 - Windows 11 实测使用独立配置。字符映射表接系统版本窗口，检查先后顺序、重复运行、恢复最小化和关闭复用。下载目录接文档目录，检查资源管理器实际路径。文档目录接等待和独立测试编辑器，检查空框预填、已有文字保护和中途停止。
 
 - [核心测试](../Windows/Tests/Program.cs) 遍历随包提供的十个场景，校验链接与 JSON 的一致性、同名处理、应用绑定、执行顺序与撤销。另覆盖五个内置模板。
-- [桌面自测](../Windows/Program.cs) 使用独立配置，检查取消草稿、重复使用模板、快捷键冲突修正、停止后续步骤、补齐应用绑定、轮盘预览和 MCP 一次性批准。步骤调度使用真实工作流，最后的应用或网页打开操作由记录器替代。运行 `OrbitRing.exe --self-test` 时工作目录需包含 `Shared/Plugins` 下的示例插件。
+- [桌面自测](../Windows/Program.cs) 使用独立配置，检查取消草稿、重复使用模板、快捷键冲突修正、停止后续步骤、补齐应用绑定、轮盘预览、取消链接预览和保存同名副本。步骤调度使用真实工作流，最后的应用或网页打开操作由记录器替代。运行 `OrbitRing.exe --self-test` 时工作目录需包含 `Shared/Plugins` 下的示例插件。
 
 ## 实机验收场景
 
-使用 [专注学习示例](../Windows/Examples/Scenes/08-learn.json) 分别从剪贴板、链接和 MCP 导入。三个入口应给出一致的步骤预览。取消不改变配置，确认只新增一份场景，不自动运行。再验证无效内容、重复名称、应用未绑定及托盘驻留时的行为。跨平台发布前同步 macOS 的交互和格式测试。
+使用 [专注学习示例](../Windows/Examples/Scenes/08-learn.json) 分别从剪贴板和链接导入。两个入口应给出一致的步骤预览。取消不改变配置，确认只新增一份场景，不自动运行。再验证无效内容、重复名称、应用未绑定及托盘驻留时的行为。跨平台发布前同步 macOS 的交互和格式测试。

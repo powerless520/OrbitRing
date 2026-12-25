@@ -84,7 +84,7 @@ struct AssistantView: View {
                     Button("复制导入链接") { copyLink() }.disabled(source.isEmpty)
                     UndoImportButton(model: model)
                     Spacer()
-                    Button("本机 MCP 设置") { model.page = .preferences }
+                    Button("导入链接设置") { model.page = .preferences }
                 }.buttonStyle(.link)
                 Text(message.isEmpty ? "仅在本机校验。确认前不写入配置，保存不会运行任何步骤。" : message)
                     .foregroundStyle(Color.secondaryInk).font(.caption).frame(minHeight: 30)

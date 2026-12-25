@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -34,20 +33,17 @@ namespace OrbitRing
             } catch (InvalidDataException e) { Note(e.Message); }
         }
 
-        private bool PreviewImport(ImportDraft draft, bool agent = false)
+        private bool PreviewImport(ImportDraft draft)
         {
-            imports.Revoke();
             bool previous = modal;
             modal = true;
             try {
                 bool accepted = draft.Scene != null
-                    ? SceneWindow(draft.Scene, draft, agent).ShowDialog() == true
-                    : PreviewProfile(draft, agent);
+                    ? SceneWindow(draft.Scene, draft).ShowDialog() == true
+                    : PreviewProfile(draft);
                 if (!accepted || Exiting) return false;
-                if (!agent) {
-                    imports.Commit(draft);
-                    Imported(draft.Scene != null);
-                }
+                imports.Commit(draft);
+                Imported(draft.Scene != null);
                 return true;
             } finally { modal = previous; }
         }
@@ -88,40 +84,16 @@ namespace OrbitRing
         }
 
         // Always invoked on the editor thread, including requests from a second instance.
-        internal string ReceiveImport(string method, string value)
+        internal string ReceiveLink(string value)
         {
             try {
-                bool link = method == "link";
-                if (link ? !LinkRegistration.Enabled : !model.mcpEnabled)
-                    return "-请先在「AI 助手 → 连接设置」中开启对应权限。";
+                if (!LinkRegistration.Enabled) return "-请先在「AI 助手 → 连接设置」注册导入链接。";
                 if (SceneBlocked || Snip.Active || Exiting || PluginRunning)
                     return "-请先完成当前操作，再重试。";
-                switch (method) {
-                    case "get_capabilities": return "+" + McpServer.Capabilities();
-                    case "list_scenes":
-                        if (!model.shareSceneSummaries) return "-尚未授权读取场景摘要。";
-                        return "+" + McpServer.Encode(model.scenes.Select(s => new {
-                            name = s.recipe.name, steps = s.recipe.steps.Count,
-                            unbound = s.recipe.Slots.Except(s.bindings.Keys).Count()
-                        }).ToArray());
-                    case "link":
-                    case "preview_config":
-                        var draft = link ? ImportDraft.Parse(ImportLink.Decode(value), model) : ImportDraft.Preview(value, model);
-                        Show(); WindowState = WindowState.Normal; Activate();
-                        if (!PreviewImport(draft, !link)) return link ? "+" : "-用户取消了预览，未保存。";
-                        if (link) return "+";
-                        string id = imports.Approve(draft);
-                        Note("草稿已批准，等待 Agent 在 5 分钟内保存。可在连接设置中撤销批准。");
-                        return "+" + McpServer.Encode(new {
-                            draft_id = id, summary = draft.Summary, expires_in = 300
-                        });
-                    case "apply_config":
-                        int count = model.scenes.Count;
-                        imports.Apply(value);
-                        Imported(model.scenes.Count != count);
-                        return "+已保存副本，未执行任何动作。";
-                    default: return "-不支持此操作。";
-                }
+                var draft = ImportDraft.Parse(ImportLink.Decode(value), model);
+                Show(); WindowState = WindowState.Normal; Activate();
+                PreviewImport(draft);
+                return "+";
             } catch (InvalidDataException e) { return "-" + e.Message; }
             catch (Exception) { return "-无法导入，请检查配置、设置目录或保存权限。"; }
         }
@@ -131,36 +103,18 @@ namespace OrbitRing
             modal = true;
             try {
                 var dialog = Dialog("连接设置");
-                dialog.Height = 460;
+                dialog.Height = 252;
                 var panel = (StackPanel)dialog.Content;
                 var protocol = new CheckBox { Content = "为当前用户注册 orbitring:// 导入链接", IsChecked = LinkRegistration.Enabled };
-                var mcp = new CheckBox { Content = "允许本机 MCP 客户端预览并申请保存副本", IsChecked = model.mcpEnabled };
-                var list = new CheckBox { Content = "另允许读取场景名称、步数与待绑定数量", IsChecked = model.shareSceneSummaries,
-                    IsEnabled = model.mcpEnabled };
-                mcp.Click += (s, e) => { list.IsEnabled = mcp.IsChecked == true; if (!list.IsEnabled) list.IsChecked = false; };
                 panel.Children.Add(Label("一键导入", 16, Paint.Dark, true));
                 panel.Children.Add(Gap(protocol, 12));
                 panel.Children.Add(Gap(Body("取消勾选并保存即可注销。链接可能被记录，请勿包含敏感内容。"), 6));
-                panel.Children.Add(Gap(Label("本机 MCP", 16, Paint.Dark, true), 20));
-                panel.Children.Add(Gap(mcp, 12));
-                panel.Children.Add(Gap(list, 10));
-                panel.Children.Add(Gap(Body("仅限本机同一用户。请保持 OrbitRing 运行，保存副本前需在桌面预览并批准。将以下配置加入可信的 AI 客户端。"), 9));
-                string config = McpServer.Encode(new { mcpServers = new { orbitring = new {
-                    command = Assembly.GetExecutingAssembly().Location, args = new[] { "--mcp" }
-                } } });
-                var box = CodeBox(config, true); box.Height = 76;
-                panel.Children.Add(Gap(box, 10));
                 var feedback = Body("");
-                panel.Children.Add(Gap(Line(Button("复制 MCP 配置", () => CopyValue(config, "已复制 MCP 配置。")),
-                    Gap(Button("撤销草稿批准", () => { imports.Revoke(); feedback.Text = "已撤销草稿批准。"; }), 0, 8),
-                    Gap(Button("取消", () => dialog.DialogResult = false), 0, 42),
+                panel.Children.Add(Gap(Line(Button("取消", () => dialog.DialogResult = false),
                     Gap(Button("保存设置", () => {
                         try {
                             if (protocol.IsChecked != LinkRegistration.Enabled) LinkRegistration.Set(protocol.IsChecked == true);
-                            model.mcpEnabled = mcp.IsChecked == true;
-                            model.shareSceneSummaries = model.mcpEnabled && list.IsChecked == true;
-                            imports.Revoke();
-                            Changed(); BridgeChanged?.Invoke();
+                            BridgeChanged?.Invoke();
                             dialog.DialogResult = true;
                         } catch (Exception e) { feedback.Text = e.Message; }
                     }, true), 0, 8)), 12));

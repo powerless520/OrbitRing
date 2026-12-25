@@ -78,9 +78,6 @@ internal static class Tests
     private static void CheckImports()
     {
         var settings = new Settings();
-        Check(!settings.mcpEnabled && !settings.shareSceneSummaries, "external permissions default off");
-        var consent = Settings.Load(Json.Write(new Settings { mcpEnabled = true, shareSceneSummaries = true }));
-        Check(consent.mcpEnabled && consent.shareSceneSummaries, "MCP permissions survive local save");
         var sample = File.ReadAllText("Windows/Examples/Scenes/08-learn.json");
         string link = ImportLink.Create(sample);
         var pasted = ImportDraft.Parse("```json\n" + sample + "\n```", settings);
@@ -108,19 +105,10 @@ internal static class Tests
         Check(imported.Wheel.id != wheel.id && imported.Unbound.Single() == "本机", "portable wheel");
         int saves = 0;
         var history = new ImportHistory(settings, next => saves++);
-        string stale = history.Approve(linked);
-        settings.delay++;
-        Invalid(() => history.Apply(stale));
-        history.SettingsChanged();
-        settings.delay--;
-        Invalid(() => history.Apply(stale));
-        var ticket = history.Approve(pasted);
-        Invalid(() => history.Apply("another"));
-        Check(saves == 0 && settings.scenes.Count == 0, "approval has no side effects");
-        history.Apply(ticket);
-        Invalid(() => history.Apply(ticket));
+        Check(saves == 0 && settings.scenes.Count == 0, "preview has no side effects");
+        history.Commit(pasted);
         Check(saves == 1 && settings.scenes.Count == 1 && ImportDraft.Parse(sample, settings).Scene.recipe.name ==
-            pasted.Scene.recipe.name + " (2)", "single use and duplicate naming");
+            pasted.Scene.recipe.name + " (2)", "save a copy and avoid duplicate naming");
         history.Undo();
         Check(settings.scenes.Count == 0 && !history.CanUndo, "undo added scene");
         var original = settings.DefaultProfile.id;
@@ -146,8 +134,8 @@ internal static class Tests
             var scene = linked.Scene;
             Check(scene.recipe.Export() == ImportDraft.Preview(source, model).Scene.recipe.Export(), "same scene via link " + file);
             var history = new ImportHistory(model, _ => {});
-            history.Apply(history.Approve(linked));
-            Check(model.scenes.Count == 1 && model.scenes[0].id == scene.id, "approved scene " + file);
+            history.Commit(linked);
+            Check(model.scenes.Count == 1 && model.scenes[0].id == scene.id, "imported scene " + file);
             var duplicate = ImportDraft.Preview(source, model);
             Check(duplicate.Scene.recipe.name.EndsWith(" (2)") && duplicate.Scene.id != scene.id, "repeat " + file);
             var local = scene.Snapshot();
