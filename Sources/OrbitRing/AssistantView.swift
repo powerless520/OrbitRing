@@ -31,9 +31,9 @@ struct AssistantRequest {
         case .scene:
             lines += [
                 "只返回一份 OrbitRingScene v1 JSON，严格沿用示例字段。name 最多 32 字，text 为手动复制的纯文本，最多 4000 字，可留空。",
-                "steps 包含 1–8 步，每步仅有 kind 和 value 两个字符串。website 用公开 HTTPS 地址，browser 用空串。",
+                "steps 包含 1–32 步，每步仅有 kind 和 value 两个字符串。website 用公开 HTTPS 地址，browser 用空串。",
                 "application 用小写字母开头的代号，最多 32 位，仅小写字母、数字、短横线和下划线，我会在本机绑定。",
-                "wait 为 1–3000 毫秒的数字字符串，合计不超过 5000，末步不能等待。不要添加命令、路径、热键或授权。"
+                "wait 为 1–30000 毫秒的数字字符串，合计不超过 120000，末步不能等待。不要添加命令、路径、热键或授权。"
             ]
         case .wheel, .improve:
             if task == .improve {

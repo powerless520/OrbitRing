@@ -1,0 +1,187 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Forms = System.Windows.Forms;
+using static OrbitRing.DesktopTools;
+
+namespace OrbitRing
+{
+    internal static class CaptureUI
+    {
+        internal static BitmapSource ImageOf(System.Drawing.Bitmap bitmap)
+        {
+            using (var stream = new MemoryStream())
+            {
+                bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png); stream.Position = 0;
+                var result = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                result.Freeze(); return result;
+            }
+        }
+        internal static void Write(BitmapSource image, Stream stream)
+        {
+            var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(image)); png.Save(stream);
+        }
+        internal static void SaveImage(BitmapSource image, bool desktop = false)
+        {
+            string file = "OrbitRing-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".png";
+            if (desktop) file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), file);
+            else
+            {
+                var picker = new Microsoft.Win32.SaveFileDialog { Filter = "PNG 图片|*.png", FileName = file, DefaultExt = ".png" };
+                if (picker.ShowDialog() != true) return;
+                file = picker.FileName;
+            }
+            using (var output = File.Open(file, desktop ? FileMode.CreateNew : FileMode.Create, FileAccess.Write)) Write(image, output);
+        }
+        public static void Finish(BitmapSource image, string action)
+        {
+            switch (action)
+            {
+                case "pin": Pin(image); return;
+                case "ocr": case "translate": Recognize(image, action == "translate"); return;
+                case "edit": Edit(image); return;
+                case "saveAs": SaveImage(image); return;
+                case "desktop": SaveImage(image, true); break;
+                default: Clipboard.SetImage(image); break;
+            }
+            RememberShot(image);
+            Preview(image, action);
+        }
+        private static Window last;
+        private static void Preview(BitmapSource image, string action)
+        {
+            last?.Close();
+            var w = Panel("截图", 345, 244); last = w;
+            w.WindowStyle = WindowStyle.None; w.Topmost = true; w.ShowInTaskbar = false; w.ShowActivated = false;
+            w.ResizeMode = ResizeMode.NoResize;
+            var box = new DockPanel { Margin = new Thickness(10) };
+            w.Content = box;
+            var top = new DockPanel();
+            var close = Btn("×", w.Close); DockPanel.SetDock(close, Dock.Right); top.Children.Add(close);
+            top.Children.Add(new TextBlock { Text = (action == "copy" ? "已复制" : "已存桌面") + "    " + image.PixelWidth + " × " + image.PixelHeight, VerticalAlignment = VerticalAlignment.Center });
+            DockPanel.SetDock(top, Dock.Top); box.Children.Add(top);
+            var buttons = new WrapPanel();
+            buttons.Children.Add(Btn("标注", () => { w.Close(); Edit(image); }));
+            buttons.Children.Add(Btn("贴图", () => { w.Close(); Pin(image); }));
+            buttons.Children.Add(Btn("识字", () => { w.Close(); Recognize(image, false); }));
+            buttons.Children.Add(Btn("另存为", () => { w.Close(); SaveImage(image); }));
+            DockPanel.SetDock(buttons, Dock.Bottom); box.Children.Add(buttons);
+            var view = new Image { Source = image, Cursor = Cursors.Hand };
+            view.MouseLeftButtonUp += (s, e) => { w.Close(); Edit(image); }; box.Children.Add(view);
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+            timer.Tick += (s, e) => w.Close();
+            w.MouseEnter += (s, e) => timer.Stop(); w.MouseLeave += (s, e) => timer.Start();
+            w.Closed += (s, e) => { timer.Stop(); last = null; };
+            var p = Forms.Cursor.Position;
+            var area = Forms.Screen.FromPoint(p).WorkingArea;
+            var dpi = Native.Scale(p.X, p.Y);
+            w.WindowStartupLocation = WindowStartupLocation.Manual;
+            w.Loaded += (s, e) => Native.PlaceOverlay(new System.Windows.Interop.WindowInteropHelper(w).Handle,
+                area.Right - (int)(361 * dpi), area.Bottom - (int)(260 * dpi), (int)(345 * dpi), (int)(244 * dpi));
+            w.Show(); timer.Start();
+        }
+        internal static void Pin(BitmapSource image)
+        {
+            var w = Panel("贴图", 440, 300); w.WindowStyle = WindowStyle.None; w.Topmost = true;
+            w.ResizeMode = ResizeMode.NoResize; w.ShowInTaskbar = false; w.Background = Paint.Dark;
+            var grid = new Grid(); w.Content = grid;
+            var view = new Image { Source = image }; grid.Children.Add(view);
+            double factor = Math.Min(1, Math.Min(600.0 / image.PixelWidth, 500.0 / image.PixelHeight));
+            void Zoom(double delta)
+            {
+                factor = Math.Max(80.0 / Math.Max(image.PixelWidth, image.PixelHeight), Math.Min(8, factor * delta));
+                w.Width = Math.Max(210, image.PixelWidth * factor); w.Height = Math.Max(75, image.PixelHeight * factor);
+            }
+            Zoom(1);
+            var controls = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Background = Paint.White };
+            controls.Children.Add(Btn("−", () => Zoom(.85))); controls.Children.Add(Btn("+", () => Zoom(1.18)));
+            controls.Children.Add(Btn("复制", () => Clipboard.SetImage(image))); controls.Children.Add(Btn("×", w.Close)); grid.Children.Add(controls);
+            w.MouseLeave += (s, e) => controls.Visibility = Visibility.Collapsed;
+            w.MouseEnter += (s, e) => controls.Visibility = Visibility.Visible;
+            view.MouseLeftButtonDown += (s, e) => { if (e.ClickCount == 2) w.Close(); else w.DragMove(); };
+            w.MouseWheel += (s, e) => Zoom(e.Delta > 0 ? 1.12 : 1 / 1.12);
+            view.IsManipulationEnabled = true;
+            view.ManipulationDelta += (s, e) => { Zoom(e.DeltaManipulation.Scale.X); e.Handled = true; };
+            w.Show();
+        }
+        internal static void Edit(BitmapSource image) => new MarkupWindow(image).Show();
+        internal static async void Recognize(BitmapSource image, bool translate)
+        {
+            var w = Panel(translate ? "截图翻译" : "截图识字", 580, 380);
+            var dock = new DockPanel { Margin = new Thickness(15) }; w.Content = dock;
+            var text = new TextBox
+            {
+                Text = "正在使用 Windows 本地文字识别…",
+                IsReadOnly = true,
+                AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap,
+                Padding = new Thickness(9),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            };
+            var bar = new WrapPanel { IsEnabled = false };
+            bar.Children.Add(Btn("复制并关闭", () => { Clipboard.SetText(text.Text); w.Close(); }));
+            bar.Children.Add(Btn("网页翻译…", () =>
+            {
+                if (text.Text.Length > 1800) throw new InvalidOperationException("请先将文本缩短至 1800 字内。");
+                if (MessageBox.Show(w, "把当前文本发送到 Google 翻译？请先移除敏感内容。", "网页翻译", MessageBoxButton.YesNo,
+                    MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                    Open("https://translate.google.com/?sl=auto&tl=zh-CN&text=" + Uri.EscapeDataString(text.Text) + "&op=translate");
+            }));
+            if (translate) bar.Children.Add(new TextBlock { Text = "校对后点击网页翻译", VerticalAlignment = VerticalAlignment.Center });
+            DockPanel.SetDock(bar, Dock.Bottom); dock.Children.Add(bar); dock.Children.Add(text); w.Show();
+            try
+            {
+                var result = await Task.Run(() => ReadText(image));
+                text.Text = string.IsNullOrWhiteSpace(result) ? "未识别到文字，请重新框选。" : result;
+                text.IsReadOnly = false; bar.IsEnabled = !string.IsNullOrWhiteSpace(result);
+            }
+            catch (Exception ex) { text.Text = "无法识别，请检查 Windows 语言包中的 OCR 组件。\n" + ex.GetBaseException().Message; }
+        }
+
+        // Use the system WinRT projection at runtime; builds don't require the Windows UWP SDK.
+        internal static async Task<string> ReadText(BitmapSource image)
+        {
+            var runtime = Assembly.Load("System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
+            Type Win(string type) => Type.GetType("Windows." + type + ", Windows.Foundation, ContentType=WindowsRuntime", true);
+            var asTask = runtime.GetType("System.WindowsRuntimeSystemExtensions").GetMethods().Single(m => m.Name == "AsTask" &&
+                m.IsGenericMethodDefinition && m.GetGenericArguments().Length == 1 && m.GetParameters().Length == 1 &&
+                m.GetParameters()[0].ParameterType.Name == "IAsyncOperation" + (char)96 + "1");
+            async Task<object> Wait(object operation, Type result)
+            {
+                var job = (Task)asTask.MakeGenericMethod(result).Invoke(null, new[] { operation });
+                await job.ConfigureAwait(false);
+                return job.GetType().GetProperty("Result").GetValue(job);
+            }
+            var engine = Win("Media.Ocr.OcrEngine");
+            var ocr = engine.GetMethod("TryCreateFromUserProfileLanguages").Invoke(null, null);
+            if (ocr == null) throw new InvalidOperationException("未安装可用的文字识别语言。");
+            using (var bytes = new MemoryStream())
+            {
+                Write(image, bytes); bytes.Position = 0;
+                var extension = runtime.GetType("System.IO.WindowsRuntimeStreamExtensions");
+                using (var random = (IDisposable)extension.GetMethod("AsRandomAccessStream").Invoke(null, new object[] { bytes }))
+                {
+                    var decoder = Win("Graphics.Imaging.BitmapDecoder");
+                    var fromStream = decoder.GetMethods().Single(m => m.Name == "CreateAsync" && m.GetParameters().Length == 1);
+                    var decoded = await Wait(fromStream.Invoke(null, new object[] { random }), decoder);
+                    var software = Win("Graphics.Imaging.SoftwareBitmap");
+                    using (var pixels = (IDisposable)await Wait(decoder.GetMethod("GetSoftwareBitmapAsync", Type.EmptyTypes).Invoke(decoded, null), software))
+                    {
+                        var output = Win("Media.Ocr.OcrResult");
+                        var result = await Wait(engine.GetMethod("RecognizeAsync").Invoke(ocr, new object[] { pixels }), output);
+                        return (string)output.GetProperty("Text").GetValue(result);
+                    }
+                }
+            }
+        }
+    }
+}

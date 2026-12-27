@@ -109,7 +109,7 @@ struct WorkflowDraft {
     }
 
     mutating func addStep(_ kind: Step.Kind) {
-        guard current.steps.count < 8 else { return }
+        guard current.steps.count < 32 else { return }
         let next = create(kind)
         current.steps.append(next)
     }
@@ -128,7 +128,7 @@ struct WorkflowDraft {
         return true
     }
 
-    var total: Int { current.steps.reduce(0) { $0 + ((try? $1.validate()) ?? 0) } }
+    var total: Int { current.steps.filter(\.enabled).reduce(0) { $0 + ((try? $1.validate(local: true)) ?? 0) } }
 
     var problem: String? {
         func invalid(_ name: String) -> Bool {
@@ -140,6 +140,7 @@ struct WorkflowDraft {
             if invalid(command.name) { return prefix + "请填写 1–48 个字符的动作名称" }
             var total = 0
             for (i, step) in command.steps.enumerated() {
+                if !step.enabled { continue }
                 let at = prefix + "第 \(i+1) 步 · "
                 do { total += try step.validate(local: true) }
                 catch {
@@ -147,13 +148,13 @@ struct WorkflowDraft {
                     case .script, .scriptFile: return at + error.localizedDescription
                     case .website: return at + "请输入完整的 HTTPS 网址"
                     case .application: return at + "应用代号需以小写字母开头，最多 32 位"
-                    case .wait: return at + "等待时长需为 1–3000 的整数"
+                    case .wait: return at + "等待时长需为 1–30000 的整数"
                     default: return at + "请检查参数"
                     }
                 }
-                if total > 5000 { return at + "累计等待超过 5 秒" }
+                if total > 120000 { return at + "累计等待超过 120 秒" }
             }
-            if command.steps.last?.kind == .wait { return prefix + "最后一步不能是等待" }
+            if command.steps.last(where: \.enabled)?.kind == .wait { return prefix + "最后一步不能是等待" }
         }
         do {
             try file.validate(local: true)
@@ -164,7 +165,7 @@ struct WorkflowDraft {
     }
 
     func trialStep(_ index: Int, app: URL?, exists: (String) -> Bool) throws -> InstalledPlugin.Operation {
-        guard current.steps.indices.contains(index) else { throw PluginManifest.Issue.step }
+        guard current.steps.indices.contains(index), current.steps[index].enabled else { throw PluginManifest.Issue.step }
         let step = current.steps[index]
         let bindings = app.flatMap { $0.isFileURL ? [step.value: $0.path] : nil } ?? self.bindings
         return try InstalledPlugin.resolve(step, bindings: bindings, exists: exists)

@@ -167,8 +167,13 @@ fn ordered_workflow_and_terminal_states() {
 
 #[test]
 fn invalid_transitions_stop_before_dispatch() {
-    let next = start(3).advance(0, 0, 3000).advance(1, 0, 0);
-    assert_eq!(next.advance(0, 1, 2000).waited_ms, 5000);
+    let next = start(3).advance(0, 0, 30000).advance(1, 0, 0);
+    let full = Workflow {
+        waited_ms: 120_000,
+        ..next
+    };
+    assert_eq!(next.advance(0, 1, 30000).waited_ms, 60000);
+    assert_eq!(start(32).advance(0, 0, 0).phase, 1);
     for state in [
         Workflow {
             phase: 99,
@@ -176,10 +181,10 @@ fn invalid_transitions_stop_before_dispatch() {
         }
         .advance(3, 0, 0),
         start(0).advance(0, 0, 0),
-        start(9).advance(0, 0, 0),
+        start(33).advance(0, 0, 0),
         start(2).advance(1, 0, 0),
-        start(2).advance(0, 0, 3001),
-        next.advance(0, 1, 2001),
+        start(2).advance(0, 0, 30001),
+        full.advance(0, 1, 1),
         next.advance(1, 0, 0),
         next.advance(0, 1, 0).advance(0, 1, 0),
         next.advance(0, 1, 0).advance(1, 1, 1),

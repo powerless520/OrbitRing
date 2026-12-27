@@ -20,7 +20,7 @@ enum AccessState: Equatable {
         }
     }
 }
-enum Page { case wheel, profiles, scenes, assistant, tools, appearance, preferences }
+enum Page { case wheel, profiles, scenes, scripts, assistant, tools, appearance, preferences }
 
 @MainActor
 final class AppModel: ObservableObject {

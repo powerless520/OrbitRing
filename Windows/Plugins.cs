@@ -12,17 +12,61 @@ using System.Xml;
 
 namespace OrbitRing
 {
+    internal static class StepLimits
+    {
+        internal const int Count = 32, Delay = 30000, Total = 120000, Parallel = 4;
+        internal const int DefaultTimeout = 30, MaxTimeout = 600;
+        internal static int ScriptSeconds(int seconds)
+        {
+            if (seconds < 0 || seconds > MaxTimeout) throw new InvalidDataException("脚本超时需为 1–600 秒。");
+            return seconds == 0 ? DefaultTimeout : seconds;
+        }
+    }
+
     [DataContract]
     internal sealed class PluginStep
     {
         [DataMember] public string kind = null;
         [DataMember] public string value = null;
+        [DataMember(EmitDefaultValue = false)] public bool disabled;
+        [DataMember(EmitDefaultValue = false)] public int timeoutSeconds;
+        [DataMember(EmitDefaultValue = false)] public FailureMode failure;
+        [DataMember(EmitDefaultValue = false)] public int retries;
+        [DataMember(EmitDefaultValue = false)] public ScriptOptions options;
+        [DataMember(EmitDefaultValue = false)] public string node, after, match;
+        [DataMember(EmitDefaultValue = false)] public StepCondition condition;
+        [DataMember(EmitDefaultValue = false)] public bool passOutput;
+        internal bool ScriptAction => IsScript || kind == LocalScript.Reference;
+        internal bool Linked => node != null || after != null || match != null || passOutput || condition != StepCondition.Completed;
+        internal bool CustomFailure => failure != FailureMode.Stop || retries != 0;
+        internal string FailureLabel => failure == FailureMode.Continue ? "失败时继续" :
+            failure == FailureMode.Ask ? "失败时询问" : failure == FailureMode.Retry ?
+            "自动重试 " + retries + " 次" : "失败时停止";
+        internal void ValidateFailure()
+        {
+            if (!Enum.IsDefined(typeof(FailureMode), failure) || (kind == "wait" && CustomFailure) ||
+                (failure == FailureMode.Retry ? retries < 1 || retries > 5 : retries != 0))
+                throw new InvalidDataException("失败处理设置无效，自动重试可选 1–5 次。");
+        }
+        internal PluginStep Copy()
+        {
+            var copy = (PluginStep)MemberwiseClone();
+            copy.node = null;
+            copy.options = options?.Clone();
+            return copy;
+        }
 
         public bool IsApp => kind == "application" || kind == "projectApp";
         public bool IsScript => kind == "script" || kind == "scriptFile";
         public bool UsesProject => kind == "projectApp" || kind == "projectFolder" || kind == "projectTerminal";
         public int Validate(bool local = false)
         {
+            ValidateFailure();
+            if (options != null && (!local || !IsScript)) throw new InvalidDataException("脚本参数仅限本机。");
+            options?.Validate();
+            if ((disabled && !local) || (timeoutSeconds != 0 && (!local || !IsScript)))
+                throw new InvalidDataException("本机步骤设置无效。");
+            StepLimits.ScriptSeconds(timeoutSeconds);
             if (local && kind == "script") {
                 if (string.IsNullOrWhiteSpace(value) || Encoding.UTF8.GetByteCount(value) > 16384 ||
                     Plugin.Unsafe(value.Replace("\r", "").Replace("\n", "").Replace("\t", "")))
@@ -32,7 +76,7 @@ namespace OrbitRing
             if (value == null || Encoding.UTF8.GetByteCount(value) > 2048 || Plugin.Unsafe(value))
                 throw new InvalidDataException("步骤内容为空、过长或包含控制字符。");
             switch (kind) {
-                case "scriptFile" when local && value.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase) &&
+                case "scriptFile" when local && value.EndsWith(options?.python == true ? ".py" : ".ps1", StringComparison.OrdinalIgnoreCase) &&
                     Regex.IsMatch(value, @"^[A-Za-z]:\\"): return 0;
                 case "projectFolder" when local && value == "":
                 case "projectTerminal" when local && value == "": return 0;
@@ -46,8 +90,8 @@ namespace OrbitRing
                 case "folder": if (Sector.CommonPath(value)) return 0; break;
                 case "application": if (Plugin.Token(value)) return 0; break;
                 case "wait":
-                    if (Regex.IsMatch(value, @"\A[1-9][0-9]{0,3}\z") &&
-                        int.TryParse(value, out int delay) && delay <= 3000) return delay;
+                    if (Regex.IsMatch(value, @"\A[1-9][0-9]{0,4}\z") &&
+                        int.TryParse(value, out int delay) && delay <= StepLimits.Delay) return delay;
                     break;
             }
             throw new InvalidDataException("不支持的步骤或参数。请检查 " + kind);
@@ -55,10 +99,12 @@ namespace OrbitRing
 
         public string Summary {
             get {
-                if (IsScript) return "本机脚本 · " + (kind == "script" ? "PowerShell" : value);
+                if (disabled) return "已停用 · " + (Sector.Titles.TryGetValue(kind, out var caption) ? caption : kind);
+                if (IsScript) return "本机脚本 · " + (kind == "script" ? (options?.python == true ? "Python" : "PowerShell") : value);
                 if (UsesProject) return kind == "projectApp" ? "打开项目 · " + value :
                     kind == "projectFolder" ? "打开项目目录" : "在项目目录打开终端";
                 if (kind == "wait") return "等待 " + value + " 毫秒";
+                if (kind == LocalScript.Reference) return "运行本机脚本";
                 if (kind == "application") return "本机应用 · " + value;
                 if (kind == "browser") return "打开默认浏览器";
                 if (kind == "folder" || kind == "terminal") {
@@ -76,6 +122,13 @@ namespace OrbitRing
         public string Kind { get; }
         public string Target { get; }
         public int Delay { get; }
+        internal int? EditorIndex { get; set; }
+
+        internal PluginOperation(Guid scriptId)
+        {
+            Kind = LocalScript.Reference;
+            Target = scriptId.ToString();
+        }
 
         public PluginOperation(PluginStep step, Func<string, string> binding, Func<string, bool> exists, bool local = false)
         {
@@ -134,7 +187,8 @@ namespace OrbitRing
         }
         public IEnumerable<string> Slots => commands.SelectMany(c => c.steps)
             .Where(s => s.IsApp).Select(s => s.value).Distinct();
-        public bool LocalOnly => commands?.Any(c => c?.steps?.Any(s => s != null && (s.IsScript || s.UsesProject)) == true) == true;
+        public bool LocalOnly => commands?.Any(c => c?.steps?.Any(s => s != null &&
+            (s.IsScript || s.UsesProject || s.disabled || s.timeoutSeconds != 0 || s.CustomFailure || s.Linked || s.options != null)) == true) == true;
 
         [DataContract]
         private sealed class PlanRequest
@@ -153,14 +207,14 @@ namespace OrbitRing
             Validate(true);
             var command = commands.FirstOrDefault(c => c.id == commandID);
             if (command == null) throw new InvalidDataException("找不到此插件动作，请重新绑定。");
-            return command.steps;
+            return command.steps.Where(s => !s.disabled).ToList();
         }
 
         public void Validate() => Validate(false);
 
         public void Validate(bool local)
         {
-            if (LocalOnly && !local) throw new InvalidDataException("本机项目和脚本无法导出为插件 v1。");
+            if (LocalOnly && !local) throw new InvalidDataException("含本机步骤或自定义失败策略，无法导出为插件 v1。");
             if (RustCore.Enabled && !LocalOnly) {
                 RustCore.Config(RustCore.ConfigOp.EncodePlugin, Json.Write(this));
                 return;
@@ -171,11 +225,14 @@ namespace OrbitRing
             var ids = new HashSet<string>();
             foreach (var command in commands) {
                 if (command == null || !Token(command.id) || !ids.Add(command.id) || !Caption(command.name) ||
-                    command.steps == null || command.steps.Count < 1 || command.steps.Count > 8 ||
-                    command.steps.Any(s => s == null)) throw new InvalidDataException("动作标识须唯一，每个动作支持 1–8 步。");
-                int delay = command.steps.Sum(step => step.Validate(local));
-                if (delay > 5000 || command.steps.Last().kind == "wait")
-                    throw new InvalidDataException("每个动作最多等待 5 秒，不能以等待结束。");
+                    command.steps == null || command.steps.Count < 1 || command.steps.Count > StepLimits.Count ||
+                    command.steps.Any(s => s == null)) throw new InvalidDataException("动作标识须唯一，每个动作支持 1–32 步。");
+                StepGraph.Validate(command.steps);
+                var active = command.steps.Where(s => !s.disabled).ToList();
+                if (active.Count == 0) throw new InvalidDataException("每个动作至少启用一步。");
+                int delay = active.Sum(step => step.Validate(local));
+                if (delay > StepLimits.Total || active.Last().kind == "wait")
+                    throw new InvalidDataException("每个动作最多等待 120 秒，不能以等待结束。");
             }
         }
 
@@ -227,7 +284,7 @@ namespace OrbitRing
 
         public byte[] Export()
         {
-            if (LocalOnly) throw new InvalidDataException("含本机项目或脚本，无法导出为插件 v1。");
+            if (LocalOnly) throw new InvalidDataException("含本机步骤或自定义失败策略，无法导出为插件 v1。");
             if (RustCore.Enabled) return RustCore.Config(RustCore.ConfigOp.EncodePlugin, Json.Write(this));
             Validate();
             var bytes = Json.Write(this);
@@ -311,7 +368,7 @@ namespace OrbitRing
         internal static async Task ExecuteAsync(IReadOnlyList<PluginOperation> steps, Func<Sector, Task> dispatch,
             CancellationToken token, int startingAt = 0, Action<int> onStep = null)
         {
-            if (steps.Count < 1 || steps.Count > 8) throw new InvalidDataException("工作流步骤数量无效。");
+            if (steps.Count < 1 || steps.Count > StepLimits.Count) throw new InvalidDataException("工作流步骤数量无效。");
             var state = new RustCore.Workflow { Count = (uint)steps.Count };
             while (state.Index < state.Count) {
                 uint index = state.Index;
@@ -336,7 +393,7 @@ namespace OrbitRing
                     throw;
                 } catch (Exception ex) {
                     if (RustCore.Enabled) state = RustCore.Advance(state, RustCore.Event.Failure, index);
-                    throw new InvalidOperationException("第 " + (startingAt + (int)state.Index + 1) + " 步失败 · " + ex.Message, ex);
+                    throw new InvalidOperationException("第 " + ((item.EditorIndex ?? (startingAt + (int)state.Index)) + 1) + " 步失败 · " + ex.Message, ex);
                 }
                 if (!RustCore.Enabled) { state.Index++; continue; }
                 state = RustCore.Advance(state, RustCore.Event.Success, index);

@@ -17,7 +17,7 @@ namespace OrbitRing
         private SceneCheck lastCheck;
         private bool checking;
         internal bool SceneRunning => runningScene != null;
-        internal Func<Sector, IntPtr, string, bool, CancellationToken, Task<bool>> DispatchSceneStep = SceneLaunch.Open;
+        internal Func<Sector, IntPtr, string, bool, bool, CancellationToken, Task<bool>> DispatchSceneStep = SceneLaunch.Open;
         internal SceneHotkeys Hotkeys { get; set; }
         internal bool SceneBlocked => modal || previewing || !IsEnabled;
         internal void ShowScenes()
@@ -91,7 +91,7 @@ namespace OrbitRing
                 item.Height = 54;
                 var details = new StackPanel();
                 details.Children.Add(FixedLabel(scene.recipe.name, 185, 14, scene == current ? Paint.Accent : Paint.Dark, true));
-                details.Children.Add(Gap(Label(scene.recipe.steps.Count + " 步" +
+                details.Children.Add(Gap(Label(SceneFlow.Labels[(int)scene.executionMode] + " · " + scene.recipe.steps.Count + " 步" +
                     (scene.shortcut == 0 ? "" : "    ·    " + Scene.ShortcutName(scene.shortcut)), 11, Paint.Muted), 2));
                 item.Content = details;
                 if (scene == current) {
@@ -134,7 +134,8 @@ namespace OrbitRing
             var r = current.recipe;
             bool running = runningScene == current.id;
             var report = lastCheck?.SceneId == current.id ? lastCheck : null;
-            int missing = r.Slots.Count(slot => !current.bindings.TryGetValue(slot, out string file) || !File.Exists(file));
+            int missing = r.steps.Where(s => !s.disabled && s.IsApp).Select(s => s.value).Distinct()
+                .Count(slot => !current.bindings.TryGetValue(slot, out string file) || !File.Exists(file));
             if (missing > 0 && report?.Issues.Count == 0) report = null;
             var run = running ? Button("停止场景", StopPlugin, true)
                 : Button("运行场景", () => RunScene(current.id, IntPtr.Zero), true);
@@ -151,7 +152,12 @@ namespace OrbitRing
             string key = Scene.ShortcutName(current.shortcut);
             if (current.shortcut > 0 && Hotkeys != null && !Hotkeys.Active(current))
                 key += model.paused ? "（已暂停）" : "（被占用，请编辑更换）";
-            panel.Children.Add(Gap(Body("快捷键  " + key + "     ·     " + r.steps.Count + " 个步骤", 13), 8));
+            panel.Children.Add(Gap(Body("快捷键  " + key + "     ·     " + r.steps.Count + " 个步骤     ·     " +
+                SceneFlow.Labels[(int)current.executionMode] + "执行", 13), 8));
+            if (current.executionMode != SceneMode.Serial)
+                panel.Children.Add(Gap(Body(SceneFlow.Description(current.executionMode, current.prefill)), 4));
+            if (r.HasScripts)
+                panel.Children.Add(Gap(Body("仅本机使用。运行前统一确认脚本，每个脚本单独执行，失败时按该步骤的设置处理。"), 4));
             if (r.Slots.Any()) {
                 string behavior = current.reuseApps ? "优先切换到已打开的应用窗口" : "每次请求启动应用";
                 panel.Children.Add(Gap(Body(behavior + (current.prefill ? "，预填末步会新开。" : "。")), 4));
@@ -167,13 +173,23 @@ namespace OrbitRing
             foreach (var step in r.steps) {
                 string summary = step.Summary;
                 var row = Line(FixedLabel((++index).ToString("00"), 42, 14, Paint.Accent, true));
-                if (step.kind == "application") {
+                if (step.disabled) {
+                    row.Children.Add(FixedLabel("已停用   /   " + summary, 530, 13, Paint.Muted));
+                } else if (step.kind == LocalScript.Reference) {
+                    var script = model.scripts.Find(s => s.id == step.value);
+                    row.Children.Add(FixedLabel("运行脚本   /   " + (script == null ? "待绑定" : script.name +
+                        (script.enabled ? "" : "（已停用）")), 440));
+                    row.Children.Add(Button("脚本管理", () => ShowScripts(step.value)));
+                } else if (step.kind == "application") {
                     bool ready = current.bindings.TryGetValue(step.value, out var path) && File.Exists(path);
                     row.Children.Add(FixedLabel(summary + "   /   " + (ready ? path : path == null ? "待绑定" : "原应用已找不到"), 440));
                     var choose = Button(ready ? "更换应用" : "选择应用", () => BindSceneApp(current, step.value));
                     EnableTool(choose, !running);
                     row.Children.Add(choose);
                 } else row.Children.Add(FixedLabel(summary, 538, 13));
+                if (step.CustomFailure && !step.disabled)
+                    panel.Children.Add(Gap(Label("第 " + index + " 步   ·   " + step.FailureLabel, 12, Paint.Accent), 10));
+                if (step.after != null) panel.Children.Add(Gap(Body("依赖  ·  " + StepGraph.Caption(step, r.steps)), 5));
                 if (report != null && report.Issues.TryGetValue(index, out string issue)) {
                     var details = new StackPanel();
                     details.Children.Add(row);
@@ -197,12 +213,16 @@ namespace OrbitRing
             }
             var assign = Button("绑定当前分区", () => AssignScene(current), true);
             EnableTool(assign, missing == 0 && !running);
-            panel.Children.Add(Gap(Line(assign,
-                Gap(Button("复制场景 JSON", () => {
+            var actions = Line(assign);
+            if (!r.LocalOnly) {
+                actions.Children.Add(Gap(Button("复制场景 JSON", () => {
                     if (Confirm("复制内容包含全部网址和文本模板。请先确认没有私人信息。"))
                         CopyValue(r.Export(), "场景已复制，不含本机应用路径或快捷键。");
-                }), 0, 8), Gap(Button("复制导入链接", () => CopyImportLink(() => ImportLink.ForScene(r))), 0, 8),
-                Gap(Button("AI 助手", ShowAssistant), 0, 8)), 16));
+                }), 0, 8));
+                actions.Children.Add(Gap(Button("复制导入链接", () => CopyImportLink(() => ImportLink.ForScene(r))), 0, 8));
+            } else actions.Children.Add(Gap(Label("含本机步骤或自定义失败策略，仅本机使用", 12, Paint.Muted), 0, 12));
+            actions.Children.Add(Gap(Button("AI 助手", ShowAssistant), 0, 8));
+            panel.Children.Add(Gap(actions, 16));
             panel.Children.Add(Gap(Body("当前分区  ·  " + model.Active.name + "  /  " +
                 (group == null ? "" : group.Label + "  /  ") + Items[selected].Label), 8));
             Note(running && checking ? "正在检查本机配置，尚未运行任何步骤。" :
@@ -259,8 +279,11 @@ namespace OrbitRing
             if (current == null) { Note("请先选择有效场景。"); return; }
             workflow = new CancellationTokenSource();
             Process launched = null;
+            var prepared = new System.Collections.Generic.Dictionary<string, WorkflowScript>();
             string result = null;
             string copyText = null;
+            var token = workflow.Token;
+            var recovery = new StepRecovery(error => PromptFailure(this, error, true, token));
             try {
                 var scene = current.Snapshot();
                 string terminal = model.terminalPath;
@@ -268,12 +291,21 @@ namespace OrbitRing
                 checking = true;
                 runningScene = scene.id;
                 if (page == Page.Scenes) Render();
-                var token = workflow.Token;
-                var report = await Task.Run(() => new SceneCheck(scene, File.Exists,
-                    step => SceneLaunch.CheckDestination(step, terminal), token), token);
+                var library = model.scripts.ToArray();
+                string Inspect(PluginOperation step)
+                {
+                    if (step.Kind != LocalScript.Reference) return SceneLaunch.CheckDestination(step, terminal);
+                    try {
+                        var script = LocalScript.Resolve(library, step.Target);
+                        if (!prepared.ContainsKey(script.id))
+                            prepared.Add(script.id, new WorkflowScript(script.Source, script.directory));
+                        return null;
+                    } catch (Exception e) { return e.Message; }
+                }
+                var report = await Task.Run(() => new SceneCheck(scene, File.Exists, Inspect, token), token);
                 token.ThrowIfCancellationRequested();
                 checking = false;
-                if (terminal != model.terminalPath && scene.recipe.steps.Any(s => s.kind == "terminal")) {
+                if (terminal != model.terminalPath && scene.recipe.steps.Any(s => !s.disabled && s.kind == "terminal")) {
                     result = "检查期间终端设置已更改，未运行任何步骤。请重试。";
                     return;
                 }
@@ -288,21 +320,54 @@ namespace OrbitRing
                     return;
                 }
                 var plan = report.Plan();
-                var pending = new System.Collections.Generic.List<int>();
-                int step = 0;
-                int remaining = plan.Count(step => step.Delay == 0);
-                await PluginFlow.ExecuteAsync(plan, async item => {
-                    if (--remaining == 0 && scene.prefill && item.kind == "application")
-                        launched = Process.Start(new ProcessStartInfo(item.target) { UseShellExecute = false });
-                    else if (!await DispatchSceneStep(item, original, terminal, scene.reuseApps, token))
-                        pending.Add(step);
-                }, token, onStep: index => {
-                    step = index + 1;
-                    Note("运行中  ·  " + scene.recipe.name + "  ·  " + step + " / " + plan.Count +
-                        "  ·  " + scene.recipe.steps[index].Summary);
+                int Row(int i) => plan[i].EditorIndex ?? i;
+                if (prepared.Count > 0) {
+                    foreach (var pair in prepared) {
+                        token.ThrowIfCancellationRequested();
+                        CollectParameters(this, pair.Value, LocalScript.Resolve(library, pair.Key).name, original);
+                    }
+                    string preview = string.Join("\n\n", plan.Select((step, index) => step.Kind != LocalScript.Reference ? null :
+                        "第 " + (Row(index) + 1) + " 步 · " + LocalScript.Resolve(library, step.Target).name +
+                        "   ·   " + FailurePreview(scene.recipe.steps[Row(index)]) + "   " +
+                        StepGraph.Caption(scene.recipe.steps[Row(index)], scene.recipe.steps) +
+                        "\n" + prepared[step.Target].Preview).Where(value => value != null));
+                    if (!ConfirmScripts(this, preview)) { result = "已取消，未执行任何步骤。"; return; }
+                    token.ThrowIfCancellationRequested();
+                }
+                var pending = new System.Collections.Generic.SortedSet<int>();
+                var graph = new StepGraph();
+                async Task Dispatch(int index, Sector item, bool concurrent)
+                {
+                    if (item.kind == LocalScript.Reference) {
+                        try { scriptResults[item.target] = await prepared[item.target].Run(token); }
+                        catch (Exception e) { scriptResults[item.target] = e.Message; throw; }
+                    } else if (index == plan.Count - 1 && scene.prefill && item.kind == "application")
+                        launched = await Native.LaunchForPrefill(item.target, token);
+                    else if (!await DispatchSceneStep(item, original, terminal, scene.reuseApps, concurrent, token))
+                        pending.Add(Row(index) + 1);
+                }
+                await SceneFlow.ExecuteAsync(scene, plan, async (index, item, concurrent) => {
+                    int row = Row(index);
+                    var step = scene.recipe.steps[row];
+                    if (!graph.Allows(step, row, out var input)) return;
+                    WorkflowScript runner = item.kind == LocalScript.Reference ? prepared[item.target] : null;
+                    if (runner != null) {
+                        runner.Values.Remove("ORBIT_INPUT");
+                        if (input != null) runner.Values["ORBIT_INPUT"] = input;
+                    }
+                    string name = item.kind == LocalScript.Reference ? LocalScript.Resolve(library, item.target).name :
+                        item.kind == "application" ? Path.GetFileName(item.target) : step.Summary;
+                    bool ok = await recovery.Run(step, row, name, () => Dispatch(index, item, concurrent), token,
+                        attempt => Note("正在重试第 " + (row + 1) + " 步   ·   第 " + attempt + " 次尝试"));
+                    graph.Record(step, ok, runner?.Output);
+                }, token, (first, last) => {
+                    first = Row(first); last = Row(last);
+                    string range = first == last ? (first + 1).ToString() : (first + 1) + "–" + (last + 1);
+                    Note("运行中  ·  " + scene.recipe.name + "  ·  " + range + " / " + scene.recipe.steps.Count +
+                        "  ·  " + (first == last ? scene.recipe.steps[first].Summary : "并行启动"));
                 });
                 token.ThrowIfCancellationRequested();
-                if (scene.prefill) {
+                if (scene.prefill && launched != null && !recovery.Skipped.Contains(Row(plan.Count - 1) + 1)) {
                     Note("正在等待新应用的空白输入框…");
                     bool filled = launched != null && await ScenePrefill.TryFill(launched, plan.Last().Target,
                         scene.recipe.text, token);
@@ -313,11 +378,18 @@ namespace OrbitRing
                 } else result = "场景已完成  ·  " + scene.recipe.name;
                 if (pending.Count != 0) result = "已请求打开，未能确认第 " + string.Join("、", pending) + " 步的窗口。"
                     + (copyText != null || scene.prefill ? "  " + result : "  ·  " + scene.recipe.name);
-            } catch (OperationCanceledException) { result = checking ? "检查已停止，未运行任何步骤。" : "场景已停止。"; }
+                if (recovery.Skipped.Count != 0) result = "第 " + string.Join("、", recovery.Skipped) +
+                    " 步失败，已跳过。  " + (scene.prefill && launched == null ? "未预填文本。" : result);
+                if (graph.Omitted.Count > 0) result = "条件未满足，跳过第 " + string.Join("、", graph.Omitted) + " 步。 " + result;
+            } catch (OperationCanceledException) {
+                result = recovery.StoppedAt != null ? "第 " + recovery.StoppedAt.Number + " 步失败，场景已停止。" :
+                    checking ? "检查已停止，未运行任何步骤。" : "场景已停止。";
+            }
               catch (Exception e) { MessageBox.Show(e.Message, "场景未完成", MessageBoxButton.OK, MessageBoxImage.Warning); }
             finally {
+                foreach (var script in prepared.Values) script.Dispose();
                 launched?.Dispose(); workflow.Dispose(); workflow = null; runningScene = null; checking = false;
-                if (!Exiting && page == Page.Scenes) Render();
+                if (!Exiting && (page == Page.Scenes || page == Page.Scripts)) Render();
                 if (copyText != null) CopyValue(copyText, result);
                 else if (result != null) Note(result);
             }

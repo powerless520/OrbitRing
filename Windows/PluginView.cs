@@ -19,7 +19,7 @@ namespace OrbitRing
 
         internal void StopPlugin() { workflow?.Cancel(); }
 
-        internal async void RunPlugin(string reference)
+        internal async void RunPlugin(string reference, IntPtr original = default)
         {
             if (PluginRunning) { Note("已有工作流正在运行。"); return; }
             try {
@@ -30,8 +30,8 @@ namespace OrbitRing
                 if (index < 0) throw new InvalidDataException("插件动作不可用，请重新绑定。");
                 var draft = new WorkflowDraft(entry.manifest, entry);
                 draft.Select(index);
-                await ExecuteWorkflow(this, draft, null, null, false, progress => Note(progress.Split('\n').FirstOrDefault(line => line.StartsWith("执行中")) ?? "正在运行工作流…"));
-                Note("工作流已完成");
+                var result = await ExecuteWorkflow(this, draft, null, null, false, progress => Note(progress.Split('\n').FirstOrDefault(line => line.StartsWith("执行中")) ?? "正在运行工作流…"), original);
+                Note(result.Split('\n').FirstOrDefault(line => line.StartsWith("工作流结束，")) ?? "工作流已完成");
             } catch (OperationCanceledException) { Note("工作流已停止"); }
             catch (Exception ex) {
                 MessageBox.Show(ex.Message, "工作流未完成", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -156,7 +156,8 @@ namespace OrbitRing
                 card.Children.Add(Line(title, assign));
                 int step = 0;
                 foreach (var action in command.steps)
-                    card.Children.Add(Gap(Body((++step).ToString("00") + "      " + action.Summary, 13), 6));
+                    card.Children.Add(Gap(Body((++step).ToString("00") + "      " + action.Summary +
+                        (action.CustomFailure && !action.disabled ? "   ·   " + action.FailureLabel : ""), 13), 6));
                 actions.Children.Add(Gap(new Border { Background = Paint.Ink("#F6F6FC"), CornerRadius = new CornerRadius(12),
                     Padding = new Thickness(17, 13, 16, 15), Child = card }, 13));
             }
@@ -244,7 +245,7 @@ namespace OrbitRing
 
         private void ExportPlugin(Plugin plugin)
         {
-            if (plugin.LocalOnly) { Note("含本机项目或脚本，无法导出为插件 v1。"); return; }
+            if (plugin.LocalOnly) { Note("含本机步骤或自定义失败策略，无法导出为插件 v1。"); return; }
             modal = true;
             try {
                 var picker = new SaveFileDialog { FileName = plugin.id + ".plugin.json", Filter = "OrbitRing 插件|*.json" };

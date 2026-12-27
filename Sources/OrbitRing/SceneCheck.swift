@@ -36,13 +36,14 @@ struct SceneCheck {
     @MainActor
     static func inspect(_ scene: SavedScene, terminalID: String, prefill: ScenePrefill = .live) async throws -> SceneCheck {
         try Task.checkCancellation()
-        try scene.recipe.validate()
+        try scene.recipe.checkLocal()
         guard scene.validPrefill else { throw SceneRecipe.Issue.prefill }
         let paths = Set(scene.recipe.slots.compactMap { scene.bindings[$0] })
         let installed = await Task.detached(priority: .userInitiated) { paths.filter(isApplication) }.value
         var issues: [Int: Problem] = [:]
         var operations: [InstalledPlugin.Operation] = []
         for (index, step) in scene.recipe.steps.enumerated() {
+            if !step.enabled { continue }
             try Task.checkCancellation()
             let operation: InstalledPlugin.Operation
             do {
@@ -52,7 +53,12 @@ struct SceneCheck {
                 continue
             }
             switch operation {
-            case .local: throw PluginManifest.Issue.localOnly
+            case .local:
+                guard step.kind == .script else { throw PluginManifest.Issue.localOnly }
+                guard let item = ScriptShelf.shared.find(step.value), item.enabled else {
+                    throw WorkflowFailure("第 \(index+1) 步的脚本已停用或不存在。")
+                }
+                _ = try item.prepared()
             case .open(.folder, let path), .open(.terminal, let path):
                 let terminal = step.kind == .terminal
                 let action = RingAction(kind: terminal ? .terminal : .folder, target: path,
@@ -66,7 +72,7 @@ struct SceneCheck {
                 do { _ = try await BrowserCatalog.resolve(RingAction(kind: .browser)) }
                 catch { issues[index + 1] = .browser }
             case .open(.application, let path):
-                if scene.delivery == .prefill, index + 1 == scene.recipe.steps.count {
+                if scene.delivery == .prefill, index == scene.recipe.steps.lastIndex(where: \.enabled) {
                     issues[index + 1] = prefill.problem(path)
                 }
             case .open(.website, _), .delay:

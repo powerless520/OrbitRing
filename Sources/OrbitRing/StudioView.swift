@@ -13,6 +13,8 @@ struct StudioView: View {
                 ProfilesView(model: model)
             } else if model.page == .scenes {
                 SceneCenter(model: model, library: model.plugins)
+            } else if model.page == .scripts {
+                ScriptCenter(model: model)
             } else if model.page == .assistant {
                 AssistantView(model: model)
             } else if model.page == .tools {
@@ -100,6 +102,7 @@ struct StudioView: View {
                 tab(.wheel, "轮盘编辑", icon: "circle.grid.2x2")
                 tab(.profiles, "轮盘方案", icon: "square.stack")
                 tab(.scenes, "场景", icon: "play.rectangle")
+                tab(.scripts, "脚本", icon: "terminal")
                 tab(.tools, "效率工具", icon: "tray.2")
                 tab(.appearance, "外观动效", icon: "paintpalette")
                 tab(.preferences, "偏好设置", icon: "slider.horizontal.3")
@@ -113,7 +116,7 @@ struct StudioView: View {
         let chosen = page == model.page
         return Button {
             NSApp.keyWindow?.makeFirstResponder(nil)
-            if page != .wheel && page != .scenes && model.parent != nil { model.exitGroup() }
+            if page != .wheel && page != .scenes && page != .scripts && model.parent != nil { model.exitGroup() }
             model.page = page
         } label: {
             HStack(spacing: 6) {
@@ -121,7 +124,7 @@ struct StudioView: View {
                 Text(label)
             }
             .font(.system(size: 13, weight: .semibold))
-            .frame(width: page == .scenes ? 61 : 90, height: 30)
+            .frame(width: page == .scenes || page == .scripts ? 56 : 82, height: 30)
             .foregroundStyle(chosen ? Color.ink : Color.secondaryInk)
             .background {
                 if chosen {

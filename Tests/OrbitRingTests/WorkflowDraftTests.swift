@@ -110,10 +110,10 @@ final class WorkflowDraftTests: XCTestCase {
         XCTAssertEqual(draft.file.commands.count, 12)
         XCTAssertEqual(draft.selected, 11)
         XCTAssertEqual(Set(draft.file.commands.map(\.id)).count, 12)
-        for _ in 0..<12 { draft.addStep(.browser) }
-        XCTAssertEqual(draft.current.steps.count, 8)
+        for _ in 0..<34 { draft.addStep(.browser) }
+        XCTAssertEqual(draft.current.steps.count, 32)
         XCTAssertNil(draft.problem)
-        for _ in 0..<12 { draft.removeStep(0) }
+        for _ in 0..<34 { draft.removeStep(0) }
         XCTAssertEqual(draft.current.steps.count, 1)
         for _ in 0..<15 { draft.removeCommand() }
         XCTAssertEqual(draft.file.commands.count, 1)
@@ -146,13 +146,14 @@ final class WorkflowDraftTests: XCTestCase {
         XCTAssertNil(draft.problem)
         draft.addStep(.wait)
         XCTAssertTrue(draft.problem?.contains("最后一步") == true)
-        draft.current.steps[2].value = "3000"
+        draft.current.steps[2].value = "30000"
         draft.addStep(.wait)
-        draft.current.steps[3].value = "2001"
+        draft.current.steps[3].value = "30000"
+        for _ in 0..<3 { draft.current.steps.append(.init(kind: .wait, value: "20001")) }
         draft.addStep(.browser)
         XCTAssertTrue(draft.problem?.contains("累计等待") == true)
-        draft.current.steps[3].value = "2000"
-        XCTAssertEqual(draft.total, 5000)
+        draft.current.steps[3].value = "29997"
+        XCTAssertEqual(draft.total, 120000)
         XCTAssertNil(draft.problem)
         draft.current.steps[3].value = "030"
         XCTAssertTrue(draft.problem?.contains("第 4 步") == true)

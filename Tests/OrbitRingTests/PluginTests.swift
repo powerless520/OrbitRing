@@ -109,7 +109,7 @@ final class PluginTests: XCTestCase {
             XCTAssertThrowsError(try PluginManifest.Step(kind: .folder, value: path).validate())
             XCTAssertThrowsError(try PluginManifest.Step(kind: .application, value: path).validate())
         }
-        for delay in ["0", "-1", "1.5", "3001", "0100", "200ms"] {
+        for delay in ["0", "-1", "1.5", "30001", "0100", "200ms"] {
             XCTAssertThrowsError(try PluginManifest.Step(kind: .wait, value: delay).validate())
         }
         XCTAssertEqual(try PluginManifest.Step(kind: .wait, value: "3000").validate(), 3000)
@@ -120,8 +120,8 @@ final class PluginTests: XCTestCase {
     func testRejectsTooManyStepsDuplicateCommandsAndTrailingWait() throws {
         typealias Step = PluginManifest.Step
         let folder = Step(kind: .folder, value: "~")
-        let wait = Step(kind: .wait, value: "3000")
-        for steps in [[], [folder, wait], [wait, wait, folder], Array(repeating: folder, count: 9)] {
+        let wait = Step(kind: .wait, value: "30000")
+        for steps in [[], [folder, wait], [wait, wait, wait, wait, wait, folder], Array(repeating: folder, count: 33)] {
             let command = PluginManifest.Command(id: "start", name: "Start", steps: steps)
             let file = PluginManifest(format: "OrbitRingPlugin", version: 1, id: "local.test", name: "Test",
                                       revision: 1, commands: [command])

@@ -175,8 +175,8 @@ final class SceneRecipeTests: XCTestCase {
         var invalid = sample
         invalid.steps[1].value = "/Applications/Editor.app"
         XCTAssertThrowsError(try invalid.encoded())
-        invalid.steps = [.init(kind: .wait, value: "3000"), .init(kind: .wait, value: "2001"),
-                         .init(kind: .browser, value: "")]
+        invalid.steps = Array(repeating: .init(kind: .wait, value: "30000"), count: 5)
+            + [.init(kind: .browser, value: "")]
         XCTAssertThrowsError(try invalid.encoded())
         XCTAssertThrowsError(try PortableImport.preview(PortableImport.prefix + "_w", config: Configuration()))
     }

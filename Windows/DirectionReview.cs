@@ -10,11 +10,13 @@ namespace OrbitRing
         {
             if (next.kind == "unassigned") return "待配置";
             if (old.kind != next.kind) return "动作改变";
-            if (old.target != next.target || old.browserID != next.browserID || old.placement != next.placement)
+            if (old.target != next.target || old.browserID != next.browserID || old.placement != next.placement ||
+                old.browserMode != next.browserMode || old.terminalOverride != next.terminalOverride || old.toggleZoom != next.toggleZoom)
                 return "目标改变";
             if (next.kind == "group") {
                 var before = old.children ?? new List<Sector>();
                 var after = next.children ?? new List<Sector>();
+                if (before.IndexOf(old.Primary)!=after.IndexOf(next.Primary) || old.noDwell!=next.noDwell) return "二级有变化";
                 var changes = before.Zip(after, Change).ToList();
                 if (before.Count != after.Count || changes.Any(x => x != "不变" && x != "仅外观"))
                     return "二级有变化";

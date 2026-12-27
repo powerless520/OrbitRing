@@ -111,8 +111,10 @@ namespace OrbitRing
             var edge = Glass ? Paint.White : Neon ? Brush(Alpha(glow,.7)) : Paint.Ink("#555673");
             context.DrawEllipse(null, new Pen(edge, 1), new Point(), radius - 4, radius - 4);
             if (selected < 0) return;
-            double a = Aim.Bearing(selected, count, child, childCount);
-            double delta = Math.PI * .73 / (child >= 0 && child < childCount ? childCount : count), r = radius-4;
+            bool outer = child >= 0 && child < childCount;
+            double a = Aim.Bearing(selected, count, -1, 0);
+            if (outer) a += WheelMenus.Slot(child,childCount)*2*Math.PI/WheelMenus.Slots;
+            double delta = Math.PI * .73 / (outer ? WheelMenus.Slots : count), r = radius-4;
             var arc = new StreamGeometry();
             using (var p = arc.Open()) {
                 p.BeginFigure(new Point(r*Math.Cos(a-delta),r*Math.Sin(a-delta)), false, false);

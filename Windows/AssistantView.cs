@@ -51,10 +51,10 @@ namespace OrbitRing
                 text.AppendLine("场景从「场景」创建，编辑时可选 Ctrl+Alt+1 到 9；文本可复制后手动粘贴。");
             } else if (assistantMode == 1) {
                 text.AppendLine("为我设计一个符合用途的场景。最终结果只返回一份 JSON，严格使用下面的字段和版本。");
-                text.AppendLine("name 为 1–32 字。steps 含 1–8 步，每步仅有 kind 和 value 两个字符串。");
+                text.AppendLine("name 为 1–32 字。steps 含 1–32 步，每步仅有 kind 和 value 两个字符串。");
                 text.AppendLine("website 用公开完整 HTTPS 地址；browser 用空字符串；folder 和 terminal 只能用 ~、~/Desktop、~/Documents、~/Downloads。");
                 text.AppendLine("application 用英文小写字母开头的代号（最多32位，仅小写字母、数字、-、_），由我在本机选择程序。不同程序用不同代号。");
-                text.AppendLine("wait 用 1–3000 的毫秒数字字符串，累计不超过 5000，最后一步不能等待。text 是可选内容的必填字符串（空串或最多4000字纯文本），不会自动发送。");
+                text.AppendLine("wait 用 1–30000 的毫秒数字字符串，累计不超过 120000，最后一步不能等待。text 是可选内容的必填字符串（空串或最多4000字纯文本），不会自动发送。");
                 text.AppendLine("不要添加命令、脚本、热键或本机绑定。示例：");
                 text.AppendLine(SceneRecipe.Templates()[1].Export());
             } else {
@@ -155,8 +155,8 @@ namespace OrbitRing
                 try { if (dialog.ShowDialog() == true) { request = note.Text; UpdatePrompt(); } }
                 finally { modal = false; }
             });
-            left.Children.Add(Gap(Line(Button("复制提示词", () => CopyValue(prompt.Text, "已复制，请粘贴到常用的 AI 对话中。"), true, 143),
-                Gap(extra, 0, 9)), 11));
+            left.Children.Add(Gap(Line(Button("复制提示词", () => CopyValue(prompt.Text, "已复制，请粘贴到常用的 AI 对话中。"), true, 130),
+                Gap(extra, 0, 9), Gap(Button("AI 脚本", ShowScriptCatalog), 0, 8)), 11));
 
             var right = new StackPanel { Margin = new Thickness(26, 24, 28, 18) };
             Grid.SetColumn(right, 1); grid.Children.Add(right);

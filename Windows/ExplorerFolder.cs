@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Collections.Generic;
 using Microsoft.CSharp.RuntimeBinder;
 
 namespace OrbitRing
@@ -37,7 +38,36 @@ namespace OrbitRing
                    browser.GetWindow(out var handle) == 0 && handle == tab;
         }
 
-        public static string Current(IntPtr original, bool includeDesktop = true)
+        public static string Current(IntPtr original, bool includeDesktop = true) => Read(original,includeDesktop,null);
+        internal static IntPtr Find(string directory)
+        {
+            string target = Path.GetFullPath(directory).TrimEnd('\\');
+            try {
+                dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application", true));
+                foreach (dynamic view in shell.Windows()) {
+                    try {
+                        if (view == null) continue;
+                        var hwnd = new IntPtr((int)view.HWND);
+                        var tab = FindWindowEx(hwnd, IntPtr.Zero, "ShellTabWindowClass", null);
+                        if (!MatchesTab((object)view, tab)) continue;
+                        dynamic folder = view.Document.Folder.Self;
+                        if (!folder.IsFileSystem) continue;
+                        string path = folder.Path;
+                        if (path != null && LocalApp.Comparer.Equals(target, path.TrimEnd('\\'))) return hwnd;
+                    } catch (COMException) { }
+                      catch (RuntimeBinderException) { }
+                }
+            } catch (COMException) { }
+              catch (RuntimeBinderException) { }
+            return IntPtr.Zero;
+        }
+        internal static string[] Selected(IntPtr original)
+        {
+            var files = new List<string>();
+            return Read(original,false,files) == null ? Array.Empty<string>() : files.ToArray();
+        }
+
+        private static string Read(IntPtr original, bool includeDesktop, List<string> selection)
         {
             if (original == IntPtr.Zero) return null;
             var name = new StringBuilder(64);
@@ -55,6 +85,14 @@ namespace OrbitRing
                     if (view == null || (int)view.HWND != original.ToInt32() || !MatchesTab((object)view, tab)) continue;
                     dynamic folder = view.Document.Folder.Self;
                     if (!folder.IsFileSystem) return null;
+                    if (selection != null) {
+                        dynamic entries = view.Document.SelectedItems();
+                        if (entries.Count < 1 || entries.Count > 64) return null;
+                        foreach (dynamic file in entries) {
+                            if (!file.IsFileSystem) return null;
+                            selection.Add((string)file.Path);
+                        }
+                    }
                     string path = folder.Path;
                     // cmd.exe cannot use a UNC share as its working directory.
                     return path != null && path.Length >= 3 && path[1] == ':' && path[2] == '\\' &&

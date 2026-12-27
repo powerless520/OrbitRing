@@ -271,7 +271,7 @@ fn abi_contract() {
 
 #[test]
 fn scene_abi_reports_invalid_indices_and_never_writes_on_failure() {
-    let input = br#"{"format":"OrbitRingScene","version":1,"name":"A","steps":[{"kind":"browser","value":""},{"kind":"wait","value":"3001"}],"text":""}"#;
+    let input = br#"{"format":"OrbitRingScene","version":1,"name":"A","steps":[{"kind":"browser","value":""},{"kind":"wait","value":"30001"}],"text":""}"#;
     let valid = br#"{"format":"OrbitRingScene","version":1,"name":"A","steps":[{"kind":"browser","value":""}],"text":""}"#;
     let mut output = [0xa5; 256];
     for op in [8, 9] {

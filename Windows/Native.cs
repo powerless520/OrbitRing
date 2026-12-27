@@ -7,14 +7,14 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
-using System.Windows.Automation;
+using System.Threading;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace OrbitRing
 {
-    internal static class Native
+    internal static partial class Native
     {
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         private delegate bool WindowCallback(IntPtr window, IntPtr data);
@@ -74,8 +74,8 @@ namespace OrbitRing
         public static bool Pressed(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
         public static void MakePassive(IntPtr hwnd) =>
             SetWindowLong(hwnd, -20, GetWindowLong(hwnd, -20) | 0x08000000 | 0x20 | 0x80);
-        public static void PlaceOverlay(IntPtr hwnd, int x, int y, int size) =>
-            SetWindowPos(hwnd, new IntPtr(-1), x, y, size, size, 0x10);
+        public static void PlaceOverlay(IntPtr hwnd, int x, int y, int size, int? height=null) =>
+            SetWindowPos(hwnd, new IntPtr(-1), x, y, size, height ?? size, 0x10);
 
         public static double Scale(int x, int y)
         {
@@ -171,81 +171,6 @@ namespace OrbitRing
             throw new InvalidOperationException("没有找到默认浏览器。请在 Windows 中设置默认浏览器，或改用「打开应用」。");
         }
 
-        // An application can have many processes and multiple windows per process.
-        // Prefer the frontmost normal window, falling back to a minimized one.
-        internal static IntPtr FindApplicationWindow(string path)
-        {
-            var candidates = new HashSet<uint>();
-            foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path))) {
-                using (process) candidates.Add((uint)process.Id);
-            }
-            if (candidates.Count == 0) return IntPtr.Zero;
-            const uint GW_OWNER = 4;
-            const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, DWMWA_CLOAKED = 14;
-            IntPtr match = IntPtr.Zero;
-            EnumWindows((window, _) => {
-                if (GetWindowThreadProcessId(window, out uint pid) == 0 || !candidates.Contains(pid) ||
-                    !IsWindowVisible(window) || GetWindow(window, GW_OWNER) != IntPtr.Zero ||
-                    (GetWindowLong(window, -20) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) != 0 ||
-                    !LocalApp.Comparer.Equals(ExecutableFor(window), path)) return true;
-                if (DwmGetWindowAttribute(window, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
-                    return true;
-                bool minimized = IsIconic(window);
-                if (!minimized || match == IntPtr.Zero) match = window;
-                return minimized;
-            }, IntPtr.Zero);
-            return match;
-        }
-
-        internal static void ActivateWindow(IntPtr window, string path, System.Threading.CancellationToken token = default)
-        {
-            const int SW_RESTORE = 9;
-            var previous = GetForegroundWindow();
-            if (IsIconic(window)) ShowWindowAsync(window, SW_RESTORE);
-            if (previous == window || SetForegroundWindow(window)) return;
-
-            // A passive wheel doesn't own the foreground. Ask the existing
-            // window for focus off the dispatcher, only while the caller is unchanged.
-            var input = LastInputTime();
-            Task.Run(() => {
-                try {
-                    var target = AutomationElement.FromHandle(window);
-                    if (!token.IsCancellationRequested && target != null && LocalApp.Comparer.Equals(ExecutableFor(window), path) &&
-                        GetForegroundWindow() == previous && LastInputTime() == input)
-                        target.SetFocus();
-                } catch (ElementNotAvailableException) { }
-                  catch (InvalidOperationException) { }
-                  catch (COMException) { }
-            });
-        }
-
-        private static void OpenBrowser(string path)
-        {
-            var window = FindApplicationWindow(path);
-            if (window != IntPtr.Zero) { ActivateWindow(window, path); return; }
-
-            // A background browser process may hand off to another process.
-            // Wait for its first window without blocking the gesture dispatcher.
-            var previous = GetForegroundWindow();
-            var input = LastInputTime();
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-            var elapsed = Stopwatch.StartNew();
-            timer.Tick += (s, e) => {
-                if (elapsed.ElapsedMilliseconds >= 5000 || GetForegroundWindow() != previous || LastInputTime() != input) {
-                    timer.Stop();
-                    return;
-                }
-                IntPtr created;
-                try { created = FindApplicationWindow(path); }
-                catch (InvalidOperationException) { timer.Stop(); return; }
-                catch (System.ComponentModel.Win32Exception) { timer.Stop(); return; }
-                if (created == IntPtr.Zero) return;
-                timer.Stop();
-                if (GetForegroundWindow() == previous && LastInputTime() == input) ActivateWindow(created, path);
-            };
-            timer.Start();
-        }
 
         internal static ProcessStartInfo DesktopApp(string path, string arguments = "")
         {
@@ -255,8 +180,10 @@ namespace OrbitRing
             return info;
         }
 
-        public static void Run(Sector sector, IntPtr original, string terminalPath)
+        internal static async Task<bool> Run(Sector sector, IntPtr original, string terminalPath,
+            bool reuse = true, CancellationToken token = default, bool passive = false)
         {
+            token.ThrowIfCancellationRequested();
             string problem = sector.InvalidReason;
             if (problem != null) throw new InvalidOperationException(problem);
             string value = Expand(sector.target);
@@ -264,31 +191,63 @@ namespace OrbitRing
                 ? Browser.Resolve(Browsers(), sector.browserID) : null;
             switch (sector.kind) {
                 case "screenshot": case "captureClipboard":
-                    new Snip(sector.kind == "captureClipboard").Show(); return;
+                    new Snip(sector.kind == "captureClipboard").Show(); return true;
                 case "folder":
-                    if (!Directory.Exists(value)) throw new DirectoryNotFoundException("文件夹不存在。");
-                    Process.Start(new ProcessStartInfo(value) { UseShellExecute = true })?.Dispose(); return;
+                    return await OpenFolder(value, token, passive);
                 case "terminal":
-                    Process.Start(Terminal.StartInfo(terminalPath, value, original))?.Dispose(); return;
-                case "application": case "browser":
-                    string app = sector.kind == "browser" ? (browser?.Path ?? DefaultBrowser()) : value;
-                    if (!File.Exists(app)) throw new FileNotFoundException("找不到指定程序。");
-                    if (sector.kind == "browser") { OpenBrowser(app); return; }
-                    Process.Start(DesktopApp(app))?.Dispose(); return;
+                    return await Launch(Terminal.StartInfo(sector.terminalOverride ?? terminalPath, value,
+                        DesktopTools.Options.noFollow ? IntPtr.Zero : original), token, terminal: true, passive: passive);
+                case "application":
+                    if (!File.Exists(value)) throw new FileNotFoundException("找不到指定程序。");
+                    return await Launch(DesktopApp(value), token, reuse: reuse, passive: passive);
+                case "browser":
+                    string app = browser?.Path ?? DefaultBrowser();
+                    if (sector.browserMode == "tab" || sector.browserMode == "new") {
+                        var existing = FindApplicationWindow(app);
+                        if (existing != IntPtr.Zero) {
+                            if (!await Focus(new FocusRequest(token), existing, token)) return false;
+                            token.ThrowIfCancellationRequested();
+                            DesktopTools.Send(existing, sector.browserMode == "tab" ? "^t" : "^n");
+                            return true;
+                        }
+                    }
+                    return await Launch(new ProcessStartInfo(app) { UseShellExecute = true }, token, reuse: true, passive: passive);
                 case "website":
-                    if (browser == null) Process.Start(new ProcessStartInfo(new Uri(value).AbsoluteUri) { UseShellExecute = true });
-                    else Process.Start(new ProcessStartInfo(browser.Path, Browser.WebArgument(value)) { UseShellExecute = false });
-                    return;
+                    // Always deliver the URL, even if a browser window is already present.
+                    if (browser == null) return await OpenShell(new Uri(value).AbsoluteUri, token, passive);
+                    return await Launch(DesktopApp(browser.Path, Browser.WebArgument(value)), token, passive: passive);
                 case "trash":
-                    Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
-                        "shell:RecycleBinFolder") { UseShellExecute = false }); return;
-                case "window": Arrange(original, sector.placement); return;
+                    return await Launch(DesktopApp(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                        "explorer.exe"), "shell:RecycleBinFolder"), token);
+                case "window": Arrange(original, sector.placement, sector.toggleZoom); return true;
                 default: throw new InvalidOperationException("请先在编辑器中配置此动作。");
             }
         }
 
+        internal static Task<bool> OpenShell(string value, CancellationToken token, bool passive = false)
+        {
+            string target = value;
+            if (!Sector.ValidWeb(value) && string.Equals(Path.GetExtension(value), ".lnk", StringComparison.OrdinalIgnoreCase)) {
+                try {
+                    dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
+                    target = shell.CreateShortcut(value).TargetPath;
+                } catch (COMException) { }
+            }
+            if (Directory.Exists(target)) return OpenFolder(target, token, passive);
+            string handler = Sector.ValidWeb(target) ? AssociatedExecutable(new Uri(target).Scheme, 0x1000)
+                : LocalApp.Canonical(target) ?? (string.IsNullOrEmpty(Path.GetExtension(target)) ? null : AssociatedExecutable(Path.GetExtension(target), 0));
+            return Launch(new ProcessStartInfo(value) { UseShellExecute = true }, token, handler: handler, passive: passive);
+        }
+
         private static readonly Dictionary<IntPtr, Tuple<uint,Rectangle>> history = new Dictionary<IntPtr, Tuple<uint,Rectangle>>();
-        private static void Arrange(IntPtr hwnd, string op)
+        private static readonly Dictionary<IntPtr,Rectangle> maximized = new Dictionary<IntPtr,Rectangle>();
+        internal static bool CanRestore(IntPtr window)
+        {
+            return history.TryGetValue(window,out var record) && GetWindowThreadProcessId(window,out uint pid)!=0 &&
+                pid==record.Item1 && maximized.TryGetValue(window,out var applied) &&
+                GetWindowRect(window,out var rect) && applied==Rectangle.FromLTRB(rect.Left,rect.Top,rect.Right,rect.Bottom);
+        }
+        private static void Arrange(IntPtr hwnd, string op, bool toggle)
         {
             uint pid;
             Rect rect;
@@ -306,6 +265,7 @@ namespace OrbitRing
                 history.Remove(hwnd); previous = null;
             }
             if (op == "restore" && previous == null) throw new InvalidOperationException("此窗口没有还原记录。");
+            if (toggle && op == "maximize" && CanRestore(hwnd)) op = "restore";
             if (IsZoomed(hwnd)) {
                 ShowWindow(hwnd, 9);
                 if (!GetWindowRect(hwnd, out rect)) return;
@@ -342,9 +302,14 @@ namespace OrbitRing
             if (hwnd != GetForegroundWindow() || !SetWindowPos(hwnd, IntPtr.Zero, target.Left, target.Top,
                                                                target.Width, target.Height, 0x14))
                 throw new InvalidOperationException("该窗口不支持调整，或焦点已切换。");
+            if (op=="maximize" && GetWindowRect(hwnd,out var after))
+                maximized[hwnd]=Rectangle.FromLTRB(after.Left,after.Top,after.Right,after.Bottom);
+            else maximized.Remove(hwnd);
             if (op == "restore") history.Remove(hwnd);
             else if (previous == null) {
-                if (history.Count >= 32) history.Remove(history.Keys.First());
+                if (history.Count >= 32) {
+                    var oldest=history.Keys.First(); history.Remove(oldest); maximized.Remove(oldest);
+                }
                 history[hwnd] = Tuple.Create(pid, before);
             }
         }
@@ -528,6 +493,7 @@ namespace OrbitRing
             if (e.Reason != SessionSwitchReason.SessionLock && e.Reason != SessionSwitchReason.SessionUnlock) return;
             timer.Dispatcher.BeginInvoke(new Action(() => {
                 sessionLocked = e.Reason == SessionSwitchReason.SessionLock;
+                DesktopTools.ResetHistory();
                 Refresh();
             }));
         }
@@ -537,6 +503,7 @@ namespace OrbitRing
             if (e.Mode == PowerModes.StatusChange) return;
             timer.Dispatcher.BeginInvoke(new Action(() => {
                 sleeping = e.Mode == PowerModes.Suspend;
+                if (sleeping) DesktopTools.ResetHistory();
                 Refresh();
             }));
         }
@@ -546,6 +513,7 @@ namespace OrbitRing
             if (disposed) return;
             int ms = PollInterval();
             if (ms == 0 || configured != settings.trigger) {
+                DesktopTools.CancelDrag();
                 FinishProbe("监听状态已改变，请重新试按。");
                 configured = settings.trigger;
                 ReleaseButton();
@@ -583,7 +551,7 @@ namespace OrbitRing
             scale = Native.Scale(origin.X, origin.Y);
             clearance = Math.Min(Math.Min(origin.X - work.Left, work.Right - origin.X),
                                  Math.Min(origin.Y - work.Top, work.Bottom - origin.Y)) / scale;
-            factor = WheelMotion.SpanFactor(heldProfile.actions.Any(a => a.kind == "group"));
+            factor = WheelMotion.SpanFactor(heldProfile.actions.Any(a => a.kind == "group" || WheelMenus.BuiltIn(a,settings.tools)));
         }
 
         private bool IsFlick(Point p) => fast && WheelMotion.Flick(watch.ElapsedMilliseconds,
@@ -596,6 +564,7 @@ namespace OrbitRing
             aim.Track(heldProfile.actions, (p.X - origin.X) / (scale * settings.size),
                       (p.Y - origin.Y) / (scale * settings.size), double.MaxValue, false, watch.ElapsedMilliseconds, settings.size);
             var choice = aim.Selected(heldProfile.actions);
+            if (choice == null && aim.Index < 0) choice = heldProfile.actions[Aim.Direction(p.X-origin.X,p.Y-origin.Y,heldProfile.actions.Count)].Primary;
             audio.Play(choice == null ? SoundSlot.Cancel : SoundSlot.Confirm);
             if (choice != null) finished(choice, foreground);
         }
@@ -604,6 +573,10 @@ namespace OrbitRing
         {
             if (disposed || !timer.IsEnabled) return;
             if (Diagnosing) { ObserveProbe(); return; }
+            if (settings.tools.drag && DesktopTools.DragTick(settings, held || blocked())) {
+                gate.Reset(true); // Do not start a new hold when the mouse is released before Alt.
+                return;
+            }
             int trigger = settings.trigger;
             bool mouseMode = TriggerBinding.IsMouse(trigger);
             if (mouseMode && !held && capturedButton == 0) return;
@@ -654,7 +627,7 @@ namespace OrbitRing
             if (!flick && watch.ElapsedMilliseconds < settings.delay) return;
             overlay = new Overlay(heldProfile.actions, settings, false, audio, item => {
                 if (item != null) finished(item, foreground);
-            }, flick ? (Point?)origin : null);
+            }, flick ? (Point?)origin : null, foreground);
             overlay.Show();
         }
 
