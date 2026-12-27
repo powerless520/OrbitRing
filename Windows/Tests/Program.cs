@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using OrbitRing;
 
 internal static class Tests
@@ -43,6 +45,36 @@ internal static class Tests
         Check(group.Text.Contains("二级有变化") && group.Matches(eight.actions[0].children[0]), "nested change and practice");
         Check(!DirectionReview.Compare(five, five).Any() && !DirectionReview.Compare(null, five).Any(),
             "no direction modal for same or disabled layout");
+    }
+
+    private static void CheckWheelMenus()
+    {
+        var config = new Settings();
+        WheelMenus.Upgrade(config.Active);
+        var items = WheelMenus.Present(config.Active.actions,config.tools,false);
+        Check(items.Select(s=>s.Primary?.kind).SequenceEqual(new[]{"terminal","captureClipboard","browser","folder","window"}), "five release actions");
+        Check(items[4].children.Count==4 && items[3].children.First().target=="~/Downloads", "single display and files");
+        Check(items[1].children.Count==7 && items[1].children[0].target=="pin", "camera menu");
+        var copy=items[4].Duplicate();
+        copy.children.Reverse();
+        Check(copy.Primary.toggleZoom && copy.primaryId!=items[4].primaryId,"duplicate and reorder preserve release");
+        copy.noDwell=true;
+        Check(WheelMenus.Present(new List<Sector>{copy},config.tools,true)[0].kind=="window","hide submenu keeps primary");
+        copy.children.Remove(copy.Primary);
+        Check(copy.Primary==null,"deleting primary clears release");
+        for(int parent=0;parent<5;parent++)for(int n=3;n<=8;n++)for(int i=0;i<n;i++){
+            double a=Aim.Bearing(parent,5,-1,0)+WheelMenus.Slot(i,n)*2*Math.PI/WheelMenus.Slots;
+            Check(WheelMenus.Hit(Math.Cos(a),Math.Sin(a),parent,5,n,-1)==i,"fan rendering matches hit");
+            Check(WheelMenus.Hit(0,1,0,5,n,-1)==-1,"empty space cancels");
+        }
+        var custom=Profile.Default();custom.actions[3].name="私人目录";
+        WheelMenus.Upgrade(custom);
+        Check(custom.actions[4].kind=="folder","leave custom wheel alone");
+        config.Active.actions[0].terminalOverride=@"C:\Private\terminal.exe";
+        var local=Settings.Load(Json.Write(config.Snapshot()));
+        Check(local.Active.actions[4].Primary.toggleZoom && local.Active.actions[0].terminalOverride!=null,"local menus persist");
+        var export=Archive.Export(config.Active);
+        Check(!Encoding.UTF8.GetString(export).Contains("Private") && Archive.Import(export).actions[3].children[3].kind=="unassigned","local menu actions stay local");
     }
 
     private static void CheckTriggers()
@@ -179,6 +211,263 @@ internal static class Tests
         }
     }
 
+    private static async Task CheckLocalScripts()
+    {
+        var script = new LocalScript { name = "项目检查", category = "开发", code = "Write-Output 'sample'" };
+        var settings = new Settings();
+        settings.scripts.Add(script);
+        var scene = new Scene { recipe = SceneRecipe.Templates()[0], executionMode = SceneMode.Parallel };
+        scene.recipe.steps.Insert(2, new PluginStep { kind = LocalScript.Reference, value = script.id });
+        settings.scenes.Add(scene);
+        settings.Active.actions[0] = new Sector(LocalScript.Reference, script.name, script.id);
+        var restored = Settings.Load(Json.Write(settings.Snapshot()));
+        var entry = LocalScript.Resolve(restored.scripts, script.id);
+        Check(entry.Uses(restored).Count() == 2 && entry.Trial().Current.steps.Single().value == script.code,
+            "script source and both references survive restart");
+        entry.enabled = false;
+        Invalid(() => LocalScript.Resolve(restored.scripts, script.id));
+        Invalid(() => LocalScript.Resolve(settings.scripts, "missing"));
+        Invalid(() => LocalScript.ValidateAll(new[] { script, script.Copy() }));
+        Invalid(() => new LocalScript { name = "bad", path = @"C:\bad.cmd" }.Validate());
+        Check(script.enabled, "script snapshot isolated");
+        var portable = Archive.Export(settings.Active);
+        Check(Archive.Import(portable).actions[0].kind == "unassigned" &&
+            !Encoding.UTF8.GetString(portable).Contains(script.id), "no script binding in portable wheel");
+        Invalid(() => scene.recipe.Export());
+        Invalid(() => ImportLink.ForScene(scene.recipe));
+        Invalid(() => SceneRecipe.Parse(Encoding.UTF8.GetString(Json.Write(scene.recipe))));
+        var groups = new List<string>();
+        await SceneFlow.ExecuteAsync(scene, scene.Plan(_ => true), (index, sector, concurrent) => {
+            if (index == 2) Check(!concurrent && sector.target == script.id, "script always isolated");
+            return Task.CompletedTask;
+        }, default, (start, end) => groups.Add($"{start}-{end}"));
+        Check(string.Join(",", groups) == "0-1,2-2,3-3", "script separates simultaneous launch groups");
+        scene.executionMode = SceneMode.Mixed;
+        var last = -1;
+        try {
+            await SceneFlow.ExecuteAsync(scene, scene.Plan(_ => true), (index, sector, concurrent) => {
+                last = index;
+                if (index == 2) throw new IOException("fixture");
+                return Task.CompletedTask;
+            }, default, (_, _) => { });
+            throw new Exception("did not stop on script failure");
+        } catch (InvalidOperationException) { Check(last == 2, "script failure stops later steps"); }
+    }
+
+    private static async Task CheckAutomation()
+    {
+        var field = new ScriptField { key = "NAME", label = "名称" };
+        var sample = new ScriptDraft { name = "Python 示例", language = "python", fields = new List<ScriptField> { field },
+            code = "import os\nprint(os.environ['ORBIT_NAME'])" };
+        var parsed = ScriptDraft.Parse(Encoding.UTF8.GetString(Json.Write(sample)));
+        Check(parsed.options.python && parsed.options.fields.Single().Variable == "ORBIT_NAME", "AI parameter form");
+        var cloned = parsed.Copy();
+        cloned.options.fields[0].label = "changed";
+        Check(parsed.options.fields[0].label == "名称", "detached parameter editor");
+        Invalid(() => new ScriptField { key = "INPUT", label = "bad" }.Validate());
+        Invalid(() => new ScriptField { key = "X", label = "bad", type = "multi" }.Validate());
+        Invalid(() => new ScriptOptions { fields = new List<ScriptField>{field,field} }.Validate());
+        foreach (var item in ScriptDraft.Samples()) item.Validate();
+        var source = parsed.Source;
+        source.node = Guid.NewGuid().ToString();
+        var other = new PluginStep { kind = "script", value = "Write-Output $env:ORBIT_INPUT", condition = StepCondition.Contains,
+            match = "ok", after = source.node, passOutput = true };
+        StepGraph.Validate(new[] { source, other });
+        Invalid(() => StepGraph.Validate(new[] { other, source }));
+        var graph = new StepGraph();
+        Check(!graph.Allows(other, 1, out _), "missing upstream skipped");
+        graph.Record(source, true, "ok!");
+        Check(graph.Allows(other, 1, out var input) && input == "ok!", "conditional data edge");
+        other.condition = StepCondition.Failed;
+        Check(!graph.Allows(other, 1, out _), "failure branch skipped");
+        graph.Record(source, false, "");
+        Check(graph.Allows(other, 1, out _), "failure branch taken");
+        var config = new Settings();
+        config.scripts.Add(parsed);
+        Check(Settings.Load(Json.Write(config)).scripts[0].options.fields.Count == 1, "parameter persistence");
+        if (Environment.GetEnvironmentVariable("ORBIT_TEST_PYTHON") != "1") return;
+        using (var first = new WorkflowScript(source, null))
+        using (var second = new WorkflowScript(other, null)) {
+            const string literal = "中文 & | $HOME ' test";
+            first.Values["ORBIT_NAME"] = literal;
+            await first.Run(default);
+            Check(first.Output == literal, "python unicode environment");
+            second.Values["ORBIT_INPUT"] = first.Output;
+            await second.Run(default);
+            Check(second.Output == literal, "powershell unicode environment");
+        }
+    }
+
+    private static async Task CheckStepRecovery()
+    {
+        var scene = new Scene { recipe = SceneRecipe.Templates()[0] };
+        var step = scene.recipe.steps[1];
+        var scriptError = new ScriptExitException(1, 2288, "正在检查工作环境……",
+            "C:\\示例\\07-模拟失败（预期\n退出码1）.ps1 : 模拟错误：工作环境检查未通过\r\n    + CategoryInfo : NotSpecified",
+            "PowerShell details");
+        Check(scriptError.Reason == "模拟错误：工作环境检查未通过", "show stderr without wrapped paths or metadata");
+        var prompt = new Queue<FailureChoice>();
+        var recovery = new StepRecovery(f => {
+            Check(f.Number == 2 && f.ExitCode == 1 && f.Milliseconds == 2288 &&
+                f.Details == "PowerShell details", "structured failure context");
+            return prompt.Dequeue();
+        });
+        var calls = new int[3];
+        async Task Run()
+        {
+            var plan = scene.Plan(_ => true);
+            await SceneFlow.ExecuteAsync(scene, plan, async (index, item, parallel) => {
+                await recovery.Run(scene.recipe.steps[index], index, "test", () => {
+                    calls[index]++;
+                    return index == 1 ? Task.FromException(scriptError) : Task.CompletedTask;
+                }, default);
+            }, default, (_, _) => { });
+        }
+        step.failure = FailureMode.Ask;
+        prompt.Enqueue(FailureChoice.Retry);
+        prompt.Enqueue(FailureChoice.Skip);
+        await Run();
+        Check(calls.SequenceEqual(new[] { 1, 2, 1 }) && recovery.Skipped.SetEquals(new[] { 2 }),
+            "retry only failed step then skip and resume");
+        step.failure = FailureMode.Continue;
+        await Run();
+        Check(calls.SequenceEqual(new[] { 2, 3, 2 }), "continue without prompting");
+        step.failure = FailureMode.Retry;
+        step.retries = 1;
+        Check(scene.Snapshot().recipe.steps[1].retries == 1, "local retries saved");
+        Invalid(() => scene.recipe.Export());
+        prompt.Enqueue(FailureChoice.Stop);
+        try { await Run(); throw new Exception("expected stop after retry"); }
+        catch (OperationCanceledException) {
+            Check(calls.SequenceEqual(new[] { 3, 5, 2 }) && recovery.StoppedAt?.Attempt == 2, "bounded retry and stop");
+        }
+        step.retries = 6;
+        Invalid(scene.Validate);
+        step.retries = 0;
+        step.failure = FailureMode.Stop;
+        recovery = new StepRecovery(f => { Check(!f.CanChoose, "default stop"); return FailureChoice.Skip; });
+        try { await Run(); throw new Exception("expected default stop"); }
+        catch (OperationCanceledException) { Check(calls[2] == 2, "no further launches"); }
+        step.failure = FailureMode.Retry;
+        step.retries = 2;
+        recovery = new StepRecovery(f => throw new Exception("unexpected prompt"));
+        int attempts = 0;
+        Check(await recovery.Run(step, 0, "retry", () => ++attempts == 1 ?
+            Task.FromException(scriptError) : Task.CompletedTask, default) && attempts == 2, "successful automatic retry");
+        using var stop = new CancellationTokenSource();
+        var run = recovery.Run(step, 1, "cancel", () => { attempts++; return Task.FromException(scriptError); }, stop.Token);
+        stop.Cancel();
+        try { await run; throw new Exception("cancel did not stop recovery"); }
+        catch (OperationCanceledException) { Check(attempts == 3, "cancel during retry delay"); }
+        var draft = new WorkflowDraft();
+        draft.Current.steps[0].failure = FailureMode.Ask;
+        Check(draft.SaveCopy().manifest.commands[0].steps[0].failure == FailureMode.Ask, "workflow policy persists");
+        Invalid(() => draft.File.Export());
+    }
+
+    private static async Task CheckLongPlans()
+    {
+        var scene = new Scene { recipe = new SceneRecipe { name = "长场景" }, executionMode = SceneMode.Mixed };
+        for (int i = 0; i < 32; i++) scene.recipe.steps.Add(WorkflowDraft.NewStep("browser"));
+        Check(SceneRecipe.Parse(scene.recipe.Export()).steps.Count == 32, "32 portable steps");
+        scene.recipe.steps.Add(WorkflowDraft.NewStep("browser"));
+        Invalid(scene.Validate);
+        scene.recipe.steps.RemoveAt(32);
+        int active = 0, peak = 0, calls = 0;
+        await SceneFlow.ExecuteAsync(scene, scene.Plan(_ => true), async (index, step, concurrent) => {
+            if (index == 31) Check(!concurrent && active == 0, "last step after all batches");
+            int now = Interlocked.Increment(ref active);
+            peak = Math.Max(peak, now);
+            Interlocked.Increment(ref calls);
+            await Task.Delay(8);
+            Interlocked.Decrement(ref active);
+        }, default, (_, _) => { });
+        Check(peak == 4 && calls == 32, "bounded mixed launches");
+        var steps = scene.recipe.steps;
+        steps.RemoveRange(9, 23);
+        steps[1] = new PluginStep { kind = "application", value = "missing", disabled = true };
+        steps[8] = new PluginStep { kind = LocalScript.Reference, value = Guid.NewGuid().ToString() };
+        var plan = scene.Snapshot().Plan(_ => false);
+        Check(plan.Count == 8 && plan.Last().EditorIndex == 8, "disabled app excluded before preflight");
+        try {
+            await SceneFlow.ExecuteAsync(scene, plan, (_, item, _) => {
+                if (item.kind == LocalScript.Reference) throw new IOException("fixture");
+                return Task.CompletedTask;
+            }, default, (_, _) => { });
+            throw new Exception("ninth step did not fail");
+        } catch (InvalidOperationException ex) { Check(ex.Message.Contains("第 9 步"), "original error index"); }
+        steps[8].disabled = true;
+        Check(scene.Plan(_ => true).All(op => op.Kind != LocalScript.Reference), "no disabled script dispatch");
+        steps[7] = WorkflowDraft.NewStep("wait");
+        Invalid(scene.Validate);
+        steps.ForEach(s => s.disabled = true);
+        Invalid(scene.Validate);
+        var draft = new WorkflowDraft();
+        draft.Current.steps.Clear();
+        for (int i = 0; i < 32; i++) draft.AddStep("browser");
+        draft.Current.steps[2] = new PluginStep { kind = "application", value = "missing", disabled = true };
+        var stored = draft.SaveCopy();
+        stored.enabled = true;
+        Check(stored.Plan(draft.Current.id, _ => false).Count == 31, "disabled workflow step stays skipped");
+        Invalid(() => stored.manifest.Export());
+        Check(StepLimits.ScriptSeconds(0) == 30 && StepLimits.ScriptSeconds(600) == 600, "timeout range");
+        Invalid(() => StepLimits.ScriptSeconds(601));
+    }
+
+    private static async Task CheckSceneModes()
+    {
+        var scene = new Scene { recipe = SceneRecipe.Templates()[0] };
+        var plan = scene.Plan(_ => true);
+        Check(scene.Snapshot().executionMode == SceneMode.Serial, "legacy scenes are serial");
+        foreach (var mode in new[] { SceneMode.Serial, SceneMode.Parallel, SceneMode.Mixed }) {
+            scene.executionMode = mode;
+            Check(scene.Snapshot().executionMode == mode && !scene.recipe.Export().Contains("executionMode"),
+                "local execution mode round trip");
+            var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var calls = new List<int>();
+            var run = SceneFlow.ExecuteAsync(scene, plan, (index, item, concurrent) => {
+                calls.Add(index);
+                Check(concurrent == (mode == SceneMode.Parallel || (mode == SceneMode.Mixed && index < 2)),
+                    "only concurrent launches suppress focus");
+                return index == 0 ? gate.Task : Task.CompletedTask;
+            }, default, (_, _) => { });
+            Check(calls.Count == (mode == SceneMode.Serial ? 1 : mode == SceneMode.Mixed ? 2 : 3),
+                "dispatch up to the first barrier");
+            gate.SetResult(true);
+            await run;
+            Check(calls.SequenceEqual(new[] { 0, 1, 2 }), "all steps exactly once");
+        }
+        scene.executionMode = SceneMode.Parallel;
+        scene.recipe.steps.Add(new PluginStep { kind = "application", value = "editor" });
+        scene.bindings["editor"] = @"C:\Tools\editor.exe";
+        scene.prefill = true;
+        scene.recipe.steps.Insert(2, new PluginStep { kind = "wait", value = "1" });
+        plan = scene.Plan(_ => true);
+        var groups = new List<string>();
+        await SceneFlow.ExecuteAsync(scene, plan, (_, _, _) => Task.CompletedTask, default,
+            (a, b) => groups.Add($"{a}-{b}"));
+        Check(string.Join(",", groups) == "0-1,2-2,3-3,4-4", "wait separates groups and prefill runs alone");
+        using var stop = new CancellationTokenSource();
+        try {
+            await SceneFlow.ExecuteAsync(scene, plan, (index, item, concurrent) => {
+                Check(index < 2, "no later batches on cancellation");
+                stop.Cancel();
+                return Task.CompletedTask;
+            }, stop.Token, (_, _) => { });
+            throw new Exception("Scene ignored cancellation");
+        } catch (OperationCanceledException) { }
+        try {
+            await SceneFlow.ExecuteAsync(scene, plan, (index, item, concurrent) => {
+                if (index == 1) throw new IOException("test failure");
+                Check(index == 0, "no later batches on failure");
+                return Task.CompletedTask;
+            }, default, (_, _) => { });
+            throw new Exception("Scene ignored failure");
+        } catch (InvalidOperationException error) {
+            Check(error.Message.Contains("第 2 步"), "concurrent failure preserves editor step");
+        }
+    }
+
     private static void CheckScenes()
     {
         CheckSceneExamples();
@@ -251,7 +540,7 @@ internal static class Tests
         Invalid(() => SceneRecipe.Parse(new string('a', Plugin.Limit + 1)));
         scene.recipe.steps.Add(WorkflowDraft.NewStep("wait"));
         Invalid(scene.recipe.Validate);
-        scene.recipe.steps = Enumerable.Repeat(WorkflowDraft.NewStep("browser"), 9).ToList();
+        scene.recipe.steps = Enumerable.Repeat(WorkflowDraft.NewStep("browser"), 33).ToList();
         Invalid(scene.recipe.Validate);
     }
 
@@ -287,8 +576,14 @@ internal static class Tests
         foreach (string input in new[] { url+"1.2",url+"3.0.1-beta",url+"2.1.2?param=x", "https://example.org/tag/v9.0.0" })
             Check(Product.ReleaseVersion(new Uri(input)) == null, "reject unexpected release " + input);
         CheckTriggers();
+        CheckWheelMenus();
         CheckDirectionReview();
         CheckScenes();
+        CheckSceneModes().GetAwaiter().GetResult();
+        CheckLongPlans().GetAwaiter().GetResult();
+        CheckStepRecovery().GetAwaiter().GetResult();
+        CheckAutomation().GetAwaiter().GetResult();
+        CheckLocalScripts().GetAwaiter().GetResult();
         SharedSceneTests.Run();
         CheckImports();
         var defaults = new Settings();
@@ -768,11 +1063,13 @@ internal static class Tests
         draft.AddStep("wait");
         draft.AddStep("application");
         var steps = draft.Current.steps;
-        steps[1].value = "3000";
-        steps[4].value = "2001";
-        Check(draft.Problem().Contains("5 秒"), "combined wait limit");
-        steps[4].value = "2000";
+        steps[1].value = "30000";
+        steps[4].value = "30000";
+        for (int i = 0; i < 3; i++) steps.Insert(5, new PluginStep { kind = "wait", value = "20001" });
+        Check(draft.Problem().Contains("120 秒"), "combined wait limit");
+        steps[4].value = "29997";
         Check(draft.Problem() == null, "wait boundary");
+        steps.RemoveRange(5, 3);
         Invalid(() => draft.TrialStep(-1, null, _ => true));
         Invalid(() => draft.TrialStep(draft.Current.steps.Count, null, _ => true));
         Invalid(() => draft.TrialStep(5, null, _ => true));
@@ -835,9 +1132,9 @@ internal static class Tests
         Check(effects.SequenceEqual(new[] { "https://example.org" }), "single step only");
         Check(WorkflowDraft.NewStep("terminal", "~/Desktop").value == "~/Desktop", "preserve folder");
         Check(WorkflowDraft.NewStep("browser", "x").value == "", "clear unrelated fields");
-        for (int n = 0; n < 10; n++) draft.AddStep("browser");
-        Check(steps.Count == 8, "max steps");
-        for (int n = 0; n < 10; n++) draft.RemoveStep(0);
+        for (int n = 0; n < 36; n++) draft.AddStep("browser");
+        Check(steps.Count == 32, "max steps");
+        for (int n = 0; n < 36; n++) draft.RemoveStep(0);
         Check(steps.Count == 1, "min steps");
         for (int n = 0; n < 14; n++) draft.AddCommand();
         string id = draft.Current.id;
@@ -1002,7 +1299,7 @@ internal static class Tests
             serialized.Replace("OrbitRingPlugin","OrbitRing"),
             serialized.Replace("\"revision\":1","\"revision\":0"),
             serialized.Replace("\"kind\":\"folder\"","\"kind\":\"shell\""),
-            serialized.Replace("\"value\":\"350\"","\"value\":\"3500\""),
+            serialized.Replace("\"value\":\"350\"","\"value\":\"30001\""),
             serialized.Replace("\"value\":\"350\"","\"value\":\"-1\""),
             serialized.Replace("\"value\":\"350\"","\"value\":350"),
             serialized.Replace("\"kind\":\"wait\"","\"kind\":\"wait\",\"script\":\"not allowed\""),
@@ -1018,7 +1315,7 @@ internal static class Tests
         var badSteps = Plugin.Parse(desk.Export());
         badSteps.commands[0].steps.Add(new PluginStep { kind = "wait", value = "300" });
         Invalid(badSteps.Validate);
-        badSteps.commands[0].steps = Enumerable.Repeat(new PluginStep { kind = "browser", value = "" }, 9).ToList();
+        badSteps.commands[0].steps = Enumerable.Repeat(new PluginStep { kind = "browser", value = "" }, 33).ToList();
         Invalid(badSteps.Validate);
         var model = new Settings();
         model.Install(dev);

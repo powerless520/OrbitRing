@@ -17,16 +17,20 @@ const FAILED: u32 = 4;
 const CANCELLED: u32 = 5;
 const INVALID: u32 = 6;
 
+pub const MAX_STEPS: u32 = 32;
+pub const MAX_DELAY_MS: u32 = 30_000;
+pub const MAX_TOTAL_MS: u32 = 120_000;
+
 impl Workflow {
     pub fn advance(mut self, event: u32, index: u32, delay: u32) -> Self {
         if (COMPLETE..=INVALID).contains(&self.phase) {
             return self;
         }
         if self.phase > INVALID
-            || !(1..=8).contains(&self.count)
+            || !(1..=MAX_STEPS).contains(&self.count)
             || index != self.index
             || index >= self.count
-            || self.waited_ms > 5000
+            || self.waited_ms > MAX_TOTAL_MS
             || (event != 0 && delay != 0)
         {
             self.phase = INVALID;
@@ -37,8 +41,8 @@ impl Workflow {
             // checked separately and can never end with a wait.
             (READY, 0) if delay == 0 => OPENING,
             (READY, 0)
-                if delay <= 3000
-                    && self.waited_ms + delay <= 5000
+                if delay <= MAX_DELAY_MS
+                    && self.waited_ms + delay <= MAX_TOTAL_MS
                     && (self.count == 1 || index + 1 < self.count) =>
             {
                 self.waited_ms += delay;

@@ -9,6 +9,7 @@ struct SceneEditor: View {
     @State private var problem: String?
     @State private var trial: WorkflowRunRequest?
     @State private var deliveryReset = false
+    @State private var graph = false
     @Environment(\.dismiss) private var dismiss
 
     init(model: AppModel, scene: SavedScene, preview: Bool = false) {
@@ -91,6 +92,12 @@ struct SceneEditor: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(editing ? "编辑场景" : "新增场景").font(.system(size: 19, weight: .bold))
+                Picker("模式", selection: Binding(get: { draft.runMode ?? 0 }, set: { draft.runMode = $0 == 0 ? nil : $0 })) {
+                    Text("串行").tag(0)
+                    Text("并行").tag(1)
+                    Text("混合").tag(2)
+                }.frame(width: 135)
+                if !importing { Button("流程图") { graph = true } }
                 Spacer()
                 Text("保存不会运行步骤、复制或预填文本。").foregroundStyle(Color.secondaryInk)
             }
@@ -106,7 +113,14 @@ struct SceneEditor: View {
                 }.frame(width: 190)
             }
             StepEditor(steps: $draft.recipe.steps, bindings: $draft.bindings, allowTrial: !importing,
-                       trial: { trial = WorkflowRunRequest(only: $0) })
+                       trial: { index in
+                           let step = draft.recipe.steps[index]
+                           if step.isScript {
+                               let scene = SavedScene(recipe: SceneRecipe(name: "脚本试运行",
+                                   steps: [.init(kind: .script, value: step.value)], text: ""))
+                               model.runScene(scene) { problem = $0 }
+                           } else { trial = WorkflowRunRequest(only: index) }
+                       })
             if !draft.recipe.slots.isEmpty {
                 HStack {
                     Toggle(draft.delivery == .prefill ? "优先复用应用（预填末步除外）" : "优先使用已打开的应用", isOn: Binding(get: { draft.reuseApps ?? true },
@@ -123,12 +137,13 @@ struct SceneEditor: View {
             HStack {
                 if let problem { Text(problem).foregroundStyle(.red).lineLimit(2) }
                 else if deliveryReset { Text("末步应用已更改，已切回手动复制。需要预填请重新选择。").foregroundStyle(.orange) }
-                else { Text("拖动序号调整顺序，累计等待最多 5 秒。").foregroundStyle(Color.secondaryInk) }
+                else { Text("拖动序号调整顺序，累计等待最多 120 秒。").foregroundStyle(Color.secondaryInk) }
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存场景", action: save).buttonStyle(StudioButton(primary: true))
             }
-        }.padding(22).frame(width: 720, height: 560)
+        }.padding(22).frame(width: 800, height: 580)
+            .sheet(isPresented: $graph) { AutomationGraph(steps: draft.recipe.steps) { draft.recipe.steps = $0 } }
             .sheet(item: $trial) { request in
                 WorkflowRunPanel(draft: trialDraft, library: model.plugins, request: request)
             }

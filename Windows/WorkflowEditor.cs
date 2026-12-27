@@ -119,6 +119,9 @@ namespace OrbitRing
                     } catch (Exception ex) { MessageBox.Show(dialog, ex.Message, "请检查插件"); }
                 });
                 DockItem(head, mode, Dock.Right);
+                if (source == null) DockItem(head, Gap(Button("流程图", () => {
+                    EditGraph(dialog, draft.Current.steps); draw();
+                }), 0, 8), Dock.Right);
                 if (source != null)
                     DockItem(head, Button("放弃源码修改", () => {
                         if (MessageBox.Show(dialog, "恢复到进入 JSON 模式前的表单？", "放弃源码修改",
@@ -210,11 +213,11 @@ namespace OrbitRing
                     };
                     addMenu.Items.Add(option);
                 }
-                var add = Tool("＋ 添加步骤", () => addMenu.IsOpen = true, steps.Count < 8, 104);
+                var add = Tool("＋ 添加步骤", () => addMenu.IsOpen = true, steps.Count < StepLimits.Count, 104);
                 addMenu.PlacementTarget = add;
                 addMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
-                DockItem(side, Gap(Line(FixedLabel("执行顺序    " + steps.Count + " / 8", 158, 14, Paint.Dark, true), add), 12, 20));
-                if (removed != null && steps.Count < 8)
+                DockItem(side, Gap(Line(FixedLabel("执行顺序    " + steps.Count + " / 32", 158, 14, Paint.Dark, true), add), 12, 20));
+                if (removed != null && steps.Count < StepLimits.Count)
                     DockItem(side, Gap(Button("撤销删除", () => {
                         selectedStep = Math.Min(removedIndex, steps.Count);
                         steps.Insert(selectedStep, removed); removed = null; repaint();
@@ -224,9 +227,9 @@ namespace OrbitRing
                 TextBlock summary = null;
                 Action validate = () => {
                     string problem = draft.Problem();
-                    int total = steps.Where(item => item.kind == "wait").Sum(item =>
-                        int.TryParse(item.value, out int ms) && ms > 0 && ms <= 3000 ? ms : 0);
-                    status.Text = problem ?? ("等待 " + total + " / 5000 毫秒    ·    " +
+                    int total = steps.Where(item => !item.disabled && item.kind == "wait").Sum(item =>
+                        int.TryParse(item.value, out int ms) && ms > 0 && ms <= StepLimits.Delay ? ms : 0);
+                    status.Text = problem ?? ("等待 " + total + " / 120000 毫秒    ·    " +
                         (draft.File.LocalOnly ? "含本机步骤，无法导出或编辑 JSON" : "拖动左侧序号排序，安装后需启用"));
                     status.ToolTip = status.Text;
                     status.Foreground = problem == null ? Paint.Muted : Paint.Ink("#BB364D");
@@ -267,7 +270,8 @@ namespace OrbitRing
                     target.ToolTip = target.Text;
                     if (active) summary = target;
                     var detail = new StackPanel();
-                    detail.Children.Add(Label(WorkflowTitle(item.kind), 14, active ? Paint.Accent : Paint.Dark, true));
+                    detail.Children.Add(Label((item.disabled ? "已停用 · " : "") + WorkflowTitle(item.kind), 14,
+                        item.disabled ? Paint.Muted : active ? Paint.Accent : Paint.Dark, true));
                     detail.Children.Add(Gap(target, 3));
                     var box = new Border {
                         Width = 261, Padding = new Thickness(12, 9, 7, 9), CornerRadius = new CornerRadius(10),
@@ -294,6 +298,7 @@ namespace OrbitRing
                         if (moving < 0) return;
                         e.Handled = true; e.Effects = DragDropEffects.Move;
                         box.Background = Paint.Ink("#E8E3FF");
+                        ScrollSteps(scroll, e);
                     };
                     box.DragLeave += (s, e) => box.Background = background;
                     box.PreviewDrop += (s, e) => {
@@ -311,6 +316,8 @@ namespace OrbitRing
                     if (step.IsScript && step.value.Length > 0 && MessageBox.Show(dialog, "放弃这一步的脚本？", "更换类型",
                         MessageBoxButton.YesNo) != MessageBoxResult.Yes) { repaint(); return; }
                     steps[selectedStep] = draft.Create(types[i], step.value);
+                    steps[selectedStep].disabled = step.disabled;
+                    steps[selectedStep].node = step.node;
                     if (types[i] == "application") ChooseWorkflowApp(dialog, draft, steps[selectedStep]);
                     repaint();
                 }, 136);
@@ -322,8 +329,20 @@ namespace OrbitRing
                         removed = step; removedIndex = selectedStep;
                         draft.RemoveStep(selectedStep); selectedStep = Math.Min(selectedStep, steps.Count - 1); repaint();
                     }, steps.Count > 1, 60), 0, 6),
-                    Gap(Button("单步试运行", () => TestWorkflow(dialog, draft, selectedStep)), 0, 57));
+                    Gap(Tool("单步试运行", () => TestWorkflow(dialog, draft, selectedStep), !step.disabled, 98), 0, 57));
                 DockItem(right, controls);
+                void Insert(PluginStep next)
+                {
+                    if (steps.Count >= StepLimits.Count) return;
+                    steps.Insert(++selectedStep, next);
+                    repaint();
+                }
+                DockItem(right, Gap(Line(Tool("在下方插入", () => Insert(draft.Create("browser")),
+                    steps.Count < StepLimits.Count, 94), Gap(Tool("复制步骤", () => Insert(step.Copy()),
+                    steps.Count < StepLimits.Count, 82), 0, 6), Gap(Tool(step.disabled ? "启用步骤" : "停用步骤",
+                    () => { step.disabled = !step.disabled; repaint(); }, true, 82), 0, 6),
+                    Gap(Tool("从本步试运行", () => Trial(dialog, draft, selectedStep), !step.disabled, 110), 0, 6),
+                    Gap(FailurePicker(step, selectedStep, validate), 0, 10)), 8));
                 var inspector = new StackPanel();
                 right.Children.Add(new ScrollViewer { Content = inspector, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
                 WorkflowInspector(dialog, inspector, draft, step, validate, repaint);
@@ -340,7 +359,7 @@ namespace OrbitRing
                 "待选择本机应用";
             if (step.UsesProject) return draft.Project ?? "待选择项目目录";
             if (step.IsScript) return step.kind == "scriptFile" ? step.value :
-                string.IsNullOrWhiteSpace(step.value) ? "待填写脚本" : "PowerShell · 内联";
+                string.IsNullOrWhiteSpace(step.value) ? "待填写脚本" : (step.options?.python == true ? "Python" : "PowerShell") + " · 内联";
             return step.Summary;
         }
 
@@ -361,7 +380,7 @@ namespace OrbitRing
             draft.Bindings[step.value] = canonical;
         }
 
-        private static void WorkflowInspector(Window dialog, StackPanel panel, WorkflowDraft draft, PluginStep step,
+        private void WorkflowInspector(Window dialog, StackPanel panel, WorkflowDraft draft, PluginStep step,
             Action validate, Action repaint)
         {
             string kind = BaseKind(step.kind);
@@ -418,13 +437,19 @@ namespace OrbitRing
                         if (i == 4 && draft.Project == null) selectProject();
                     }, 274), 10));
             } else if (step.IsScript) {
-                panel.Children.Add(Gap(Line(Label("Windows PowerShell    ·    30 秒    ·    每次运行前确认", 12, Paint.Muted),
-                    Gap(Button(step.kind == "script" ? "选择 .ps1" : "更换文件", () => {
-                        var picker = new OpenFileDialog { Filter = "PowerShell 脚本|*.ps1" };
+                if (step.options == null) step.options = new ScriptOptions();
+                panel.Children.Add(Gap(ScriptControls(dialog, step.options, () => step.kind == "scriptFile", repaint), 10));
+                panel.Children.Add(Gap(Line(Label("超时（秒）", 12, Paint.Muted),
+                    Gap(TimeoutInput(step.timeoutSeconds, v => { step.timeoutSeconds = v; validate(); }), 0, 6),
+                    Gap(Button(step.kind == "script" ? "选择文件" : "更换文件", () => {
+                        var picker = new OpenFileDialog { Filter = "PowerShell 或 Python|*.ps1;*.py" };
                         if (picker.ShowDialog(dialog) != true) return;
                         if (step.kind == "script" && step.value.Length > 0 &&
                             MessageBox.Show(dialog, "用文件替换当前代码？", "更换脚本", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-                        step.kind = "scriptFile"; step.value = picker.FileName; repaint();
+                        step.kind = "scriptFile"; step.value = picker.FileName;
+                        step.options.python = step.value.EndsWith(".py", StringComparison.OrdinalIgnoreCase);
+                        if (!step.options.python) step.options.interpreter = "";
+                        repaint();
                     }), 0, 14)), 12));
                 if (step.kind == "scriptFile") Target("脚本文件", step.value, "改为编写", () => {
                     step.kind = "script"; step.value = ""; repaint();
@@ -438,7 +463,7 @@ namespace OrbitRing
                 }
             } else {
                 panel.Children.Add(Gap(Label(kind == "website" ? "HTTPS 网址" :
-                    kind == "wait" ? "等待时长    ·    1–3000 毫秒，不能作为最后一步" : "浏览器", 13, Paint.Muted), 22));
+                    kind == "wait" ? "等待时长    ·    1–30000 毫秒，不能作为最后一步" : "浏览器", 13, Paint.Muted), 22));
                 panel.Children.Add(Gap(WorkflowValue(step, validate), 10));
             }
             if (step.UsesProject || step.IsScript)
@@ -452,8 +477,8 @@ namespace OrbitRing
                     i => { step.value = WorkflowDraft.Folders[i]; validate(); }, 274);
             if (step.kind == "browser") return Label("跟随系统默认浏览器", 13, Paint.Muted);
             var edit = Input(step.value, v => { step.value = v; validate(); }, step.kind == "website" ? 274 : 177);
-            edit.MaxLength = step.kind == "website" ? 2048 : 4;
-            edit.ToolTip = step.kind == "wait" ? "1–3000 毫秒" : "完整的 HTTPS 网址";
+            edit.MaxLength = step.kind == "website" ? 2048 : 5;
+            edit.ToolTip = step.kind == "wait" ? "1–30000 毫秒" : "完整的 HTTPS 网址";
             if (step.kind == "website") return edit;
             return Line(edit, Gap(Label("毫秒", 12, Paint.Muted), 0, 10));
         }

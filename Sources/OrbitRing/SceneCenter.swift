@@ -30,6 +30,7 @@ struct ScenePicker: View {
     }
 }
 
+@MainActor
 private struct SceneSteps: View {
     let recipe: SceneRecipe
     var status: SceneStatus?
@@ -37,6 +38,8 @@ private struct SceneSteps: View {
     var fix: ((SceneCheck.Problem) -> Void)?
 
     private func detail(_ step: PluginManifest.Step) -> String {
+        if !step.enabled { return "已停用" }
+        if step.isScript { return ScriptShelf.shared.find(step.value)?.name ?? "待选择脚本" }
         if step.kind == .wait { return step.value + " 毫秒" }
         if step.kind == .folder || step.kind == .terminal,
            let item = RingAction.utilities.first(where: { $0.target == step.value }) {
@@ -216,7 +219,7 @@ struct SceneCenter: View {
         let status = library.sceneStatus.flatMap { item in
             item.scene == scene && (item.terminalID == terminalID || library.running == scene.id.uuidString) ? item : nil
         }
-        let missing = recipe.slots.filter { scene.bindings[$0] == nil }
+        let missing = recipe.steps.filter { $0.enabled && $0.isApp && scene.bindings[$0.value] == nil }
         return VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(verbatim: recipe.name).font(.system(size: 21, weight: .bold)).lineLimit(1)
@@ -242,7 +245,7 @@ struct SceneCenter: View {
             if let key = scene.shortcut, model.unavailableShortcuts.contains(key) {
                 Text("\(scene.shortcutTitle) 已被占用，请编辑场景更换快捷键。").foregroundStyle(.orange)
             } else {
-                Text("快捷键 \(scene.shortcutTitle)  ·  可在「轮盘编辑」中选择要绑定的分区。")
+                Text("快捷键 \(scene.shortcutTitle)  ·  \(scene.runMode == 2 ? "混合" : scene.runMode == 1 ? "并行" : "串行")  ·  可在「轮盘编辑」中选择要绑定的分区。")
                     .foregroundStyle(Color.secondaryInk)
             }
             if let status {
@@ -282,8 +285,11 @@ struct SceneCenter: View {
                 if !recipe.text.isEmpty {
                     Button("复制文本") { copy { recipe.text } }
                 }
-                Button("复制场景 JSON") { copy { String(decoding: try recipe.encoded(), as: UTF8.self) } }
-                Button("复制导入链接") { copy { try PortableImport.link(for: recipe) } }
+                if recipe.localOnly { Text("含本机步骤或流程规则，不可分享").font(.caption) }
+                else {
+                    Button("复制场景 JSON") { copy { String(decoding: try recipe.encoded(), as: UTF8.self) } }
+                    Button("复制导入链接") { copy { try PortableImport.link(for: recipe) } }
+                }
             }.buttonStyle(StudioButton())
             Text(message ?? "分享前请检查网址和文本。应用路径不会导出。").font(.caption).foregroundStyle(Color.secondaryInk)
         }.padding(27)

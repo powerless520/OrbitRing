@@ -46,7 +46,7 @@ enum CoreConfig {
                 case -21: throw SceneRecipe.Issue.text
                 case -22: throw SceneRecipe.Issue.steps
                 case -23: throw SceneRecipe.Issue.wait
-                case -38 ... -31: throw SceneRecipe.Issue.step(-30 - Int(length))
+                case -62 ... -31: throw SceneRecipe.Issue.step(-30 - Int(length))
                 default: throw SceneRecipe.Issue.format
                 }
             }

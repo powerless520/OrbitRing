@@ -75,7 +75,7 @@ impl Recipe {
         {
             return Err(Error::Text);
         }
-        if !(1..=8).contains(&self.steps.len()) {
+        if !(1..=crate::workflow::MAX_STEPS as usize).contains(&self.steps.len()) {
             return Err(Error::Steps);
         }
         let mut total = 0;
@@ -86,7 +86,7 @@ impl Recipe {
                 return Err(Error::Wait);
             }
         }
-        if total > 5000 {
+        if total > crate::workflow::MAX_TOTAL_MS {
             return Err(Error::Wait);
         }
         Ok(())

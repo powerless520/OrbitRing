@@ -17,7 +17,7 @@ namespace OrbitRing
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insert, int x, int y, int w, int h, uint flags);
         private static int activeWindows;
         public static bool Active => activeWindows > 0;
-        private readonly bool clipboard;
+        private readonly string command;
         private readonly Drawing.Rectangle bounds;
         private readonly Canvas layer = new Canvas();
         private readonly Border outline = new Border {
@@ -26,9 +26,11 @@ namespace OrbitRing
         private Point? start;
         private bool done;
 
-        public Snip(bool clipboard)
+        public Snip(bool clipboard) : this(clipboard ? "copy" : "desktop") {}
+
+        public Snip(string command)
         {
-            this.clipboard = clipboard;
+            this.command = command;
             var p = Forms.Cursor.Position;
             bounds = Forms.Screen.FromPoint(p).Bounds;
             var scale = Native.Scale(p.X, p.Y);
@@ -38,7 +40,7 @@ namespace OrbitRing
             Content = layer; Width = bounds.Width / scale; Height = bounds.Height / scale;
             var help = new Border {
                 CornerRadius = new CornerRadius(12), Padding = new Thickness(18, 9, 18, 9), Background = Paint.Dark,
-                Child = new TextBlock { Text = (clipboard ? "拖选区域后按 Ctrl+V 粘贴" : "拖选区域保存到桌面") + "    Esc 取消",
+                Child = new TextBlock { Text = (command=="copy" ? "拖选区域后按 Ctrl+V 粘贴" : command=="desktop" ? "拖选区域保存到桌面" : WheelMenus.Tools[command]) + "    Esc 取消",
                     FontFamily = Paint.Font, FontSize = 14, Foreground = Brushes.White }
             };
             layer.Children.Add(help);
@@ -82,12 +84,7 @@ namespace OrbitRing
                 using (var bitmap = new Drawing.Bitmap(region.Width, region.Height)) {
                     using (var gfx = Drawing.Graphics.FromImage(bitmap))
                         gfx.CopyFromScreen(region.Location, Drawing.Point.Empty, region.Size);
-                    if (clipboard) Forms.Clipboard.SetImage(bitmap);
-                    else {
-                        string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-                            "OrbitRing-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".png");
-                        bitmap.Save(file, Drawing.Imaging.ImageFormat.Png);
-                    }
+                    CaptureUI.Finish(CaptureUI.ImageOf(bitmap),command);
                 }
             } catch (Exception ex) {
                 MessageBox.Show("截图失败。 " + ex.Message, "OrbitRing");

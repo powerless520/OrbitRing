@@ -1,0 +1,138 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.Serialization;
+
+namespace OrbitRing
+{
+    [DataContract]
+    internal sealed class ToolOptions
+    {
+        [DataMember] public bool clipboard = false, images = false, shots = false, selection = false, drag = false, rgb = false;
+        [DataMember] public bool hideTools = false, noContext = false, noFollow = false;
+        [DataMember] public string editor;
+        [DataMember] public List<string> excluded = new List<string>();
+        [DataMember] public List<string> favorites = new List<string>();
+        [DataMember] public Dictionary<string, string[]> shortcuts = new Dictionary<string, string[]>();
+        internal ToolOptions Snapshot()
+        {
+            var copy = (ToolOptions)MemberwiseClone();
+            copy.favorites = favorites.ToList();
+            copy.excluded = excluded.ToList();
+            copy.shortcuts = shortcuts.ToDictionary(kv => kv.Key, kv => kv.Value.ToArray());
+            return copy;
+        }
+        internal void Normalize()
+        {
+            if (!clipboard) images = false;
+            excluded = excluded ?? new List<string>();
+            favorites = favorites ?? new List<string>();
+            shortcuts = shortcuts ?? new Dictionary<string, string[]>();
+            shortcuts = shortcuts.Where(kv => LocalApp.Canonical(kv.Key) != null && kv.Value != null)
+                .ToDictionary(kv => kv.Key, kv => kv.Value.Where(x => !string.IsNullOrEmpty(x)).Take(3).ToArray());
+            editor = LocalApp.Canonical(editor);
+        }
+    }
+
+    internal static class WheelMenus
+    {
+        public static readonly Dictionary<string, string> Tools = new Dictionary<string, string> {
+            {"pin","截图贴图"},{"ocr","截图识字"},{"translate","截图翻译"},{"saveAs","另存为"},
+            {"recentShots","最近截图"},{"edit","直接标注"},{"clips","剪贴板"},{"plain","纯文本粘贴"},
+            {"smart","智能粘贴"},{"color","屏幕取色"},{"hex","取色 HEX"},{"rgb","取色 RGB"},{"recent","最近文件"},{"favorites","收藏夹"}
+        };
+        public static Sector Tool(string key) => new Sector("utility", Tools[key], key);
+        public static Sector Group(Sector original, List<Sector> children, int primary)
+        {
+            string symbol = original.symbol;
+            if (string.IsNullOrEmpty(symbol))
+            {
+                if (original.kind == "browser") symbol = "globe";
+                if (original.kind == "terminal") symbol = "terminal";
+                if (original.kind == "captureClipboard") symbol = "camera.viewfinder";
+            }
+            return new Sector("group", original.Label)
+            {
+                id = original.id,
+                symbol = symbol,
+                children = children,
+                primaryId = children[primary].id
+            };
+        }
+        public static Sector WithMenu(Sector item)
+        {
+            var first = item.Duplicate();
+            if (item.kind == "captureClipboard")
+                return Group(item, new List<Sector>{ Tool("pin"), Tool("ocr"), Tool("translate"), Tool("saveAs"),
+                    Tool("recentShots"), new Sector("captureClipboard","复制截图"), Tool("edit") }, 5);
+            if (item.kind == "browser")
+            {
+                var list = new List<Sector>();
+                foreach (var mode in new[] { "tab", "switch", "new" })
+                {
+                    var child = item.Duplicate();
+                    child.browserMode = mode;
+                    child.name = mode == "tab" ? "新建标签页" : mode == "new" ? "新建窗口" : "切换浏览器";
+                    list.Add(child);
+                }
+                return Group(item, list, item.browserMode == "tab" ? 0 : item.browserMode == "new" ? 2 : 1);
+            }
+            if (item.kind == "terminal")
+                return Group(item, new List<Sector> { Tool("clips"), Tool("plain"), Tool("hex"), first, Tool("rgb"), Tool("smart") }, 3);
+            return Group(item, new List<Sector> { first, new Sector("unassigned"), new Sector("unassigned") }, 0);
+        }
+
+        // Upgrade only the untouched pair. Keep the portable v7 example stable.
+        public static void Upgrade(Profile profile)
+        {
+            if (profile.name != "通用轮盘" || profile.actions.Count != 5) return;
+            var stock = Profile.Default();
+            for (int i = 3; i <= 4; i++)
+            {
+                var actual = profile.actions[i]; var expected = stock.actions[i];
+                if (actual.kind != expected.kind || actual.target != expected.target || actual.name != expected.name ||
+                    actual.symbol != expected.symbol || actual.browserID != null || actual.terminalOverride != null) return;
+            }
+            var files = new Sector("folder", "文件", "~") { symbol = "folder", id = profile.actions[3].id };
+            profile.actions[3] = Group(files, new List<Sector>{profile.actions[4],new Sector("folder","桌面","~/Desktop"),
+                new Sector("folder","文档","~/Documents"),Tool("recent"),Tool("favorites"),new Sector("folder","主目录","~")}, 5);
+            var window = new Sector("window", "窗口管理") { symbol = "app" };
+            profile.actions[4] = Group(window, new List<Sector>{
+                new Sector("window"){placement="maximize",toggleZoom=true},new Sector("window"){placement="right"},
+                new Sector("window"){placement="nextDisplay"},new Sector("window"){placement="center"},
+                new Sector("window"){placement="left"}}, 0);
+        }
+
+        public static bool BuiltIn(Sector item, ToolOptions tools) =>
+            item.kind == "captureClipboard" || item.kind == "browser" || item.kind == "terminal" && !tools.hideTools;
+
+        public static List<Sector> Present(List<Sector> items, ToolOptions tools, bool multi)
+        {
+            return items.Select(item =>
+            {
+                var root = BuiltIn(item, tools) ? WithMenu(item) : item.Snapshot();
+                if (root.kind != "group") return root;
+                if (root.noDwell && root.Primary != null) return root.Primary;
+                if (!multi)
+                {
+                    var shown = root.children.Where(c => c.id == root.primaryId || c.kind != "window" ||
+                        c.placement != "nextDisplay" && c.placement != "previousDisplay").ToList();
+                    if (shown.Count >= 3) root.children = shown;
+                }
+                return root;
+            }).ToList();
+        }
+
+        public const int Slots = 15;
+        public static int Slot(int index, int count) => index <= count / 2 ? index : index - count;
+        public static int Hit(double x, double y, int parent, int roots, int count, int previous)
+        {
+            double offset = Math.Atan2(y, x) - Aim.Bearing(parent, roots, -1, 0);
+            double slot = Math.Atan2(Math.Sin(offset), Math.Cos(offset)) * Slots / (2 * Math.PI);
+            if (slot < -(count - 1) / 2 - .5 || slot >= count / 2 + .5) return -1;
+            if (previous >= 0 && previous < count && Math.Abs(slot - Slot(previous, count)) < .56) return previous;
+            int n = (int)Math.Floor(slot + .5);
+            return n < 0 ? n + count : n;
+        }
+    }
+}

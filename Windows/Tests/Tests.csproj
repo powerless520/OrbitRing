@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Core.cs" />
+    <Compile Include="../WheelMenus.cs" />
     <Compile Include="../RustCore.cs" />
     <Compile Include="../SettingsWriter.cs" />
     <Compile Include="../WheelMotion.cs" />
@@ -17,5 +18,10 @@
     <Compile Include="../WorkflowDraft.cs" />
     <Compile Include="../DirectionReview.cs" />
     <Compile Include="../WorkflowScript.cs" />
+    <Compile Include="../StepRecovery.cs" />
+    <Compile Include="../LocalScript.cs" />
+    <Compile Include="../ScriptOptions.cs" />
+    <Compile Include="../ScriptCatalog.cs" />
+    <Compile Include="../StepGraph.cs" />
   </ItemGroup>
 </Project>

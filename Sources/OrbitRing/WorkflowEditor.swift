@@ -70,9 +70,9 @@ struct WorkflowEditor: View {
                     Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
                     Text(problem).foregroundStyle(Color(hex: 0xb9314d)).lineLimit(2)
                 } else if draft.file.localOnly {
-                    Text("仅本机 · 不可导出或编辑 JSON    ·    等待 \(draft.total) / 5000 毫秒").foregroundStyle(Color.secondaryInk)
+                    Text("仅本机 · 不可导出或编辑 JSON    ·    等待 \(draft.total) / 120000 毫秒").foregroundStyle(Color.secondaryInk)
                 } else {
-                    Text(verbatim: "\(draft.current.steps.count) 个步骤    ·    等待 \(draft.total) / 5000 毫秒    ·    拖动左侧序号排序")
+                    Text(verbatim: "\(draft.current.steps.count) 个步骤    ·    等待 \(draft.total) / 120000 毫秒    ·    拖动左侧序号排序")
                         .foregroundStyle(Color.secondaryInk)
                 }
                 Spacer()
@@ -158,6 +158,7 @@ struct WorkflowEditor: View {
     }
 }
 
+@MainActor
 struct StepEditor: View {
     @Binding var steps: [PluginManifest.Step]
     @Binding var bindings: [String: String]
@@ -189,17 +190,17 @@ struct StepEditor: View {
         VStack(alignment: .leading, spacing: 12) {
             ScrollViewReader { reader in
                 HStack {
-                    Text("执行顺序    \(steps.count) / 8").fontWeight(.semibold)
+                    Text("执行顺序    \(steps.count) / 32").fontWeight(.semibold)
                     Spacer()
                     Menu {
-                        ForEach(PluginManifest.Step.Kind.portable, id: \.self) { kind in
+                        ForEach(allowTrial ? PluginManifest.Step.Kind.editor : PluginManifest.Step.Kind.portable, id: \.self) { kind in
                             let item = WorkflowDraft.make(kind)
-                            Button { if steps.count < 8 { steps.append(newStep(kind)) } } label: {
+                            Button { if steps.count < 32 { steps.append(newStep(kind)) } } label: {
                                 Label(item.title, systemImage: item.icon)
                             }
                         }
                     } label: { Label("添加步骤", systemImage: "plus") }
-                    .fixedSize().disabled(steps.count >= 8)
+                    .fixedSize().disabled(steps.count >= 32)
                 }
                 ScrollView {
                     VStack(spacing: 9) {
@@ -232,13 +233,18 @@ struct StepEditor: View {
                 guard steps.indices.contains(i), step.kind != next else { return }
                 steps[i] = newStep(next, previous: step.value)
             })) {
-                ForEach(PluginManifest.Step.Kind.portable, id: \.self) { kind in
+                ForEach(allowTrial ? PluginManifest.Step.Kind.editor : PluginManifest.Step.Kind.portable, id: \.self) { kind in
                     Text(WorkflowDraft.make(kind).title).tag(kind)
                 }
             }.labelsHidden().frame(width: 134)
             parameter(step, index: i).frame(maxWidth: .infinity, alignment: .leading)
             if allowTrial {
-                tool("play.fill", "单步试运行，不复制或预填文本", enabled: true) { trial(i) }
+                tool("play.fill", "单步试运行，不复制或预填文本", enabled: step.enabled) { trial(i) }
+                Menu(step.enabled ? "更多" : "已停用") {
+                    Button("在下方插入") { steps.insert(newStep(.browser), at: i+1) }.disabled(steps.count >= 32)
+                    Button("复制步骤") { steps.insert(step.duplicateStep(), at: i+1) }.disabled(steps.count >= 32)
+                    Button(step.enabled ? "停用" : "启用") { steps[i].configure { $0.disabled.toggle() } }
+                }.fixedSize()
             }
             tool("chevron.up", "上移", enabled: i > 0) { move(i, to: i-1) }
             tool("chevron.down", "下移", enabled: i+1 < steps.count) { move(i, to: i+1) }
@@ -306,9 +312,16 @@ struct StepEditor: View {
             }.lineLimit(1).help(path ?? "选择本机 .app")
         case .wait:
             HStack {
-                TextField("1–3000", text: value).textFieldStyle(.roundedBorder).accessibilityLabel("毫秒")
+                TextField("1–30000", text: value).textFieldStyle(.roundedBorder).accessibilityLabel("毫秒")
                 Text("毫秒").foregroundStyle(Color.secondaryInk).fixedSize()
             }
+        case .script:
+            Picker("本机脚本", selection: value) {
+                Text("选择已保存的脚本").tag("")
+                ForEach(ScriptShelf.shared.items) { entry in
+                    Text(entry.name + (entry.enabled ? "" : "（已停用）")).tag(entry.id.uuidString)
+                }
+            }.labelsHidden()
         default: Text("仅限工作流")
         }
     }

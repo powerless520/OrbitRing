@@ -13,7 +13,7 @@ private struct WorkflowCursor {
     #endif
 
     init(count: Int) throws {
-        guard (1...8).contains(count) else { throw PluginManifest.Issue.command }
+        guard (1...32).contains(count) else { throw PluginManifest.Issue.command }
         #if canImport(OrbitCore)
         state = OrbitWorkflow(count: UInt32(count), index: 0, phase: 0, waited_ms: 0)
         #endif
@@ -136,7 +136,7 @@ final class PluginLibrary: ObservableObject {
                     try cursor.advance(.begin, at: index)
                     try await local(index)
                 case .delay(let ms):
-                    guard (1...3000).contains(ms) else { throw PluginManifest.Issue.duration }
+                    guard (1...30000).contains(ms) else { throw PluginManifest.Issue.duration }
                     try cursor.advance(.begin, at: index, delay: ms)
                     try await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
                 case .open(let destination, let target):
@@ -229,20 +229,28 @@ final class PluginLibrary: ObservableObject {
                 }
                 var result: ScenePrefill.Outcome?
                 var position = 0
-                try await Self.execute(plan, onStep: { index in
-                    position = index + 1
-                    let title = scene.recipe.steps[index].title
-                    sceneStatus = SceneStatus(scene: scene, terminalID: terminalID,
-                                              message: "运行中  ·  \(index + 1) / \(plan.count)  ·  \(title)", step: index + 1)
-                }) { action in
-                    if scene.delivery == .prefill, position == plan.count, action.kind == .application {
-                        sceneStatus?.message = "正在等待新应用的空白输入框…"
-                        result = try await prefill.launch(action.target, scene.recipe.text)
-                        return
+                let automation = AutomationRun()
+                if scene.recipe.localOnly || (scene.runMode ?? 0) != 0 {
+                    result = try await automation.runScene(scene, plan: plan, terminalID: terminalID, prefill: prefill, open: open) { index in
+                        self.sceneStatus = SceneStatus(scene: scene, terminalID: terminalID,
+                            message: "正在执行第 \(index + 1) 步 · \(scene.recipe.steps[index].title)", step: index + 1)
                     }
-                    var item = action
-                    if item.kind == .terminal { item.terminalID = terminalID }
-                    try await open(item)
+                } else {
+                    try await Self.execute(plan, onStep: { index in
+                        position = index + 1
+                        let title = scene.recipe.steps[index].title
+                        sceneStatus = SceneStatus(scene: scene, terminalID: terminalID,
+                                                  message: "运行中  ·  \(index + 1) / \(plan.count)  ·  \(title)", step: index + 1)
+                    }) { action in
+                        if scene.delivery == .prefill, position == plan.count, action.kind == .application {
+                            sceneStatus?.message = "正在等待新应用的空白输入框…"
+                            result = try await prefill.launch(action.target, scene.recipe.text)
+                            return
+                        }
+                        var item = action
+                        if item.kind == .terminal { item.terminalID = terminalID }
+                        try await open(item)
+                    }
                 }
                 try Task.checkCancellation()
                 let text = scene.recipe.text
@@ -251,6 +259,9 @@ final class PluginLibrary: ObservableObject {
                     message = result.message
                 } else if scene.delivery == .clipboard && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     message = copy(text) ? "文本已复制，请确认输入位置后按 ⌘V 粘贴。" : "剪贴板写入失败，请手动复制。"
+                }
+                if !automation.skipped.isEmpty {
+                    message += " 已跳过第 " + automation.skipped.map(String.init).joined(separator: "、") + " 步。"
                 }
                 sceneStatus = SceneStatus(scene: scene, terminalID: terminalID, message: message)
                 if let result, result != .filled { onSkipped(message) }
