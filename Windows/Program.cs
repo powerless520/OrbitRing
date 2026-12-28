@@ -304,6 +304,7 @@ namespace OrbitRing
                     throw new InvalidDataException("Gesture smoke test failed");
                 var silent = new CuePlayer(config, null);
                 var test = new Studio(config, silent, () => {}, () => {});
+                MainWindow = test;
                 test.Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(async () => {
                     try {
                         test.UpdateLayout();
@@ -357,6 +358,15 @@ namespace OrbitRing
                                 throw new InvalidDataException("Invalid browser registration");
                         }
                         var handle = new System.Windows.Interop.WindowInteropHelper(test).Handle;
+                        if (!Native.IsStudioWindow(handle) || Native.IsStudioWindow(IntPtr.Zero))
+                            throw new InvalidDataException("Studio window identity check failed");
+                        var auxiliary = new Window { Owner = test, ShowActivated = false };
+                        try {
+                            var other = new System.Windows.Interop.WindowInteropHelper(auxiliary).EnsureHandle();
+                            if (Native.IsStudioWindow(other)) throw new InvalidDataException("Auxiliary window accepted");
+                            test.IsEnabled = false;
+                            if (Native.IsStudioWindow(handle)) throw new InvalidDataException("Disabled editor accepted");
+                        } finally { test.IsEnabled = true; auxiliary.Close(); }
                         var own = Native.ExecutableFor(handle);
                         if (own == null || !File.Exists(own)) throw new InvalidDataException("Cannot resolve test window");
                         if (Native.FindApplicationWindow(own) == IntPtr.Zero ||

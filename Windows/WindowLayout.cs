@@ -12,6 +12,25 @@ namespace OrbitRing
             "topLeft", "top", "topRight", "left", "maximize", "right", "bottomLeft", "bottom", "bottomRight"
         };
 
+        // WPF layout units, not virtual desktop pixels. Keep the editor controls at
+        // their design size until the viewport is too small to fit both columns.
+        internal static (double Width, double Height) StudioCanvas(double width, double height)
+        {
+            double scale = Math.Max(.01, Math.Min(1, Math.Min(width / 980, height / 650)));
+            return (Math.Max(980, width / scale), Math.Max(650, height / scale));
+        }
+
+        internal const int StudioMinWidth = 420, StudioMinHeight = 300;
+
+        internal static Rectangle FitStudioTarget(Rectangle target, Rectangle area, double scale)
+        {
+            int w = Math.Max(target.Width, (int)Math.Ceiling(StudioMinWidth * scale));
+            int h = Math.Max(target.Height, (int)Math.Ceiling(StudioMinHeight * scale));
+            if (w == target.Width && h == target.Height) return target;
+            return new Rectangle(Math.Max(area.Left, Math.Min(target.Left, area.Right - w)),
+                                 Math.Max(area.Top, Math.Min(target.Top, area.Bottom - h)), w, h);
+        }
+
         internal static Profile Preset()
         {
             Sector Tile(string key) => new Sector("window") { placement = key };

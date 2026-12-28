@@ -5,9 +5,27 @@ struct StudioView: View {
     static let width: CGFloat = 980
     static let height: CGFloat = 650
 
+    // Preserve the editor's fixed control and drag coordinates. On tall half-screens
+    // give both columns the full height instead of letterboxing a 980 x 650 view.
+    static func fit(_ size: CGSize) -> (canvas: CGSize, scale: CGFloat) {
+        let scale = max(0.01, min(1, size.width / width, size.height / height))
+        return (CGSize(width: max(width, size.width / scale),
+                       height: max(height, size.height / scale)), scale)
+    }
+
     var body: some View {
+        GeometryReader { proxy in
+            let layout = Self.fit(proxy.size)
+            workspace(scale: layout.scale)
+                .frame(width: layout.canvas.width, height: layout.canvas.height)
+                .scaleEffect(layout.scale, anchor: .topLeading)
+        }
+        .ignoresSafeArea()
+    }
+
+    private func workspace(scale: CGFloat) -> some View {
         VStack(spacing: 0) {
-            header
+            header(scale: scale)
             Color.line.frame(height: 1)
             if model.page == .profiles {
                 ProfilesView(model: model)
@@ -38,7 +56,7 @@ struct StudioView: View {
                 }
             }
         }
-        .frame(width: Self.width, height: Self.height)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.white)
         .foregroundStyle(Color.ink)
         .font(.system(size: 13))
@@ -87,13 +105,15 @@ struct StudioView: View {
         .ignoresSafeArea()
     }
 
-    private var header: some View {
+    private func header(scale: CGFloat) -> some View {
         ZStack {
             HStack(spacing: 9) {
-                OrbitMark()
-                    .frame(width: 26, height: 26)
-                Text("OrbitRing")
-                    .font(.system(size: 19, weight: .bold, design: .rounded))
+                if scale >= 0.9 {
+                    OrbitMark()
+                        .frame(width: 26, height: 26)
+                    Text("OrbitRing")
+                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                }
                 Spacer()
                 AccessButton(model: model)
             }
@@ -109,7 +129,7 @@ struct StudioView: View {
             }
             .padding(4)
             .background(Color(hex: 0xf1f1f6), in: RoundedRectangle(cornerRadius: 11))
-        }.frame(height: 66)
+        }.frame(height: max(66, 38 / scale))
     }
 
     private func tab(_ page: Page, _ label: String, icon: String) -> some View {

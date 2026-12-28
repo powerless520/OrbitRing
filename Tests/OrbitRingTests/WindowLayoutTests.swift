@@ -384,3 +384,56 @@ final class WindowWriterTests: XCTestCase {
         }
     }
 }
+
+final class StudioLayoutTests: XCTestCase {
+    @MainActor
+    func testOnlyTheStudioCanBeCapturedAndHiddenTargetsCannotBeWritten() async throws {
+        _ = NSApplication.shared
+        let frame = NSRect(x: 100, y: 100, width: 980, height: 650)
+        let editor = StudioWindow(contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        let panel = NSPanel(contentRect: frame, styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
+        let other = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        for window in [editor, panel, other] { window.isReleasedWhenClosed = false }
+        defer { editor.close(); panel.close(); other.close() }
+        for candidate: NSWindow? in [nil, panel, other] {
+            XCTAssertThrowsError(try StudioTarget(keyWindow: candidate)) {
+                XCTAssertEqual($0 as? LayoutIssue, .ownWindow)
+            }
+        }
+        let target = try StudioTarget(keyWindow: editor)
+        let before = editor.frame
+        let plan = WindowPlan(desktop: .current(), frame: before, original: nil)
+        XCTAssertThrowsError(try target.place(frame, placement: .left, plan: plan, area: frame, previousHalf: nil)) {
+            XCTAssertEqual($0 as? LayoutIssue, .focusChanged)
+        }
+        XCTAssertThrowsError(try target.minimize())
+        XCTAssertThrowsError(try target.toggleTopmost())
+        XCTAssertEqual(editor.frame, before)
+        XCTAssertEqual(editor.level, .normal)
+        XCTAssertFalse(editor.isMiniaturized)
+    }
+
+    func testStudioPreviewAccountsForMinimumAndAppKitCoordinates() throws {
+        let area = CGRect(x: -800, y: 35, width: 800, height: 525)
+        let desktop = WindowDesktop(screens: [.init(frame: area, visible: area)], primaryTop: 900)
+        let original = CGRect(x: -650, y: 45, width: 550, height: 420)
+        let plan = WindowPlan(desktop: desktop, frame: original, original: original,
+                              studio: (CGSize(width: 420, height: 300), false))
+        XCTAssertEqual(try plan.previewFrame(.bottomRight), CGRect(x: -420, y: 340, width: 420, height: 300))
+        XCTAssertEqual(try plan.previewFrame(.topLeft), CGRect(x: -800, y: 565, width: 420, height: 300))
+        XCTAssertEqual(try plan.previewFrame(.restore), WindowDesktop.flip(original, at: 900))
+        XCTAssertEqual(try plan.previewFrame(.maximize), WindowDesktop.flip(area, at: 900))
+    }
+
+    @MainActor
+    func testStudioColumnsFitWideTallAndQuarterScreens() async {
+        for (w, h) in [(980, 650), (720, 900), (1440, 860), (420, 300), (1200, 400)] {
+            let size = CGSize(width: w, height: h)
+            let layout = StudioView.fit(size)
+            XCTAssertGreaterThanOrEqual(layout.canvas.width, StudioView.width)
+            XCTAssertGreaterThanOrEqual(layout.canvas.height, StudioView.height)
+            XCTAssertEqual(layout.canvas.width * layout.scale, size.width, accuracy: 0.01)
+            XCTAssertEqual(layout.canvas.height * layout.scale, size.height, accuracy: 0.01)
+        }
+    }
+}
