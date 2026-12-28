@@ -419,31 +419,30 @@ final class ActionRunner {
             notify(.notice(message))
         }) { status in
             defer { cleanup() }
-            // Esc can also return a nonzero status. Leave error dialogs to screencapture -d.
-            guard status == 0 else {
-                notify(.notice("截图已取消或未完成"))
-                return
-            }
-            guard let data = try? Data(contentsOf: destination),
-                  let image = NSBitmapImageRep(data: data)?.cgImage else {
-                // Control redirects the system tool to the clipboard instead of the requested file.
-                if NSPasteboard.general.changeCount != previousChange,
-                   NSPasteboard.general.availableType(from: [.png, .tiff]) != nil {
-                    notify(.notice("截图已复制到剪贴板，按 ⌘V 粘贴"))
-                } else {
-                    notify(.notice("未能读取截图，请检查保存位置或重新框选"))
-                }
-                return
-            }
-            if let command, command != .copy {
-                notify(.process(image, command))
-            } else if command == .copy {
-                let copied = CaptureFeedback.copyPNG(data)
-                notify(.preview(image, copied ? "已复制到剪贴板" : "复制失败，点此重试", copied))
-            } else {
-                notify(.preview(image, "已保存到桌面", true))
-            }
+            notify(Self.captureResult(status: status, destination: destination, command: command,
+                                      previousChange: previousChange, board: .general))
         }
+    }
+
+    // Keep the system command and permission prompts outside the completion decision.
+    @MainActor static func captureResult(status: Int32, destination: URL, command: CaptureCommand?,
+                                         previousChange: Int, board: NSPasteboard) -> CaptureFeedback {
+        guard status == 0 else { return .notice("截图已取消或未完成") }
+        guard let data = try? Data(contentsOf: destination),
+              let image = NSBitmapImageRep(data: data)?.cgImage else {
+            // Control may redirect screencapture to the clipboard instead of the output file.
+            if board.changeCount != previousChange, board.availableType(from: [.png, .tiff]) != nil {
+                return .notice("截图已复制到剪贴板，按 ⌘V 粘贴")
+            }
+            return .notice("未能读取截图，请检查保存位置或重新框选")
+        }
+        guard let command else { return .preview(image, "已保存到桌面", true) }
+        guard command == .copy else { return .process(image, command) }
+        guard board.changeCount == previousChange else {
+            return .preview(image, "剪贴板已更新，点图手动复制", false)
+        }
+        let copied = CaptureFeedback.copyPNG(data, board: board)
+        return .preview(image, copied ? "已复制到剪贴板" : "复制失败，点图重试", copied)
     }
 
     private func launch(_ executable: String, arguments: [String], onError: @escaping (String) -> Void,

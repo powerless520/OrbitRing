@@ -127,12 +127,13 @@ final class FileDropWheel: NSObject, ObservableObject {
     private var watchdog: Timer?
     private var sourcePID: pid_t = 0
     private var releasedAt: TimeInterval?
-    private var execute: ((DropCommand, [URL]) -> Void)?
+    private var execute: ((DropCommand, [URL]) async -> Void)?
+    var presented: Bool { panel != nil }
     private var size: CGFloat = 330
     private var origin = CGPoint.zero
     let items = DropCommand.allCases.map { RingAction(kind: .folder, name: $0.rawValue, symbol: $0.symbol) }
 
-    func present(config: Configuration, app: NSRunningApplication, execute: @escaping (DropCommand, [URL]) -> Void) {
+    func present(config: Configuration, app: NSRunningApplication, execute: @escaping (DropCommand, [URL]) async -> Void) {
         let mouse = NSEvent.mouseLocation
         guard panel == nil, NSEvent.pressedMouseButtons == 1, NSEvent.modifierFlags.contains(.option),
               NSPasteboard(name: .drag).types?.contains(.fileURL) == true,
@@ -178,9 +179,13 @@ final class FileDropWheel: NSObject, ObservableObject {
         RunLoop.main.add(timer, forMode: .common)
     }
 
+    static func acceptsDrag(modifiers: NSEvent.ModifierFlags, sourcePID: pid_t, frontPID: pid_t?) -> Bool {
+        modifiers.intersection([.option, .control, .command, .shift, .function]) == .option && frontPID == sourcePID
+    }
+
     private var valid: Bool {
-        NSEvent.modifierFlags.contains(.option) &&
-            NSWorkspace.shared.frontmostApplication?.processIdentifier == sourcePID
+        Self.acceptsDrag(modifiers: NSEvent.modifierFlags, sourcePID: sourcePID,
+                         frontPID: NSWorkspace.shared.frontmostApplication?.processIdentifier)
     }
 
     func update(_ drag: NSDraggingInfo) -> NSDragOperation {
@@ -202,11 +207,12 @@ final class FileDropWheel: NSObject, ObservableObject {
                   options: [.urlReadingFileURLsOnly: true]) as? [URL],
               (1...64).contains(files.count), files.allSatisfy({ $0.isFileURL && $0.path != "/" }) else { return false }
         let command = DropCommand.allCases[index]
-        DispatchQueue.main.async { execute(command, files) }
+        Task { @MainActor in await execute(command, files) }
         return true
     }
 
     func dismiss() {
+        guard presented else { return }
         watchdog?.invalidate()
         watchdog = nil
         panel?.orderOut(nil)

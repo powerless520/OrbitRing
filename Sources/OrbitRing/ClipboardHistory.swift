@@ -124,7 +124,8 @@ final class ClipboardHistory: NSObject, ObservableObject {
         imageTask = nil
     }
     private var lastChange = 0
-    private var suspended = false
+    private var suspension = WorkspaceSuspension()
+    private var suspended: Bool { suspension.active }
     private var excludedWasActive = false
     @Published private(set) var images = false
     @Published private(set) var exclusions: [String] = []
@@ -176,19 +177,13 @@ final class ClipboardHistory: NSObject, ObservableObject {
     func start() {
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(activated(_:)), name: NSWorkspace.didActivateApplicationNotification, object: nil)
-        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
-                     NSWorkspace.sessionDidResignActiveNotification] {
-            center.addObserver(self, selector: #selector(suspend(_:)), name: name, object: nil)
-        }
-        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
-                     NSWorkspace.sessionDidBecomeActiveNotification] {
-            center.addObserver(self, selector: #selector(resume(_:)), name: name, object: nil)
-        }
+        WorkspaceSuspension.observe(self, selector: #selector(workspaceChanged(_:)), in: center)
         startIfEnabled()
     }
 
     func stop() {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+        suspension = WorkspaceSuspension()
         resetSession()
     }
 
@@ -201,14 +196,9 @@ final class ClipboardHistory: NSObject, ObservableObject {
         startIfEnabled()
     }
 
-    @objc private func suspend(_ note: Notification) {
-        suspended = true
-        resetSession()
-    }
-
-    @objc private func resume(_ note: Notification) {
-        suspended = false
-        startIfEnabled()
+    @objc func workspaceChanged(_ note: Notification) {
+        guard suspension.changed(note.name) else { return }
+        if suspended { resetSession() } else { startIfEnabled() }
     }
 
     private func startIfEnabled() {

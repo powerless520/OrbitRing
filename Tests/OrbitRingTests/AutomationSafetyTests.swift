@@ -156,6 +156,43 @@ final class AutomationSafetyTests: XCTestCase {
         XCTAssertTrue(shelf.output.isEmpty)
     }
 
+    @MainActor func testCaptureCancellationAndLateCompletionPreserveClipboard() async throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Resources/OrbitRingTemplate.png")
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let png = try Data(contentsOf: file)
+        board.clearContents()
+        XCTAssertTrue(board.setString("initial", forType: .string))
+        let start = board.changeCount
+        func finish(_ status: Int32, _ path: URL, _ command: CaptureCommand?, _ change: Int) -> CaptureFeedback {
+            ActionRunner.captureResult(status: status, destination: path, command: command,
+                                       previousChange: change, board: board)
+        }
+        guard case .notice = finish(1, file, .copy, start),
+              case .notice = finish(0, missing, .copy, start),
+              case .process(_, .pin) = finish(0, file, .pin, start) else {
+            return XCTFail("Unexpected capture state")
+        }
+        XCTAssertEqual(board.changeCount, start)
+        board.clearContents()
+        XCTAssertTrue(board.setString("newer", forType: .string))
+        guard case .preview(_, _, false) = finish(0, file, .copy, start) else {
+            return XCTFail("Late result should stay in preview")
+        }
+        XCTAssertEqual(board.string(forType: .string), "newer")
+        let previous = board.changeCount
+        guard case .preview(_, _, true) = finish(0, file, .copy, previous) else {
+            return XCTFail("Expected direct PNG copy")
+        }
+        XCTAssertEqual(board.data(forType: .png), png)
+        let copied = board.changeCount
+        guard case .notice(let text) = finish(0, missing, .copy, previous) else { return XCTFail() }
+        XCTAssertTrue(text.contains("已复制"))
+        XCTAssertEqual(board.changeCount, copied)
+    }
+
     @MainActor func testPNGCopyRoundTripOnPrivatePasteboard() async throws {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

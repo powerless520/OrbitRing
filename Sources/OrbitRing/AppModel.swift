@@ -109,27 +109,34 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private var finderDragEnabled: Bool {
+        monitor.isEnabled && !monitor.suspended && !monitor.diagnosing && monitor.isListening &&
+            config.profile(for: "com.apple.finder") != nil && UserDefaults.standard.bool(forKey: ContextWheel.dragKey)
+    }
+
     func start() {
         let shortcuts = SceneShortcuts()
         shortcuts.fire = { [weak self] number in self?.triggerScene(number) }
         sceneShortcuts = shortcuts
         tools.start()
         monitor.fileDragRequested = { [weak self] in
-            guard let self, monitor.isEnabled, !monitor.suspended, !monitor.diagnosing,
-                  UserDefaults.standard.bool(forKey: ContextWheel.dragKey),
-                  let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == "com.apple.finder",
-                  config.profile(for: app.bundleIdentifier) != nil else { return }
+            guard let self, finderDragEnabled,
+                  let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == "com.apple.finder" else { return }
+            let pid = app.processIdentifier
             fileDropWheel.present(config: config, app: app) { [weak self] command, files in
-                guard let self, monitor.isEnabled, !monitor.suspended else { return }
-                let notice: (String) -> Void = { [weak self] in self?.overlay.notice($0) }
-                Task { await command.perform(files, tools: self.tools, notice: notice) }
+                guard let self, finderDragEnabled,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                await command.perform(files, tools: tools) { [weak self] in self?.overlay.notice($0) }
             }
         }
         tools.previewText = { [weak self] completion in self?.previewText(completion) }
         monitor.onConnection = { [weak self] permission in
             self?.refreshAccess(knownPermission: permission)
         }
-        monitor.interruptDelivery = { [weak self] in self?.sender.cancel() }
+        monitor.interruptDelivery = { [weak self] in
+            self?.sender.cancel()
+            self?.fileDropWheel.dismiss()
+        }
         monitor.contextChanged = { [weak self] in self?.refreshSceneShortcuts() }
         monitor.layoutDiameter = { [weak self] bundle in
             guard let self, let profile = config.profile(for: bundle) else { return nil }
@@ -181,6 +188,7 @@ final class AppModel: ObservableObject {
     }
 
     private func refreshSceneShortcuts() {
+        if fileDropWheel.presented && !finderDragEnabled { fileDropWheel.dismiss() }
         guard let sceneShortcuts else { return }
         var wanted = monitor.isEnabled && !monitor.suspended && !monitor.diagnosing ? Set(config.scenes.compactMap(\.shortcut)) : []
         if !wanted.isEmpty && !config.rules.isEmpty &&
