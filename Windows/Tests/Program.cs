@@ -47,6 +47,50 @@ internal static class Tests
             "no direction modal for same or disabled layout");
     }
 
+    private static void CheckSearch()
+    {
+        var config = new Settings();
+        WheelMenus.Upgrade(config.Active);
+        var before = Json.Write(config.Active);
+        WheelMenus.UpgradeDaily(config);
+        var shown = WheelMenus.Present(config.Active.actions, config.tools, true);
+        Check(shown.Select(x => x.Primary?.kind).SequenceEqual(new[] {
+            "terminal", "captureClipboard", "browser", "search", "folder", "window"
+        }), "six release actions");
+        Check(shown[2].Primary.browserMode == "tab" && shown[3].children.Select(c => c.searchScope)
+            .SequenceEqual(new[] { "apps", "actions", "files", "favorites", "clips" }), "search fan and browser default");
+        var aim = new Aim();
+        aim.Track(shown, 0, .33, 110, false, 0);
+        Check(aim.Selected(shown)?.kind == "search" && shown[3].Duplicate().Primary.kind == "search", "downward search");
+        Check(WheelMenus.WithMenu(config.Active.actions[3]).Primary.kind == "search", "editable fan release");
+        Check(!SearchEntry.Actions(config, config.Active).Any(x => x.kind == "search"), "no recursive search");
+        config.Active.actions.RemoveAt(3);
+        var restored = Settings.Load(Json.Write(config));
+        WheelMenus.UpgradeDaily(restored);
+        Check(Json.Write(restored.Active).SequenceEqual(before), "removal persists");
+        var custom = new Settings();
+        custom.Active.actions[2].browserMode = "switch";
+        WheelMenus.UpgradeDaily(custom);
+        Check(custom.Active.actions.Count == 5 && WheelMenus.WithMenu(custom.Active.actions[2]).Primary.browserMode == "switch",
+            "explicit browser choice preserved");
+        var fixture = File.ReadAllBytes("Shared/Fixtures/Search.orbitring.json");
+        Invalid(() => Archive.Import(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(fixture).Replace("\"apps\"", "\"invalid\""))));
+        var shared = Archive.Import(fixture);
+        var copy = Archive.Import(Archive.Export(shared));
+        Check(copy.All.Where(c => c.kind == "search").Select(c => c.searchScope).SequenceEqual(
+            new string[] { null, "apps", "actions", "files", "favorites", "clips" }), "shared search scopes");
+        var rows = new[] {
+            new SearchEntry("actions", "左半屏", "窗口", null), new SearchEntry("apps", "Ghostty", "应用", null),
+            new SearchEntry("files", "secret", "", null), new SearchEntry("clips", "secret", "", null)
+        };
+        Check(SearchEntry.Results(rows, "all", "ZBP 窗口").Single() == rows[0] &&
+            SearchEntry.Results(rows, "actions", "zuoban").Single() == rows[0], "search initials and spelling");
+        Check(SearchEntry.Results(rows, "all", "").Count == 2 && SearchEntry.Results(rows, "all", "secret").Count == 0 &&
+            SearchEntry.Results(rows, "clips", "secret").Single() == rows[3], "private scopes excluded");
+        Check(PreferenceIndex.Find("文件 终端").Single() == "文件与资源管理器" &&
+            PreferenceIndex.Find("ocr").Single() == "截图与贴图", "settings keywords");
+    }
+
     private static void CheckWheelMenus()
     {
         var config = new Settings();
@@ -576,6 +620,7 @@ internal static class Tests
         foreach (string input in new[] { url+"1.2",url+"3.0.1-beta",url+"2.1.2?param=x", "https://example.org/tag/v9.0.0" })
             Check(Product.ReleaseVersion(new Uri(input)) == null, "reject unexpected release " + input);
         CheckTriggers();
+        CheckSearch();
         CheckWheelMenus();
         CheckDirectionReview();
         CheckScenes();

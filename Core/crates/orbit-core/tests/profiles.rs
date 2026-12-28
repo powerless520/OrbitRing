@@ -16,7 +16,8 @@ fn portable(archive: &Value) -> Result<Value, Error> {
 
 #[test]
 fn platform_samples_round_trip_without_semantic_drift() {
-    for source in [MAC, WIN, FIVE] {
+    let search: &[u8] = include_bytes!("../../../../Shared/Fixtures/Search.orbitring.json");
+    for source in [MAC, WIN, FIVE, search] {
         let windows = convert(source, Mode::ImportWindows).unwrap();
         let mac = convert(&windows, Mode::ImportMac).unwrap();
         assert_eq!(windows, mac);

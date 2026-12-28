@@ -7,6 +7,15 @@ final class CrossPlatformTests: XCTestCase {
             .deletingLastPathComponent().appendingPathComponent("Shared")
     }
 
+    func testSharedSearchScopes() throws {
+        let file = samples.appendingPathComponent("Fixtures/Search.orbitring.json")
+        let imported = try ProfileArchive.read(from: file, existing: [])
+        let copy = try ProfileArchive.decode(ProfileArchive.encode(imported, crossPlatform: true), existing: [])
+        XCTAssertEqual(copy.actions.map(\.kind), [.search, .search, .group])
+        XCTAssertEqual(copy.actions[1].searchScope, .apps)
+        XCTAssertEqual(copy.actions[2].children?.compactMap(\.searchScope), [.actions, .files, .favorites, .clips])
+    }
+
     func testWindowsRunnerExportAndSwiftRoundTrip() throws {
         let input = ProcessInfo.processInfo.environment["ORBIT_INTERCHANGE_INPUT"]
         let url = input.map { URL(fileURLWithPath: $0) } ?? samples.appendingPathComponent("FromWindows.orbitring.json")

@@ -81,7 +81,7 @@ struct ConfigurationStore {
         var legacy = value
         legacy.removeScenes()
         func compatible(_ item: RingAction) -> RingAction {
-            if item.kind == .search {
+            if item.kind == .search || item.kind == .scriptRef {
                 return RingAction(id: item.id, kind: .unassigned, name: item.displayName, symbol: item.displaySymbol)
             }
             var copy = item

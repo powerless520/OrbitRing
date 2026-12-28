@@ -167,6 +167,14 @@ struct Configuration: Codable, Equatable {
         let enabled: Bool
     }
 
+    func referencesScript(_ id: UUID) -> Bool {
+        profiles.contains { profile in
+            (profile.actions + profile.actions.flatMap { $0.children ?? [] }).contains {
+                $0.kind == .scriptRef && $0.target == id.uuidString
+            }
+        }
+    }
+
     var validLayout: Bool {
         !profiles.isEmpty && profiles.allSatisfy(\.isValid) &&
         Set(profiles.map(\.id)).count == profiles.count &&

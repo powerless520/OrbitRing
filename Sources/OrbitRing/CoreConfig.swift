@@ -6,7 +6,7 @@ import OrbitCore
 enum CoreConfig {
     enum Operation: UInt32 {
         case importMac = 2, exportPortable, uniqueName, readPlugin, encodePlugin, planCommand
-        case readScene = 8, encodeScene, sceneName
+        case readScene = 8, encodeScene, sceneName, searchRank
     }
 
     // Older ABI v4 archives do not implement scene operations. Probe once with
@@ -19,7 +19,7 @@ enum CoreConfig {
         let plugin: Bool
         let capacity: Int
         switch operation {
-        case .uniqueName, .sceneName: capacity = 512; plugin = false
+        case .uniqueName, .sceneName, .searchRank: capacity = 512; plugin = false
         case .readScene, .encodeScene: capacity = PluginManifest.limit; plugin = false
         case .importMac, .exportPortable: capacity = ProfileArchive.limit; plugin = false
         case .readPlugin, .encodePlugin, .planCommand: capacity = PluginManifest.limit; plugin = true

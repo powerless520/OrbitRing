@@ -27,6 +27,7 @@ uint32_t orbit_abi_version(void);
 // 1 Windows import, 2 Mac import, 3 portable export, 4 unique name.
 // 5 read plugin file, 6 encode manifest, 7 plan command. Plugin errors
 // -10 metadata, -11 command, -12 step, -13 duration, -14 unavailable.
+// Optional operation 11: [[terms...],[title,spelling,initials,aliases],...] => ranked indexes (max 60).
 // Optional v4 extension: 8 read scene v1, 9 encode scene v1, 10 unique scene name.
 // -20 name, -21 text, -22 step count, -23 wait budget or trailing wait,
 // -31..-38 invalid step 1..8. Probe 10 with ["A","a"] before enabling 8..10.

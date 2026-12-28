@@ -1,0 +1,68 @@
+{
+  "format": "OrbitRing",
+  "platform": "macOS",
+  "portable": true,
+  "profile": {
+    "actions": [
+      {
+        "kind": "search",
+        "id": "5ebe99cb-73f7-44f6-8d21-615359486e85",
+        "name": "",
+        "symbol": "",
+        "target": ""
+      },
+      {
+        "kind": "search",
+        "id": "81756ac8-1741-4d25-b57f-d66989fe92a5",
+        "name": "",
+        "symbol": "",
+        "target": "",
+        "searchScope": "apps"
+      },
+      {
+        "kind": "group",
+        "name": "搜索",
+        "target": "",
+        "symbol": "",
+        "id": "1241d896-cfec-46e8-a4b6-106b1e177051",
+        "children": [
+          {
+            "kind": "search",
+            "id": "2efd0054-754d-4c5d-8bbe-0c2924635cbd",
+            "name": "",
+            "symbol": "",
+            "target": "",
+            "searchScope": "actions"
+          },
+          {
+            "kind": "search",
+            "id": "08f5a576-d876-4a7b-8c04-de53584d52cc",
+            "name": "",
+            "symbol": "",
+            "target": "",
+            "searchScope": "files"
+          },
+          {
+            "kind": "search",
+            "id": "7fa9a867-851f-47d2-9649-24b03175be1a",
+            "name": "",
+            "symbol": "",
+            "target": "",
+            "searchScope": "favorites"
+          },
+          {
+            "kind": "search",
+            "id": "78ab9a3f-69f3-4f4e-856f-fffbc24fdd8b",
+            "name": "",
+            "symbol": "",
+            "target": "",
+            "searchScope": "clips"
+          }
+        ]
+      }
+    ],
+    "id": "17bfb6ac-b522-408f-84c4-e1709ea1f4c0",
+    "name": "搜索分类测试"
+  },
+  "version": 7
+}

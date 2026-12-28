@@ -100,7 +100,8 @@ namespace OrbitRing
                 MessageBox.Show(message, "OrbitRing · 恢复设置", MessageBoxButton.YesNo,
                     MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
             if (settings == null) return false;
-            WheelMenus.Upgrade(settings.profiles[0]);
+            bool needsUpgrade = !settings.searchMigrated;
+            WheelMenus.UpgradeDaily(settings);
             DesktopTools.Options = settings.tools;
             DesktopTools.terminalPath = settings.terminalPath;
             writer = new SettingsWriter(value => SettingsWriter.SaveFile(path, value), error => {
@@ -124,8 +125,16 @@ namespace OrbitRing
             MainWindow = studio;
             sceneKeys = new SceneHotkeys(studio, settings);
             studio.Hotkeys = sceneKeys;
+            sceneKeys.Search = OpenSearch;
+            studio.PreviewKeyDown += (s, e) => {
+                if (e.Key == System.Windows.Input.Key.K && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control) {
+                    e.Handled = true;
+                    OpenSearch(Native.GetForegroundWindow());
+                }
+            };
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("打开 OrbitRing", null, (s, e) => ShowEditor());
+            menu.Items.Add("超级搜索…", null, (s, e) => Dispatcher.BeginInvoke(new Action(() => OpenSearch(Native.GetForegroundWindow()))));
             var pause = menu.Items.Add("暂停", null, (s, e) => studio.TogglePause());
             var diagnose = menu.Items.Add("试按触发键…", null, (s, e) => {
                 if (!monitor.Diagnosing) {
@@ -178,28 +187,43 @@ namespace OrbitRing
                 Visible = true
             };
             tray.DoubleClick += (s, e) => ShowEditor();
-            monitor = new Monitor(settings, audio, () => studio.Busy || Snip.Active, (item, original) => {
-                Dispatcher.BeginInvoke(new Action(async () => {
-                    try {
-                        if (item.kind == "plugin") studio.RunPlugin(item.target, original);
-                        else if (item.kind == LocalScript.Reference) studio.RunScript(item.target, original: original);
-                        else if (item.kind == "scene") studio.RunScene(item.target, original);
-                        else if (item.kind == "utility") DesktopTools.Run(item, original);
-                        else if (!await Native.Run(item, original, settings.terminalPath))
-                            DesktopTools.Notify("已请求打开「" + item.Label + "」，未确认窗口切到前台。");
-                    }
-                    catch (Exception error) {
-                        tray.ShowBalloonTip(2800, "OrbitRing · " + item.Label, error.Message, Forms.ToolTipIcon.Warning);
-                    }
-                }));
-            });
+            monitor = new Monitor(settings, audio, () => studio.Busy || Snip.Active || DesktopTools.SearchActive, DispatchAction);
             ShowEditor();
             DesktopTools.Save = Save;
             DesktopTools.Notify = message => tray.ShowBalloonTip(2500,"OrbitRing",message,Forms.ToolTipIcon.Info);
             DesktopTools.Init(studio,settings.tools);
             sceneKeys.Attach();
+            if (needsUpgrade) Save();
             RefreshBridge();
             return true;
+        }
+
+        private void OpenSearch(IntPtr original) => OpenSearch(original, "all");
+
+        private void OpenSearch(IntPtr original, string scope)
+        {
+            if (studio.SceneBlocked || studio.PluginRunning || Snip.Active || sceneKeys.Diagnosing || studio.Exiting) return;
+            var profile = settings.Resolve(Native.ExecutableFor(original));
+            DesktopTools.Guard(() => DesktopTools.Search(settings, profile, scope ?? "all", item => DispatchAction(item, original),
+                page => { ShowEditor(); studio.SearchPage(page); }));
+        }
+
+        private void DispatchAction(Sector item, IntPtr original)
+        {
+            Dispatcher.BeginInvoke(new Action(async () => {
+                try {
+                    if (item.kind == "search") OpenSearch(original, item.searchScope);
+                    else if (item.kind == "plugin") studio.RunPlugin(item.target, original);
+                    else if (item.kind == LocalScript.Reference) studio.RunScript(item.target, original: original);
+                    else if (item.kind == "scene") studio.RunScene(item.target, original);
+                    else if (item.kind == "utility") DesktopTools.Run(item, original);
+                    else if (!await Native.Run(item, original, settings.terminalPath))
+                        DesktopTools.Notify("已请求打开「" + item.Label + "」，未确认窗口切到前台。");
+                }
+                catch (Exception error) {
+                    tray.ShowBalloonTip(2800, "OrbitRing · " + item.Label, error.Message, Forms.ToolTipIcon.Warning);
+                }
+            }));
         }
 
         private void ShowEditor()

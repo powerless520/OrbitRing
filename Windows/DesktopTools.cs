@@ -168,10 +168,11 @@ namespace OrbitRing
         }
         internal static void ResetHistory()
         {
-            clips.Clear(); shots.Clear(); history?.Close(); drag?.Close();
+            clips.Clear(); shots.Clear(); searchWindow?.Close(); history?.Close(); drag?.Close();
         }
         internal static void Refresh()
         {
+            searchWindow?.Close();
             if (!Options.drag) drag?.Close();
             if (!Options.clipboard) { Options.images = false; clips.Clear(); }
             if (!Options.images) clips.RemoveAll(c => c.image != null);

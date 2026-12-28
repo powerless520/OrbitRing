@@ -6,6 +6,7 @@
   <ItemGroup>
     <Compile Include="../Core.cs" />
     <Compile Include="../WheelMenus.cs" />
+    <Compile Include="../SearchIndex.cs" />
     <Compile Include="../RustCore.cs" />
     <Compile Include="../SettingsWriter.cs" />
     <Compile Include="../WheelMotion.cs" />

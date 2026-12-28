@@ -251,7 +251,9 @@ private struct ActionFields: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if action.kind == .scene {
+            if action.kind == .scriptRef {
+                ScriptActionPicker(action: $action)
+            } else if action.kind == .scene {
                 ScenePicker(action: $action, scenes: scenes, manage: showScenes)
             } else if action.kind == .plugin {
                 PluginPicker(action: $action, library: plugins, manage: showPlugins)
@@ -430,5 +432,27 @@ extension View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(active ? Color.accent : Color(hex: 0xdbdce7),
                                                              lineWidth: active ? 1.5 : 1))
             .contentShape(Rectangle())
+    }
+}
+
+private struct ScriptActionPicker: View {
+    @Binding var action: RingAction
+    @ObservedObject private var shelf = ScriptShelf.shared
+
+    var body: some View {
+        let scripts = shelf.items.filter(\.enabled)
+        Picker("本机脚本", selection: Binding(get: {
+            scripts.first { $0.id.uuidString == action.target }?.id.uuidString ?? ""
+        }, set: { id in
+            guard let item = scripts.first(where: { $0.id.uuidString == id }) else { return }
+            var next = action
+            if next.name.isEmpty || next.name == shelf.find(next.target)?.name { next.name = item.name }
+            next.target = id
+            action = next
+        })) {
+            Text(scripts.isEmpty ? "请在脚本库启用脚本" : "请选择脚本").tag("")
+            ForEach(scripts) { Text($0.name).tag($0.id.uuidString) }
+        }
+        Text("每次运行前需确认。导出方案时不会分享脚本。").font(.caption).foregroundStyle(Color.secondaryInk)
     }
 }

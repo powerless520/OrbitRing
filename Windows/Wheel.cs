@@ -25,13 +25,22 @@ namespace OrbitRing
             {"camera.viewfinder","\uE722"}, {"folder","\uE838"}, {"terminal","\uE756"},
             {"globe","\uE774"}, {"doc.on.clipboard","\uE77F"}, {"tray.and.arrow.down","\uE896"},
             {"app","\uE71D"}, {"star","\uE734"}, {"house","\uE80F"}, {"trash","\uE74D"},
-            {"music.note","\uE8D6"}, {"gearshape","\uE713"}
+            {"magnifyingglass","\uE721"}, {"music.note","\uE8D6"}, {"gearshape","\uE713"}
         };
         public static string Glyph(Sector item)
         {
             if (item.kind == "unassigned") return "\uE7BA";
             if (item.symbol != null && Symbols.ContainsKey(item.symbol)) return Symbols[item.symbol];
             switch (item.kind) {
+                case "search":
+                    switch (item.searchScope) {
+                        case "apps": return "\uE71D";
+                        case "actions": return "\uE945";
+                        case "files": return "\uE838";
+                        case "favorites": return "\uE734";
+                        case "clips": return "\uE77F";
+                        default: return "\uE721";
+                    }
                 case "utility": return item.target == "clips" ? "\uE77F" :
                     item.target == "favorites" ? "\uE734" : item.target == "color" ? "\uE790" : "\uE713";
                 case "screenshot": return "\uE74E";

@@ -11,7 +11,7 @@ namespace OrbitRing
             if (next.kind == "unassigned") return "待配置";
             if (old.kind != next.kind) return "动作改变";
             if (old.target != next.target || old.browserID != next.browserID || old.placement != next.placement ||
-                old.browserMode != next.browserMode || old.terminalOverride != next.terminalOverride || old.toggleZoom != next.toggleZoom)
+                old.searchScope != next.searchScope || old.browserMode != next.browserMode || old.terminalOverride != next.terminalOverride || old.toggleZoom != next.toggleZoom)
                 return "目标改变";
             if (next.kind == "group") {
                 var before = old.children ?? new List<Sector>();

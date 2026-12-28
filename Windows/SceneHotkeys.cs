@@ -46,6 +46,9 @@ namespace OrbitRing
             return true;
         }
 
+        private const int SearchId = BaseId + 20;
+        internal Action<IntPtr> Search;
+        internal bool SearchRegistered { get; private set; }
         internal bool Diagnosing { get; set; }
 
         internal void Refresh()
@@ -55,6 +58,13 @@ namespace OrbitRing
                 if (!Diagnosing && !settings.paused && settings.scenes.Any(s => s.id == pair.Value && s.shortcut == pair.Key)) continue;
                 UnregisterHotKey(source.Handle, BaseId + pair.Key);
                 registered.Remove(pair.Key);
+            }
+            bool wantSearch = settings.searchHotkey && !Diagnosing && !settings.paused;
+            if (wantSearch && !SearchRegistered)
+                SearchRegistered = RegisterHotKey(source.Handle, SearchId, 0x4006, 0x20); // Ctrl + Shift + Space, no repeat
+            if (!wantSearch && SearchRegistered) {
+                UnregisterHotKey(source.Handle, SearchId);
+                SearchRegistered = false;
             }
             if (Diagnosing || settings.paused) return;
             foreach (var scene in settings.scenes) {
@@ -67,10 +77,17 @@ namespace OrbitRing
 
         private IntPtr Receive(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            if (message == HotkeyMessage && wParam.ToInt32() == SearchId && SearchRegistered) {
+                handled = true;
+                var front = Native.GetForegroundWindow();
+                if (!Diagnosing && settings.searchHotkey && settings.Resolve(Native.ExecutableFor(front)) != null)
+                    Search?.Invoke(front);
+                return IntPtr.Zero;
+            }
             if (message == HotkeyMessage && registered.TryGetValue(wParam.ToInt32() - BaseId, out string id)) {
                 handled = true;
                 var origin = Native.GetForegroundWindow();
-                if (settings.paused || origin == IntPtr.Zero || studio.SceneBlocked || Snip.Active) return IntPtr.Zero;
+                if (DesktopTools.SearchActive || settings.paused || origin == IntPtr.Zero || studio.SceneBlocked || Snip.Active) return IntPtr.Zero;
                 if (settings.rules.Count > 0 && settings.Resolve(Native.ExecutableFor(origin)) == null) return IntPtr.Zero;
                 studio.Dispatcher.BeginInvoke(new Action(() => {
                     if (!Diagnosing && !settings.paused && !studio.SceneBlocked && !Snip.Active && Native.GetForegroundWindow() == origin)
@@ -83,6 +100,7 @@ namespace OrbitRing
         public void Dispose()
         {
             if (source != null && !source.IsDisposed) {
+                if (SearchRegistered) UnregisterHotKey(source.Handle, SearchId);
                 foreach (int key in registered.Keys) UnregisterHotKey(source.Handle, BaseId + key);
                 source.RemoveHook(Receive);
             }
