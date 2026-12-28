@@ -13,7 +13,7 @@ final class WorkflowDraftTests: XCTestCase {
         draft.bindings.removeAll()
         do {
             _ = try await WorkflowExecution.run(draft, only: nil, app: nil, check: true,
-                                                runner: ActionRunner(), progress: { _ in XCTFail("Unexpected execution") })
+                                                open: { _ in XCTFail("Unexpected action") }, progress: { _ in XCTFail("Unexpected execution") })
             XCTFail("Expected missing bindings")
         } catch let error as WorkflowIssue {
             XCTAssertEqual(error.steps, [0, 1])

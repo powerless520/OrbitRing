@@ -4,6 +4,9 @@ enum WindowPlacement: String, CaseIterable, Codable, Identifiable {
     case topLeft, top, topRight, left, maximize, right, bottomLeft, bottom, bottomRight
     case previousDisplay, center, nextDisplay, restore, minimize, toggleTopmost
 
+    case leftThird, rightThird, leftTwoThirds, rightTwoThirds
+    var isThird: Bool { [.leftThird, .rightThird, .leftTwoThirds, .rightTwoThirds].contains(self) }
+
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -22,6 +25,10 @@ enum WindowPlacement: String, CaseIterable, Codable, Identifiable {
         case .restore: return "还原窗口"
         case .minimize: return "最小化"
         case .toggleTopmost: return "置顶"
+        case .leftThird: return "左 1/3"
+        case .rightThird: return "右 1/3"
+        case .leftTwoThirds: return "左 2/3"
+        case .rightTwoThirds: return "右 2/3"
         }
     }
 
@@ -42,6 +49,8 @@ enum WindowPlacement: String, CaseIterable, Codable, Identifiable {
         case .restore: return "arrow.uturn.backward"
         case .minimize: return "minus.rectangle"
         case .toggleTopmost: return "pin"
+        case .leftThird, .leftTwoThirds: return "rectangle.lefthalf.filled"
+        case .rightThird, .rightTwoThirds: return "rectangle.righthalf.filled"
         }
     }
 
@@ -162,6 +171,13 @@ struct WindowDesktop: Equatable {
 
     static func tile(_ placement: WindowPlacement, window: CGRect, in area: CGRect) -> CGRect {
         if placement == .center { return centered(window.size, in: area) }
+        if placement.isThird {
+            let left = placement == .leftThird || placement == .leftTwoThirds
+            let units: CGFloat = placement == .leftThird || placement == .rightTwoThirds ? 1 : 2
+            let edge = area.minX + (area.width * units / 3).rounded()
+            return CGRect(x: left ? area.minX : edge, y: area.minY,
+                          width: left ? edge - area.minX : area.maxX - edge, height: area.height)
+        }
         let splitX = area.minX + floor(area.width/2), splitY = area.minY + floor(area.height/2)
         let left = [.left, .topLeft, .bottomLeft].contains(placement)
         let right = [.right, .topRight, .bottomRight].contains(placement)

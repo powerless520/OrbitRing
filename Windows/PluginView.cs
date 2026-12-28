@@ -30,7 +30,7 @@ namespace OrbitRing
                 if (index < 0) throw new InvalidDataException("插件动作不可用，请重新绑定。");
                 var draft = new WorkflowDraft(entry.manifest, entry);
                 draft.Select(index);
-                var result = await ExecuteWorkflow(this, draft, null, null, false, progress => Note(progress.Split('\n').FirstOrDefault(line => line.StartsWith("执行中")) ?? "正在运行工作流…"), original);
+                var result = await ExecuteWorkflow(this, draft, null, null, false, progress => Note(progress.Split('\n').FirstOrDefault(line => line.StartsWith("执行中")) ?? "正在运行工作流…"), original, () => DesktopLayouts.AfterWorkspace(draft));
                 Note(result.Split('\n').FirstOrDefault(line => line.StartsWith("工作流结束，")) ?? "工作流已完成");
             } catch (OperationCanceledException) { Note("工作流已停止"); }
             catch (Exception ex) {

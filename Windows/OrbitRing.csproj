@@ -12,6 +12,7 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Examples/Scenes/*.json" LogicalName="Scenes.%(Filename)%(Extension)" />
     <Compile Include="*.cs" />
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="UIAutomationClient" />

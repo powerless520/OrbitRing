@@ -45,7 +45,7 @@ final class KeySender {
         }
     }
 
-    private static func focusedWindow(_ pid: pid_t) -> AXUIElement? {
+    static func focusedWindow(_ pid: pid_t) -> AXUIElement? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.08)
         var raw: CFTypeRef?

@@ -157,3 +157,38 @@ pub fn unique_name(input: &[u8]) -> Result<Vec<u8>, Error> {
     }
     Ok(candidate.into_bytes())
 }
+
+/// Input is one platform check per editor row. No paths or bindings cross the ABI.
+/// -2 disabled, -1 unavailable, 0 action, positive wait in ms. Never return a partial plan.
+pub fn plan(input: &[u8]) -> Result<Vec<u8>, Error> {
+    use crate::workflow::{MAX_DELAY_MS, MAX_STEPS, MAX_TOTAL_MS};
+    if input.len() > 512 {
+        return Err(Error::Size);
+    }
+    let steps: Vec<i32> = serde_json::from_slice(input).map_err(|_| Error::Format)?;
+    if steps.is_empty() || steps.len() > MAX_STEPS as usize {
+        return Err(Error::Steps);
+    }
+    let mut order = Vec::new();
+    let mut issues = Vec::new();
+    let mut delay = 0;
+    for (i, value) in steps.into_iter().enumerate() {
+        let number = i as i32 + 1;
+        match value {
+            -2 => continue,
+            -1 => issues.push(-number),
+            ms if (0..=MAX_DELAY_MS as i32).contains(&ms) => {
+                delay += ms as u32;
+                if delay > MAX_TOTAL_MS {
+                    return Err(Error::Wait);
+                }
+                order.push(number);
+            }
+            _ => return Err(Error::Step(i + 1)),
+        }
+    }
+    if issues.is_empty() && order.is_empty() {
+        return Err(Error::Steps);
+    }
+    serde_json::to_vec(if issues.is_empty() { &order } else { &issues }).map_err(|_| Error::Format)
+}

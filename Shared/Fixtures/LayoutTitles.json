@@ -1,0 +1,18 @@
+[
+  ["", "", "1"],
+  ["", "demo-b", "0"],
+  ["demo-b", "demo-b", "1"],
+  ["demo-b · local", "demo-b · local", "1"],
+  ["demo-backup", "demo-b", "0"],
+  ["demo-b – zsh", "demo-b", "1"],
+  ["demo-b • Terminal", "demo-b", "1"],
+  ["dev | demo-b", "demo-b", "1"],
+  ["demo-b — demo-a — Cursor", "demo-b", "0"],
+  ["test.swift — demo-b — Cursor", "demo-b", "1"],
+  ["main.rs - demo-b - Visual Studio Code", "demo-b", "1"],
+  ["main.rs - demo-backup - Visual Studio Code", "demo-b", "0"],
+  ["demo-b - Visual Studio Code", "demo-b", "1"],
+  ["demo-B - Visual Studio Code", "demo-b", "0"],
+  ["项目 B — 终端", "项目 B", "1"],
+  ["项目 B — 终端", "项目", "0"]
+]

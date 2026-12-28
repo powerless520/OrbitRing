@@ -18,6 +18,7 @@ namespace OrbitRing
         private bool checking;
         internal bool SceneRunning => runningScene != null;
         internal Func<Sector, IntPtr, string, bool, bool, CancellationToken, Task<bool>> DispatchSceneStep = SceneLaunch.Open;
+        internal Func<Window, string, string, MessageBoxButton, MessageBoxResult> ShowTemplatePreview = MessageBox.Show;
         internal SceneHotkeys Hotkeys { get; set; }
         internal bool SceneBlocked => modal || previewing || !IsEnabled;
         internal void ShowScenes()
@@ -117,15 +118,18 @@ namespace OrbitRing
             if (current == null) {
                 panel.Children.Add(Label("从一个日常场景开始", 23, Paint.Dark, true));
                 panel.Children.Add(Gap(Body("选择模板，按习惯调整步骤。保存后可绑定轮盘，也可设置独立快捷键。", 13), 6));
-                string[] descriptions = { "文档目录  ·  默认终端  ·  GitHub", "Microsoft Learn  ·  文档目录",
-                    "Outlook  ·  Google 日历  ·  文档目录", "Figma  ·  Behance", "ChatGPT  ·  Claude" };
                 int n = 0;
-                foreach (var recipe in SceneRecipe.Templates()) {
+                foreach (var recipe in SceneRecipe.Templates().Concat(SceneTools.Examples())) {
                     var summary = new StackPanel();
                     summary.Children.Add(FixedLabel(recipe.name, 438, 15, Paint.Dark, true));
-                    summary.Children.Add(Gap(Label(descriptions[n++], 12, Paint.Muted), 4));
-                    panel.Children.Add(Gap(Card(Line(FixedLabel("0" + n, 42, 16, Paint.Accent, true), summary,
-                        Button("使用模板", () => NewScene(recipe), false, 108))), 12));
+                    summary.Children.Add(Gap(FixedLabel(string.Join(" → ", recipe.steps.Select(s => s.Summary)), 438, 12, Paint.Muted), 4));
+                    void Review() {
+                        string steps = string.Join("\n", recipe.steps.Select((step, index) => (index + 1) + ". " + step.Summary));
+                        if (ShowTemplatePreview(this, steps + "\n\n" + SceneTools.Guidance(recipe) + "\n\n继续编辑副本？",
+                            recipe.name, MessageBoxButton.OKCancel) == MessageBoxResult.OK) NewScene(recipe);
+                    }
+                    panel.Children.Add(Gap(Card(Line(FixedLabel((++n).ToString("00"), 42, 16, Paint.Accent, true), summary,
+                        Button("预览模板", Review, false, 108))), 12));
                 }
                 Note(SceneRunning ? "场景运行中。停止只会取消后续步骤，已打开的项目会保留。"
                     : "预览和保存都不会启动应用。场景只会在你主动运行时执行。");

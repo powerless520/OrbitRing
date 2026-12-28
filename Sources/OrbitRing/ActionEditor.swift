@@ -251,7 +251,9 @@ private struct ActionFields: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if action.kind == .scriptRef {
+            if action.kind == .layoutRef {
+                LayoutActionPicker(action: $action)
+            } else if action.kind == .scriptRef {
                 ScriptActionPicker(action: $action)
             } else if action.kind == .scene {
                 ScenePicker(action: $action, scenes: scenes, manage: showScenes)

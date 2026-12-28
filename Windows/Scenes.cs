@@ -144,10 +144,13 @@ namespace OrbitRing
         {
             scene.Validate();
             SceneId = scene.id;
+            var checks = Enumerable.Repeat(-2, scene.recipe.steps.Count).ToArray();
+            var candidates = new Dictionary<int, PluginOperation>();
             for (int index = 0; index < scene.recipe.steps.Count; index++) {
                 token.ThrowIfCancellationRequested();
                 var step = scene.recipe.steps[index];
                 if (step.disabled) continue;
+                checks[index] = -1;
                 try {
                     var operation = step.kind == LocalScript.Reference
                         ? new PluginOperation(Guid.Parse(step.value))
@@ -155,9 +158,32 @@ namespace OrbitRing
                     operation.EditorIndex = index;
                     string issue = inspect?.Invoke(operation);
                     if (issue != null) issues.Add(index + 1, issue);
-                    else operations.Add(operation);
+                    else {
+                        candidates.Add(index + 1, operation);
+                        checks[index] = operation.Delay;
+                    }
                 } catch (InvalidDataException e) { issues.Add(index + 1, e.Message); }
             }
+            token.ThrowIfCancellationRequested();
+            int[] order = Order(checks);
+            if (issues.Count > 0) {
+                if (!order.SequenceEqual(issues.Keys.Select(i => -i))) throw new InvalidDataException("场景预检结果无效。");
+                return;
+            }
+            if (order.Length == 0 || !order.SequenceEqual(candidates.Keys.OrderBy(i => i)))
+                throw new InvalidDataException("场景步骤顺序无效。");
+            operations.AddRange(order.Select(i => candidates[i]));
+        }
+
+        internal static int[] Order(int[] checks)
+        {
+            if (RustCore.SupportsPlan) return Json.Read<int[]>(RustCore.Config(RustCore.ConfigOp.PlanScene, Json.Write(checks)), 512);
+            if (checks.Length < 1 || checks.Length > 32 || checks.Any(n => n < -2 || n > 30000) ||
+                checks.All(n => n == -2) || checks.Where(n => n > 0).Sum() > 120000)
+                throw new InvalidDataException("场景步骤无效。");
+            var rows = Enumerable.Range(1, checks.Length);
+            return checks.Contains(-1) ? rows.Where(i => checks[i-1] == -1).Select(i => -i).ToArray()
+                : rows.Where(i => checks[i-1] >= 0).ToArray();
         }
 
         public List<PluginOperation> Plan()

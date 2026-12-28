@@ -66,6 +66,7 @@ final class AppModel: ObservableObject {
         let before: Configuration
         let wheel: UUID
         let scene: UUID?
+        var projects = [InstalledPlugin]()
     }
     @Published private(set) var recentImport: RecentImport?
     @Published var selectedScene: UUID?
@@ -93,16 +94,21 @@ final class AppModel: ObservableObject {
     let audio: RingAudio
     let updates = UpdateChecker()
     let tools: Toolbox
+    let projectWheel: ProjectWheelSelection
     var showTool: ((ToolSection) -> Void)?
     var revealScenes: (() -> Void)?
     var showTextPanel: ((TextRequest) -> Void)?
 
     private lazy var monitor = TriggerMonitor(
         onShow: { [weak self] point, quick, end in
+            self?.overlay.timing.trigger(direct: end != nil)
             self?.begin(at: point, preview: false, quick: quick, releasedAt: end)
         },
         onMove: { [weak self] point in self?.overlay.move(to: point) },
-        onRelease: { [weak self] point in self?.overlay.release(at: point) },
+        onRelease: { [weak self] point in
+            self?.overlay.timing.release()
+            self?.overlay.release(at: point)
+        },
         onCancel: { [weak self] in self?.overlay.dismiss() }
     )
     private lazy var overlay = WheelOverlay(audio: audio)
@@ -110,6 +116,7 @@ final class AppModel: ObservableObject {
     init(config: Configuration, persists: Bool = true) {
         self.persists = persists
         self.plugins = PluginLibrary(defaults: persists ? .standard : nil)
+        self.projectWheel = ProjectWheelSelection(defaults: persists ? .standard : nil)
         self.tools = Toolbox(defaults: persists ? .standard : nil)
         self.audio = RingAudio(loadFiles: persists)
         self.searchShortcut = persists && UserDefaults.standard.bool(forKey: Self.searchKey)
@@ -149,11 +156,22 @@ final class AppModel: ObservableObject {
         }
         monitor.interruptDelivery = { [weak self] in self?.sender.cancel() }
         monitor.contextChanged = { [weak self] in self?.refreshSceneShortcuts() }
+        monitor.onArm = { [weak self] app in
+            guard let self else { return }
+            overlay.timing.arm()
+            projectWheel.arm(app, config: config)
+        }
         monitor.layoutDiameter = { [weak self] bundle in
             guard let self, let profile = config.profile(for: bundle) else { return nil }
+            if projectWheel.active(in: config, bundle: bundle) != nil { return config.size }
             return WheelGesture.diameter(config.size, items: profile.actions, expandBuiltInMenus: true)
         }
         synchronize()
+        if persists {
+            ProjectWindows.shared.plugins = plugins
+            LayoutLibrary.shared.start(enabled: { [weak self] in self?.config.enabled == true && self?.plugins.running == nil },
+                                       notice: { [weak self] in self?.overlay.notice($0) })
+        }
         monitor.start()
         if !config.enabled { refreshAccess() }
     }
@@ -171,6 +189,7 @@ final class AppModel: ObservableObject {
         sender.cancel()
         overlay.dismiss()
         fileDropWheel.dismiss()
+        if persists { LayoutLibrary.shared.stop(); ProjectWindows.shared.clear() }
         monitor.stop()
         if persists {
             saver.finish()
@@ -194,8 +213,75 @@ final class AppModel: ObservableObject {
 
     var diagnosing: Bool { monitor.diagnosing }
 
+    @Published var practice = GesturePractice()
+    @Published var timingEnabled = false {
+        didSet { overlay.timing.enabled = timingEnabled }
+    }
+    func clearDiagnostics() {
+        practice = GesturePractice()
+        probeSummary = ""
+        overlay.timing.clear()
+    }
+    func refreshDiagnostics() { refreshAccess(); objectWillChange.send() }
+    @Published var probeSummary = ""
+
     func diagnoseTrigger() {
-        monitor.diagnose { [weak self] message in self?.overlay.notice(message) }
+        guard !localInputActive, !overlay.isPreview else { return }
+        probeSummary = "请在 12 秒内切到目标应用并试按一次，期间不会执行轮盘动作。"
+        monitor.diagnose { [weak self] message in
+            self?.probeSummary = message
+            self?.overlay.notice(message)
+        }
+    }
+
+    var diagnosticReport: String {
+        let status: String
+        switch access {
+        case .paused: status = "已暂停"
+        case .running: status = "正在监听"
+        case .needsPermission: status = "需要输入监控"
+        case .needsAccessibility: status = "需要辅助功能"
+        case .reconnecting: status = "重新连接中"
+        }
+        let engine = GestureEngine.rust ? "Rust" : "Swift"
+        let input = CGPreflightListenEventAccess() ? "已允许" : "未允许"
+        let ax = KeySender.hasAccess ? "已允许" : "未允许"
+        return ["OrbitRing · macOS · 配置 v12 · 引擎 " + engine, status + " · 输入监控 " + input + " · 辅助功能 " + ax,
+                "长按 \(Int((config.delay * 1000).rounded())) ms · 边界保护 \(config.boundaryDegrees ?? 0)°",
+                probeSummary, practice.total == 0 ? "" : practice.summary, overlay.timing.summary].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    func practiceBoundaries() {
+        guard !overlay.isPreview, !localInputActive, !diagnosing else { return }
+        monitor.cancel()
+        pauseForLocalInput(true)
+        let items = GesturePractice.directions.map { RingAction(kind: .folder, name: $0, target: "~") }
+        let order = items.indices.shuffled()
+        func ask(_ n: Int, _ feedback: String) {
+            guard n < order.count else {
+                pauseForLocalInput(false)
+                let done = NSAlert()
+                done.messageText = "练习完成 · 未更改设置"
+                done.informativeText = practice.summary
+                done.runModal()
+                return
+            }
+            let target = items[order[n]]
+            let prompt = NSAlert()
+            prompt.messageText = "请点击「\(target.name)」分区   \(n + 1) / 8"
+            prompt.informativeText = feedback + "练习不执行动作。按 Esc 退出，只在本次会话累计次数。"
+            prompt.addButton(withTitle: "开始")
+            prompt.addButton(withTitle: "结束").keyEquivalent = "\u{1b}"
+            guard prompt.runModal() == .alertFirstButtonReturn else { pauseForLocalInput(false); return }
+            overlay.present(at: NSEvent.mouseLocation, config: config, items: items, preview: true) { [weak self] item in
+                guard let self else { return }
+                guard let item else { pauseForLocalInput(false); return }
+                let hit = item.id == target.id
+                practice.record(hit: hit, margin: overlay.previewMargin)
+                DispatchQueue.main.async { ask(n + 1, hit ? "上次选对了。\n" : "上次选中「\(item.name)」。\n") }
+            }
+        }
+        ask(0, "")
     }
 
     private func refreshSceneShortcuts() {
@@ -437,6 +523,18 @@ final class AppModel: ObservableObject {
         }
         let front = NSWorkspace.shared.frontmostApplication
         guard var profile = preview ? editingProfile : config.profile(for: front?.bundleIdentifier) else { return }
+        if !preview, let shot = projectWheel.press {
+            guard shot.project.isCurrent(plugins.installed), shot.generation == projectWheel.generation else {
+                overlay.notice("工作区已更改，请在菜单栏重新选择项目。")
+                return
+            }
+            overlay.present(at: point, config: config, items: shot.items, preview: false,
+                            quick: quick, releasedAt: releasedAt, projectName: shot.project.name) { [weak self] item in
+                guard let self, let item else { return }
+                Task { await self.performProjectItem(item, shot: shot) }
+            }
+            return
+        }
         let clipboardWheel = ClipboardWheel(profile: &profile)
         if let source = SelectionReader.read(front: front, enabled: tools.automaticSelection, preview: preview) {
             overlay.present(at: point, config: config, items: SelectionMenu.entries, preview: false,
@@ -534,6 +632,36 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func selectProject(_ project: ProjectWheel?) {
+        monitor.cancel()
+        projectWheel.select(project)
+    }
+
+    private func performProjectItem(_ action: RingAction, shot: ProjectWheelSelection.Press) async {
+        guard shot.items.contains(action), action.kind != .unassigned, action.validationMessage == nil,
+              projectWheel.valid(shot, config: config, plugins: plugins.installed), plugins.running == nil else {
+            overlay.notice("项目、前台窗口或运行状态已变化，请重试。")
+            return
+        }
+        do {
+            switch action.kind {
+            case .plugin:
+                plugins.start(action.target, runner: runner) { [weak self] message in self?.overlay.notice(message) }
+            case .application:
+                let folder = RingAction(kind: .folder, target: shot.project.link.directory)
+                guard let url = try await folder.workingDirectory(), WorkflowExecution.supportsProject(action.target),
+                      projectWheel.valid(shot, config: config, plugins: plugins.installed) else {
+                    throw LayoutFailure("请检查项目目录、编辑器和前台窗口。")
+                }
+                try await NSWorkspace.shared.open([url], withApplicationAt: URL(fileURLWithPath: action.target),
+                                                  configuration: NSWorkspace.OpenConfiguration())
+            case .terminal, .folder, .website:
+                try await runner.open(action)
+            default: return
+            }
+        } catch { overlay.notice(error.localizedDescription) }
+    }
+
     func bindScript(_ item: LibraryScript) {
         guard item.enabled, items.indices.contains(selected) else { return }
         let old = items[selected]
@@ -544,6 +672,11 @@ final class AppModel: ObservableObject {
     }
 
     func run(_ action: RingAction, fromFinder: Bool = false) {
+        if action.kind == .layoutRef {
+            guard persists else { return }
+            DispatchQueue.main.async { LayoutLibrary.shared.run(action.target) }
+            return
+        }
         if action.kind == .scriptRef {
             guard let item = ScriptShelf.shared.find(action.target), item.enabled else {
                 overlay.notice("脚本已停用或不存在，请重新选择。")
@@ -911,6 +1044,27 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    func importPack(_ draft: ScenePack.Draft, before: Configuration, applyTheme: Bool) throws {
+        guard config == before, plugins.running == nil, pendingImport == nil, sceneDraft == nil,
+              !config.profiles.contains(where: { $0.id == draft.wheel.id || ProfileArchive.sameName($0.name, draft.wheel.name) })
+        else { throw PortableImport.Issue.stale }
+        var next = applyTheme ? draft.theme.applying(to: config) : config
+        for scene in draft.scenes {
+            let copy = try scene.prepared(existing: next.scenes)
+            next.scenes.append(copy)
+        }
+        next.profiles.append(draft.wheel)
+        guard draft.workflows.allSatisfy({ entry in
+            plugins.plugin(entry.id) == nil && !plugins.installed.contains { ProfileArchive.sameName($0.manifest.name, entry.manifest.name) }
+        }) else { throw PortableImport.Issue.stale }
+        let undo = RecentImport(name: draft.wheel.name, before: config, wheel: editingID, scene: selectedScene, projects: draft.workflows)
+        guard commitImport(next) else { throw PortableImport.Issue.save }
+        plugins.appendReviewedProjects(draft.workflows)
+        recentImport = undo
+        edit(draft.wheel.id)
+        page = .profiles
+    }
+
     func importCopy(_ draft: PortableImport) throws {
         var next = config
         let name: String
@@ -938,7 +1092,9 @@ final class AppModel: ObservableObject {
     func undoImport(_ expected: RecentImport) throws {
         guard let undo = recentImport, undo.id == expected.id, plugins.running == nil,
               pendingImport == nil, sceneDraft == nil else { throw PortableImport.Issue.stale }
+        guard undo.projects.allSatisfy({ plugins.plugin($0.id) == $0 }) else { throw PortableImport.Issue.stale }
         guard commitImport(undo.before) else { throw PortableImport.Issue.save }
+        for entry in undo.projects { plugins.remove(entry.id) }
         if !config.profiles.contains(where: { $0.id == editingID }) { edit(undo.wheel) }
         if let id = selectedScene, !config.scenes.contains(where: { $0.id == id }) { selectedScene = undo.scene }
     }

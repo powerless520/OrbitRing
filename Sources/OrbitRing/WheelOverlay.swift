@@ -19,6 +19,8 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     private var panel: OrbitPanel?
     private var finish: ((RingAction?) -> Void)?
     private var gesture: WheelGesture?
+    private(set) var previewMargin = 0.0
+    let timing = GestureTiming()
     private var tracksHighlight = false
     private var config: Configuration?
     private var dwell: DispatchWorkItem?
@@ -33,7 +35,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func present(at point: NSPoint, config: Configuration, items: [RingAction], preview: Bool, plan: WindowPlan? = nil,
-                 quick: Bool = false, releasedAt: NSPoint? = nil, holdingTrigger: Bool = false,
+                 quick: Bool = false, releasedAt: NSPoint? = nil, holdingTrigger: Bool = false, projectName: String? = nil,
                  completion: @escaping (RingAction?) -> Void) {
         dismiss()
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main else {
@@ -44,8 +46,13 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         let state = WheelGesture(items: items, size: config.size, origin: point, frame: screen.visibleFrame, preview: preview, settings: config.gestures)
         if let releasedAt {
             // A completed flick needs no window, animation, hover sound or dwell timer.
-            let choice = state.directSelection(at: releasedAt)
+            let blocked = config.boundaryDegrees.map { threshold in
+                GesturePractice.blocks(threshold, margin: GesturePractice.margin(
+                    dx: releasedAt.x - state.center.x, dy: state.center.y - releasedAt.y, count: items.count))
+            } ?? false
+            let choice = blocked ? nil : state.directSelection(at: releasedAt)
             if choice == nil { audio.cancel() } else { audio.confirm() }
+            if choice != nil { timing.dispatch() }
             completion(choice)
             return
         }
@@ -83,7 +90,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         window.delegate = self
         let ringPosition = CGPoint(x: center.x - rect.minX, y: rect.maxY - center.y)
         let stage = Stage(overlay: self, config: active, items: items,
-                          preview: preview, quick: quick, point: ringPosition, bounds: rect.size)
+                          preview: preview, quick: quick, point: ringPosition, bounds: rect.size, projectName: projectName)
         window.contentView = NSHostingView(rootView: stage)
         window.setFrame(rect, display: false)
         panel = window
@@ -160,13 +167,24 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
             move(to: point)
             return
         }
-        close(with: released.selection)
+        guard isPreview || config?.boundaryDegrees != nil else { close(with: released.selection); return }
+        let margin = GesturePractice.margin(dx: point.x - released.center.x, dy: released.center.y - point.y, count: released.items.count)
+        if isPreview { previewMargin = margin }
+        let blocked = !isPreview && released.aim.leaf == nil &&
+            GesturePractice.blocks(config?.boundaryDegrees ?? 0, margin: margin)
+        close(with: blocked ? nil : released.selection)
     }
 
     func dismiss() { close(with: nil) }
 
     func notice(_ message: String) { guide.notice(message) }
     func hideNotice() { guide.hide() }
+
+    func windowDidUpdate(_ notification: Notification) {
+        if timing.enabled, !isPreview, let window = notification.object as? NSWindow, window === panel, window.isVisible {
+            timing.updated()
+        }
+    }
 
     func windowDidResignKey(_ notification: Notification) {
         if isPreview { dismiss() }
@@ -188,6 +206,7 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         window.orderOut(nil)
         window.contentView = nil
         if action != nil { audio.confirm() } else { audio.cancel() }
+        if action != nil && !window.testing { timing.dispatch() }
         completion(action)
     }
 }
@@ -200,6 +219,7 @@ private struct Stage: View {
     let quick: Bool
     let point: CGPoint
     let bounds: CGSize
+    let projectName: String?
 
     private var instruction: String {
         if overlay.held { return "试用中   ·   移动选择，松键体验   ·   Esc 退出" }
@@ -225,7 +245,7 @@ private struct Stage: View {
             RingView(config: config, items: items, size: config.size,
                      active: overlay.aim.outsideFan ? nil : overlay.aim.root,
                      mode: preview ? .preview : .live, branch: overlay.aim.branch,
-                     leaf: overlay.aim.leaf, crossing: overlay.aim.crossing, previewHeld: overlay.held, highlight: overlay.highlight)
+                     leaf: overlay.aim.leaf, crossing: overlay.aim.crossing, previewHeld: overlay.held, highlight: overlay.highlight, projectName: projectName)
                 .modifier(RingEntrance(look: config.look, live: !preview, instant: quick))
                 .position(point)
         }

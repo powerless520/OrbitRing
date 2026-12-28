@@ -7,6 +7,81 @@ namespace OrbitRing
 {
     internal sealed partial class Studio
     {
+        internal GestureTiming Timing = new GestureTiming();
+        internal Action StartProbe;
+        internal Func<bool> Probing;
+        internal Func<string> ListenerStatus;
+        private string probeResult = "";
+        private GesturePractice practice = new GesturePractice();
+
+        internal void RecordProbe(string message)
+        {
+            probeResult = message;
+            if (page == Page.Preferences && preferenceSection == "触发与手势" && !Exiting)
+                Dispatcher.BeginInvoke(new Action(Render));
+        }
+
+        private string Diagnostics()
+        {
+            return "OrbitRing · Windows " + Product.Version + " · 轮盘 v7 · 引擎 " + (RustCore.Enabled ? "Rust" : "C#") +
+                "\n" + (ListenerStatus?.Invoke() ?? "状态未知") + " · 长按 " + model.delay + " ms · 边界保护 " + model.boundaryDegrees + "°" +
+                (Probing?.Invoke() == true ? "\n请在 12 秒内切到目标应用试按一次。" : probeResult == "" ? "" : "\n" + probeResult) +
+                (practice.Total == 0 ? "" : "\n" + practice.Summary) + (Timing.Summary == "" ? "" : "\n" + Timing.Summary);
+        }
+
+        private void PracticeControls(StackPanel panel)
+        {
+            panel.Children.Add(Gap(Label("方向练习与边界保护", 16, Paint.Dark, true), 24));
+            panel.Children.Add(Gap(Body("在一级分区交界两侧指定角度内松开会取消，快速划选也适用。练习不改变分区位置。"), 8));
+            panel.Children.Add(Gap(Choice(new[] { "关闭", "2°", "4°", "6°" }, Array.IndexOf(GesturePractice.Thresholds, model.boundaryDegrees),
+                i => { model.boundaryDegrees = GesturePractice.Thresholds[i]; Changed(); Render(); }, 240), 10));
+            panel.Children.Add(Gap(Line(Button("练习八个方向", PracticeBoundaries),
+                Gap(Button("关闭并清除练习", () => { model.boundaryDegrees = 0; practice = new GesturePractice(); Changed(); Render(); }), 0, 8)), 10));
+            panel.Children.Add(Gap(Label("本机诊断", 16, Paint.Dark, true), 24));
+            var timing = new CheckBox { Content = "本次会话统计划选耗时", IsChecked = Timing.Enabled };
+            timing.Click += (s, e) => Timing.Enabled = timing.IsChecked == true;
+            panel.Children.Add(Gap(timing, 10));
+            panel.Children.Add(Gap(Body(Diagnostics()), 8));
+            panel.Children.Add(Gap(Line(Button(Probing?.Invoke() == true ? "取消试按" : "试按触发键", () => {
+                StartProbe?.Invoke(); Render();
+            }), Gap(Button("应用规则", ShowRules), 0, 8)), 10));
+            panel.Children.Add(Gap(Line(Button("复制诊断摘要", () => CopyValue(Diagnostics(), "已复制诊断摘要。")),
+                Gap(Button("刷新", Render), 0, 8), Gap(Button("清除记录", () => { practice = new GesturePractice(); probeResult = ""; Timing.Clear(); Render(); }), 0, 8)), 10));
+            panel.Children.Add(Gap(Body("仅保留本次试按、练习计数及每段最近 256 次耗时。直接快划无窗口更新。点击刷新查看，不记录按键、轨迹或路径。"), 8));
+        }
+
+        private void PracticeBoundaries()
+        {
+            if (previewing || Exiting || Probing?.Invoke() == true) return;
+            previewing = true;
+            var items = GesturePractice.Directions.Select(name => new Sector("folder", name, "~")).ToList();
+            var order = items.OrderBy(_ => Guid.NewGuid()).ToArray();
+            int n = 0;
+            void Ask(string feedback)
+            {
+                if (Exiting || n == order.Length) {
+                    previewing = false;
+                    if (!Exiting) { Render(); MessageBox.Show(this, practice.Summary, "练习完成 · 未更改设置"); }
+                    return;
+                }
+                var target = order[n];
+                if (MessageBox.Show(this, feedback + "请点击「" + target.name + "」分区。\n练习不执行动作。按 Esc 退出。",
+                    "方向练习 " + (n + 1) + " / 8", MessageBoxButton.OKCancel) != MessageBoxResult.OK) {
+                    previewing = false; Render(); return;
+                }
+                Overlay dial = null;
+                dial = new Overlay(items, model, true, audio, item => {
+                    if (item == null) { previewing = false; Render(); return; }
+                    bool hit = item.id == target.id;
+                    practice.Record(hit, dial.PreviewMargin);
+                    n++;
+                    Dispatcher.BeginInvoke(new Action(() => Ask(hit ? "上次选对了。\n" : "上次选中「" + item.name + "」。\n")));
+                });
+                dial.Show();
+            }
+            Ask("");
+        }
+
         private string preferenceSection = "触发与手势";
         private TextBox preferenceQuery;
 
@@ -77,12 +152,13 @@ namespace OrbitRing
                     });
                 }
                 switch (preferenceSection) {
-                    case "触发与手势": GestureControls(content); break;
+                    case "触发与手势": GestureControls(content); PracticeControls(content); break;
                     case "外观与反馈": Link("外观动效", ShowAppearance); Link("自定义音效", ShowAudio); break;
                     case "应用规则": Link("管理轮盘方案和应用规则", ShowRules); break;
                     case "窗口管理":
                         DesktopTools.FillToolSettings(content, preferenceSection);
                         content.Children.Add(Gap(Body("试用轮盘始终显示目标区域。新建专用轮盘后，可向下松开最小化，停留后选择置顶、还原、居中或跨屏。"), 12));
+                        LayoutPreferences(content);
                         Link("新建窗口管理轮盘", NewWindowProfile);
                         Edit("window");
                         break;

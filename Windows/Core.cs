@@ -47,14 +47,15 @@ namespace OrbitRing
             {"captureClipboard","截图到剪贴板"}, {"screenshot","截图存桌面"}, {"folder","打开文件夹"},
             {"search","超级搜索"}, {"terminal","打开终端"}, {"application","打开应用"}, {"browser","打开浏览器"},
             {"website","打开网址"}, {"window","窗口管理"}, {"trash","回收站"},
-            {"scene","启动场景"}, {LocalScript.Reference,"运行脚本"}, {"plugin","插件动作"}, {"group","二级轮盘"}, {"utility","效率工具"}, {"unassigned","待配置"}
+            {"scene","启动场景"}, {LocalScript.Reference,"运行脚本"}, {"layoutRef","组合布局"}, {"plugin","插件动作"}, {"group","二级轮盘"}, {"utility","效率工具"}, {"unassigned","待配置"}
         };
         public static readonly Dictionary<string, string> Placements = new Dictionary<string, string> {
             {"left","左半屏"}, {"right","右半屏"}, {"top","上半屏"}, {"bottom","下半屏"},
             {"topLeft","左上角"}, {"topRight","右上角"}, {"bottomLeft","左下角"}, {"bottomRight","右下角"},
             {"maximize","最大化"}, {"center","居中"}, {"previousDisplay","上一屏"},
             {"nextDisplay","下一屏"}, {"restore","还原窗口"},
-            {"minimize","最小化"}, {"toggleTopmost","置顶"}
+            {"minimize","最小化"}, {"toggleTopmost","置顶"},
+            {"leftThird","左 1/3"}, {"rightThird","右 1/3"}, {"leftTwoThirds","左 2/3"}, {"rightTwoThirds","右 2/3"}
         };
 
         public Sector(string type, string label = "", string path = "")
@@ -139,6 +140,7 @@ namespace OrbitRing
                 if (kind == "unassigned") return "请重新选择此分区的动作。";
                 if (kind == "plugin" && !Plugin.Reference(target)) return "请选择已启用的插件动作。";
                 if (kind == "scene" && !Guid.TryParse(target, out _)) return "请选择场景。";
+                if (kind == "layoutRef" && target != "undo" && !Guid.TryParseExact(target, "D", out _) && ProjectCommand.Parse(target, out _) == null) return "请选择组合布局。";
                 if (kind == LocalScript.Reference && !Guid.TryParseExact(target, "D", out _)) return "请选择本机脚本。";
                 if (!string.IsNullOrEmpty(browserID) && (!UsesBrowser || LocalApp.Canonical(browserID) == null))
                     return "指定浏览器路径无效，请重新选择。";
@@ -161,7 +163,7 @@ namespace OrbitRing
         {
             bool supported = Titles.ContainsKey(kind) && string.IsNullOrEmpty(browserID);
             switch (kind) {
-                case LocalScript.Reference: case "utility": case "scene": case "plugin": case "application": supported = false; break;
+                case "layoutRef": case LocalScript.Reference: case "utility": case "scene": case "plugin": case "application": supported = false; break;
                 case "folder": supported &= CommonPath(target); break;
                 case "terminal": supported &= target.Length == 0 || CommonPath(target); break;
                 case "window": supported &= placement != null && Placements.ContainsKey(placement); break;
@@ -343,7 +345,7 @@ namespace OrbitRing
                 return new Profile(archive.profile.name, archive.profile.actions.Select(item => item.Portable()).ToList());
             // Rust returned a portable tree. Keep platform URL checks and create fresh local identities.
             var profile = archive.profile;
-            if (profile.All.Any(item => item.kind == LocalScript.Reference))
+            if (profile.All.Any(item => item.kind == LocalScript.Reference || item.kind == "layoutRef"))
                 throw new InvalidDataException("不能从方案导入本机脚本引用。");
             profile.Validate(false);
             if (profile.All.Any(item => item.kind == "website" && !Sector.ValidWeb(item.target)))
@@ -362,7 +364,7 @@ namespace OrbitRing
         {
             profile.Validate(false);
             if (profile.All.Any(item => item.kind != "unassigned" && item.kind != "plugin" && item.kind != "scene" &&
-                item.kind != LocalScript.Reference && item.InvalidReason != null))
+                item.kind != LocalScript.Reference && item.kind != "layoutRef" && item.InvalidReason != null))
                 throw new InvalidDataException("请先完善方案中的目标地址。");
             if (RustCore.Enabled) {
                 var copy = profile.Snapshot();
@@ -370,7 +372,7 @@ namespace OrbitRing
                     item.terminalOverride = item.primaryId = item.browserMode = null;
                     item.noDwell = item.toggleZoom = false;
                 }
-                foreach (var scene in copy.All.Where(s => s.kind == "scene" || s.kind == "utility" || s.kind == LocalScript.Reference)) {
+                foreach (var scene in copy.All.Where(s => s.kind == "scene" || s.kind == "utility" || s.kind == LocalScript.Reference || s.kind == "layoutRef")) {
                     scene.kind = "unassigned";
                     scene.target = "";
                 }
@@ -450,6 +452,7 @@ namespace OrbitRing
         // Local preference only. Older settings use the first available terminal.
         [DataMember(EmitDefaultValue = false)] public string terminalPath;
         [DataMember] public bool continuous;
+        [DataMember(EmitDefaultValue = false)] public int boundaryDegrees;
         [DataMember] public int dwellMs = 250;
         [DataMember] public int turnAngle = 60;
         [DataMember] public int turnDistance = 44;
@@ -583,6 +586,7 @@ namespace OrbitRing
             LocalScript.ValidateAll(data.scripts);
             data.terminalPath = LocalApp.Canonical(data.terminalPath);
             // DataContract supplies zero for missing fields in pre-gesture settings.
+            if (!GesturePractice.Thresholds.Contains(data.boundaryDegrees)) data.boundaryDegrees = 0;
             if (data.dwellMs < 100 || data.dwellMs > 600) data.dwellMs = 250;
             if (data.turnAngle < 35 || data.turnAngle > 90) data.turnAngle = 60;
             if (data.turnDistance < 24 || data.turnDistance > 80) data.turnDistance = 44;

@@ -14,8 +14,9 @@ enum WorkflowExecution {
         return ["com.microsoft.vscode", "com.microsoft.vscodeinsiders", "com.todesktop.230313mzl4w4u92"].contains(id)
     }
 
-    static func run(_ draft: WorkflowDraft, only: Int?, app: URL?, check: Bool, runner: ActionRunner,
-                    progress: (String) -> Void) async throws -> String {
+    static func run(_ draft: WorkflowDraft, only: Int?, app: URL?, check: Bool,
+                    open: (RingAction) async throws -> Void,
+                    onCompleted: () -> Void = {}, progress: (String) -> Void) async throws -> String {
         let steps = draft.current.steps
         let indices = only.map { [$0] } ?? steps.indices.filter { steps[$0].enabled }
         guard !indices.isEmpty else { throw PluginManifest.Issue.command }
@@ -124,7 +125,7 @@ enum WorkflowExecution {
                             states[offset] = "已发送"
                         } else { throw PluginManifest.Issue.step }
                     }) { action in
-                        try await runner.open(action)
+                        try await open(action)
                         states[offset] = "已发送"
                     }
                     return value
@@ -141,6 +142,8 @@ enum WorkflowExecution {
                                 steps: [indices[current]], canRetry: true)
         }
         if case .delay = plan[current] { states[current] = "已完成" }
+        try Task.checkCancellation()
+        if only == nil && flow.skipped.isEmpty { onCompleted() }
         return ([summary()] + outputs).joined(separator: "\n\n")
     }
 }
