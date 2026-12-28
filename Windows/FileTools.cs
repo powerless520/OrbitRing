@@ -25,12 +25,6 @@ namespace OrbitRing
 
         internal static void Context(List<Sector> items, Settings model, IntPtr original)
         {
-            if (Native.CanRestore(original))
-            {
-                foreach (var child in items.Concat(items.Where(i => i.children != null).SelectMany(i => i.children)))
-                    if (child.kind == "window" && child.placement == "maximize" && child.toggleZoom)
-                        child.name = "还原窗口";
-            }
             if (model.rules.Count > 0 || !Options.noContext)
             {
                 var app = Native.ExecutableFor(original);

@@ -1,0 +1,65 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+
+namespace OrbitRing
+{
+    // All rectangles are in virtual desktop pixels, including negative monitor origins.
+    internal static class WindowLayout
+    {
+        internal static readonly string[] Grid = {
+            "topLeft", "top", "topRight", "left", "maximize", "right", "bottomLeft", "bottom", "bottomRight"
+        };
+
+        internal static Profile Preset()
+        {
+            Sector Tile(string key) => new Sector("window") { placement = key };
+            var more = new Sector("group", "更多") {
+                symbol = "ellipsis.circle",
+                children = new List<Sector> { Tile("restore"), Tile("previousDisplay"), Tile("center"), Tile("nextDisplay") }
+            };
+            return new Profile("窗口管理", new List<Sector> {
+                Tile("maximize"), Tile("topRight"), Tile("right"), Tile("bottomRight"),
+                more, Tile("bottomLeft"), Tile("left"), Tile("topLeft")
+            });
+        }
+
+        internal static Rectangle Tile(string op, Rectangle area, Size size)
+        {
+            if (op == "center") {
+                int width = Math.Min(area.Width, size.Width), height = Math.Min(area.Height, size.Height);
+                return new Rectangle(area.Left + (area.Width - width) / 2, area.Top + (area.Height - height) / 2, width, height);
+            }
+            int i = Array.IndexOf(Grid, op);
+            if (i < 0) throw new InvalidOperationException("请重新选择窗口布局。");
+            int x = area.Left + area.Width / 2, y = area.Top + area.Height / 2;
+            return Rectangle.FromLTRB(i % 3 == 2 ? x : area.Left, i / 3 == 2 ? y : area.Top,
+                i % 3 == 0 ? x : area.Right, i / 3 == 0 ? y : area.Bottom);
+        }
+
+        internal static Rectangle Destination(string op, Rectangle before, Rectangle? original, Rectangle[] areas, int source)
+        {
+            var area = areas[source];
+            if (op == "restore") {
+                if (!original.HasValue) throw new InvalidOperationException("此窗口没有还原记录。");
+                var saved = original.Value;
+                var title = new Rectangle(saved.Left, saved.Top, saved.Width, Math.Min(24, saved.Height));
+                if (areas.Any(a => {
+                    var part = Rectangle.Intersect(a, title);
+                    return part.Width >= Math.Min(90, title.Width) && part.Height >= Math.Min(12, title.Height);
+                })) return saved;
+                return Tile("center", area, saved.Size);
+            }
+            if (op != "nextDisplay" && op != "previousDisplay") return Tile(op, area, before.Size);
+            if (areas.Length < 2) throw new InvalidOperationException("请连接另一台扩展显示器。");
+            int index = (source + areas.Length + (op == "nextDisplay" ? 1 : -1)) % areas.Length;
+            var next = areas[index];
+            double sx = next.Width / (double)area.Width, sy = next.Height / (double)area.Height;
+            int w = Math.Max(1, Math.Min(next.Width, (int)Math.Round(before.Width * sx)));
+            int h = Math.Max(1, Math.Min(next.Height, (int)Math.Round(before.Height * sy)));
+            return new Rectangle(next.Left + Math.Max(0, Math.Min(next.Width - w, (int)Math.Round((before.Left - area.Left) * sx))),
+                next.Top + Math.Max(0, Math.Min(next.Height - h, (int)Math.Round((before.Top - area.Top) * sy))), w, h);
+        }
+    }
+}

@@ -47,6 +47,48 @@ internal static class Tests
             "no direction modal for same or disabled layout");
     }
 
+    private static void CheckWindowLayout()
+    {
+        var profile = WindowLayout.Preset();
+        var second = WindowLayout.Preset();
+        Check(profile.actions.Select(a => a.placement ?? a.kind).SequenceEqual(new[] {
+            "maximize", "topRight", "right", "bottomRight", "group", "bottomLeft", "left", "topLeft"
+        }), "window preset directions");
+        Check(profile.actions[4].children.Select(a => a.placement).SequenceEqual(new[] {
+            "restore", "previousDisplay", "center", "nextDisplay"
+        }) && profile.actions[4].Primary == null, "window preset more group");
+        Check(!profile.All.Select(a => a.id).Intersect(second.All.Select(a => a.id)).Any(), "independent preset IDs");
+        var copy = Archive.Import(Archive.Export(profile));
+        Check(copy.PendingCount == 0 && copy.All.Select(a => a.placement).SequenceEqual(profile.All.Select(a => a.placement)),
+            "window profile round trip");
+        var config = new Settings();
+        Check(!config.tools.noWindowPreview, "preview enabled by default");
+        config.tools.noWindowPreview = true;
+        Check(Settings.Load(Json.Write(config.Snapshot())).tools.noWindowPreview, "preview preference persists");
+        var area = new System.Drawing.Rectangle(-1601, 40, 1601, 901);
+        var next = new System.Drawing.Rectangle(0, -100, 800, 600);
+        var before = new System.Drawing.Rectangle(-1601, 40, 801, 451);
+        var areas = new[] { area, next };
+        var original = new System.Drawing.Rectangle(-1000, 170, 400, 360);
+        System.Drawing.Rectangle Target(string op) => WindowLayout.Destination(op, before, original, areas, 0);
+        Check(Target("maximize") == area && Target("restore") == original, "maximize and restore");
+        Check(Target("center") == new System.Drawing.Rectangle(-1201, 265, 801, 451), "center");
+        Check(Target("left").Right == Target("right").Left && Target("top").Bottom == Target("bottom").Top,
+            "odd area splits meet");
+        foreach (var key in new[] { "topLeft", "bottomLeft", "topRight", "bottomRight" })
+            Check(Target(key) == System.Drawing.Rectangle.Intersect(Target(key.StartsWith("top") ? "top" : "bottom"),
+                Target(key.EndsWith("Left") ? "left" : "right")), "quadrant " + key);
+        Check(Target("nextDisplay") == new System.Drawing.Rectangle(0, -100, 400, 300) &&
+            Target("previousDisplay") == Target("nextDisplay"), "scaled monitor transition");
+        Check(WindowLayout.Destination("restore", before, original, new[] { next }, 0) ==
+            new System.Drawing.Rectangle(200, 20, 400, 360), "disconnected monitor");
+        foreach (var op in new[] { "restore", "previousDisplay", "nextDisplay" }) {
+            try { WindowLayout.Destination(op, before, null, new[] { area }, 0); }
+            catch (InvalidOperationException) { count++; continue; }
+            throw new Exception("Missing display/history accepted: " + op);
+        }
+    }
+
     private static void CheckSearch()
     {
         var config = new Settings();
@@ -620,6 +662,7 @@ internal static class Tests
         foreach (string input in new[] { url+"1.2",url+"3.0.1-beta",url+"2.1.2?param=x", "https://example.org/tag/v9.0.0" })
             Check(Product.ReleaseVersion(new Uri(input)) == null, "reject unexpected release " + input);
         CheckTriggers();
+        CheckWindowLayout();
         CheckSearch();
         CheckWheelMenus();
         CheckDirectionReview();

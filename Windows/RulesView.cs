@@ -189,7 +189,7 @@ namespace OrbitRing
                 BorderThickness = new Thickness(0,1,1,1), Child = side
             };
             layout.Children.Add(background);
-            var top = Line(Label("我的轮盘", 19, Paint.Dark, true), Gap(Button("＋ 新建", NewProfile, true), 0, 62));
+            var top = Line(Label("我的轮盘", 19, Paint.Dark, true), Gap(NewProfileButton(true), 0, 62));
             DockPanel.SetDock(top, Dock.Top); side.Children.Add(top);
             var bottom = Label("点击方案可编辑和试用。\n仅「设为默认」会改变全局轮盘。", 12, Paint.Muted);
             bottom.LineHeight = 21; bottom.Margin = new Thickness(0, 18, 0, 0);
