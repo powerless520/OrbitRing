@@ -100,6 +100,42 @@ namespace OrbitRing
             return Group(item, new List<Sector> { first, new Sector("unassigned"), new Sector("unassigned") }, 0);
         }
 
+        private static readonly string[] DailyWindows = {
+            "maximize", "right", "nextDisplay", "minimize", "toggleTopmost", "center", "left"
+        };
+        private static readonly string[] LegacyWindows = { "maximize", "right", "nextDisplay", "center", "left" };
+
+        private static Sector WindowAction(string placement) =>
+            new Sector("window") { placement = placement, toggleZoom = placement == "maximize" };
+
+        private static void UpgradeWindowMenu(Profile profile)
+        {
+            if (profile.name != "通用轮盘" || (profile.actions.Count != 5 && profile.actions.Count != 6)) return;
+            var group = profile.actions.Last();
+            if (group.kind != "group" || group.name != "窗口管理" || group.noDwell ||
+                group.children?.Count != LegacyWindows.Length || group.primaryId != group.children[0].id) return;
+            for (int i = 0; i < LegacyWindows.Length; i++) {
+                var expected = WindowAction(LegacyWindows[i]);
+                expected.id = group.children[i].id;
+                if (!Json.Write(expected).SequenceEqual(Json.Write(group.children[i]))) return;
+            }
+            group.children.InsertRange(3, DailyWindows.Skip(3).Take(2).Select(WindowAction));
+        }
+
+        // Called on the presentation copy, after hiding unavailable display actions.
+        internal static void AddWindowShortcuts(List<Sector> items, bool multi, IEnumerable<Sector> shortcuts)
+        {
+            var group = items.FirstOrDefault(item => item.kind == "group" && item.name == "窗口管理" &&
+                item.children.All(c => c.kind == "window") &&
+                new[] { DailyWindows, LegacyWindows }.Any(order => item.children.Select(c => c.placement)
+                    .SequenceEqual(order.Where(p => multi || p != "nextDisplay"))));
+            if (group == null) return;
+            var extra = shortcuts.Take(Math.Min(3, 8 - group.children.Count)).ToList();
+            if (extra.Count == 0) return;
+            group.children.InsertRange(group.children.Count - 2, extra);
+            group.name = "窗口与应用";
+        }
+
         // Upgrade only the untouched pair. Keep the portable v7 example stable.
         public static void Upgrade(Profile profile)
         {
@@ -115,16 +151,17 @@ namespace OrbitRing
             profile.actions[3] = Group(files, new List<Sector>{profile.actions[4],new Sector("folder","桌面","~/Desktop"),
                 new Sector("folder","文档","~/Documents"),Tool("recent"),Tool("favorites"),new Sector("folder","主目录","~")}, 5);
             var window = new Sector("window", "窗口管理") { symbol = "app" };
-            profile.actions[4] = Group(window, new List<Sector>{
-                new Sector("window"){placement="maximize",toggleZoom=true},new Sector("window"){placement="right"},
-                new Sector("window"){placement="nextDisplay"},new Sector("window"){placement="center"},
-                new Sector("window"){placement="left"}}, 0);
+            profile.actions[4] = Group(window, DailyWindows.Select(WindowAction).ToList(), 0);
         }
 
         internal static void UpgradeDaily(Settings settings)
         {
             var profile = settings.profiles[0];
             Upgrade(profile);
+            if (!settings.windowMenuMigrated) {
+                UpgradeWindowMenu(profile);
+                settings.windowMenuMigrated = true;
+            }
             if (settings.searchMigrated) return;
             settings.searchMigrated = true;
             if (profile.name != "通用轮盘" || profile.actions.Count != 5) return;

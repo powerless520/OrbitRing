@@ -462,6 +462,7 @@ namespace OrbitRing
         [DataMember] public int? volume = 42;
         [DataMember] public bool quickFlick = false;
         [DataMember] public bool paused = false;
+        [DataMember] public bool windowMenuMigrated;
         [DataMember] public bool searchMigrated, searchHotkey = false;
         [DataMember] public ToolOptions tools = new ToolOptions();
         public Profile Active => profiles[current];

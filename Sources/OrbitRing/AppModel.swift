@@ -449,10 +449,10 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        let activeProfile = preview ? profile : ContextWheel.applying(config, to: profile, bundle: front?.bundleIdentifier)
-        let target = !preview && activeProfile.hasKeyPress ? KeySender.capture(front) : .unavailable
         let plan = profile.hasWindowPlacement ? windows.prepare(app: front, preview: preview, point: point) : nil
         let screens = plan?.desktop.screens.count ?? NSScreen.screens.count
+        let activeProfile = preview ? profile : ContextWheel.applying(config, to: profile, bundle: front?.bundleIdentifier, displays: screens)
+        let target = !preview && activeProfile.hasKeyPress ? KeySender.capture(front) : .unavailable
         let menu = activeProfile.actions.map { $0.forPresentation(plan: plan, displays: screens) }
         var folderMenu = menu
         let finder = FinderActions(menu: &folderMenu, front: front, preview: preview)

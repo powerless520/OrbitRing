@@ -155,7 +155,40 @@ internal static class Tests
         WheelMenus.Upgrade(config.Active);
         var items = WheelMenus.Present(config.Active.actions,config.tools,false);
         Check(items.Select(s=>s.Primary?.kind).SequenceEqual(new[]{"terminal","captureClipboard","browser","folder","window"}), "five release actions");
-        Check(items[4].children.Count==4 && items[3].children.First().target=="~/Downloads", "single display and files");
+        Check(items[4].children.Count==6 && items[3].children.First().target=="~/Downloads", "single display and files");
+        var stock = config.Active.actions[4];
+        Check(stock.children.Select(c => c.placement).SequenceEqual(new[] {
+            "maximize", "right", "nextDisplay", "minimize", "toggleTopmost", "center", "left"
+        }) && stock.Primary == stock.children[0] && stock.Primary.toggleZoom, "daily window order and release");
+        var extras = Enumerable.Range(0, 3).Select(i => new Sector("utility", "key", "key:^" + i));
+        foreach (bool multi in new[] { false, true }) {
+            var shown = WheelMenus.Present(config.Active.actions, config.tools, multi);
+            WheelMenus.AddWindowShortcuts(shown, multi, extras);
+            var group = shown[4];
+            Check(group.name == "窗口与应用" && group.children.Count == 8 && group.primaryId == stock.primaryId &&
+                group.children.Count(c => c.kind == "utility") == (multi ? 1 : 2) &&
+                group.children[6].placement == "center" && group.children[7].placement == "left" &&
+                stock.children.Count == 7, "shortcuts fill remaining slots only");
+        }
+        var old = config.Snapshot();
+        old.Active.actions[4].children.RemoveRange(3, 2);
+        var customized = old.Snapshot();
+        customized.Active.actions[4].children[1].name = "我的右侧";
+        WheelMenus.UpgradeDaily(customized);
+        Check(customized.Active.actions[4].children.Count == 5, "preserve customized window menu");
+        var legacy = WheelMenus.Present(old.Active.actions, old.tools, true);
+        WheelMenus.AddWindowShortcuts(legacy, true, extras);
+        Check(legacy[4].children.Count == 8, "legacy shortcuts");
+        WheelMenus.UpgradeDaily(old);
+        Check(old.Active.actions.Count == 6 && old.Active.actions[5].children.Count == 7 &&
+            old.Active.actions[5].primaryId == stock.primaryId, "upgrade window menu before search");
+        old.Active.actions[5].children.RemoveRange(3, 2);
+        var restarted = Settings.Load(Json.Write(old));
+        WheelMenus.UpgradeDaily(restarted);
+        Check(restarted.Active.actions[5].children.Count == 5, "window removal persists");
+        restarted.windowMenuMigrated = false;
+        WheelMenus.UpgradeDaily(restarted);
+        Check(restarted.Active.actions[5].children.Count == 7, "upgrade after search migration");
         Check(items[1].children.Count==7 && items[1].children[0].target=="pin", "camera menu");
         var copy=items[4].Duplicate();
         copy.children.Reverse();

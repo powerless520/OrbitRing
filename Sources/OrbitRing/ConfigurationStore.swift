@@ -81,7 +81,7 @@ struct ConfigurationStore {
         var legacy = value
         legacy.removeScenes()
         func compatible(_ item: RingAction) -> RingAction {
-            if item.kind == .search || item.kind == .scriptRef {
+            if item.kind == .search || item.kind == .scriptRef || item.placement?.changesState == true {
                 return RingAction(id: item.id, kind: .unassigned, name: item.displayName, symbol: item.displaySymbol)
             }
             var copy = item
@@ -100,10 +100,13 @@ struct ConfigurationStore {
 
     func upgradeWheel(_ config: inout Configuration) throws {
         let key = "orbit.search.wheelMigrated"
+        let windowKey = "orbit.windowMenu.stateMigrated"
         let filesChanged = config.upgradeFileSlots()
+        let windowsChanged = !defaults.bool(forKey: windowKey) && config.upgradeWindowMenu()
         // Never put the sector back after the user removes it.
         let searchChanged = !defaults.bool(forKey: key) && config.upgradeSearchSlot()
-        if (filesChanged || searchChanged) && !save(config) { throw CocoaError(.fileWriteUnknown) }
+        if (filesChanged || windowsChanged || searchChanged) && !save(config) { throw CocoaError(.fileWriteUnknown) }
+        if !defaults.bool(forKey: windowKey) { defaults.set(true, forKey: windowKey) }
         if !defaults.bool(forKey: key) { defaults.set(true, forKey: key) }
     }
 

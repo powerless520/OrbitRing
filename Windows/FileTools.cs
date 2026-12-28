@@ -23,26 +23,23 @@ namespace OrbitRing
         private static Sector FileTool(string action, string[] files) =>
             new Sector("utility", FileLabels[action], action) { selection = files, symbol = "folder" };
 
-        internal static void Context(List<Sector> items, Settings model, IntPtr original)
+        internal static void Context(List<Sector> items, Settings model, IntPtr original, bool multi)
         {
             if (model.rules.Count > 0 || !Options.noContext)
             {
                 var app = Native.ExecutableFor(original);
                 if (model.rules.Any(r => LocalApp.Comparer.Equals(r.executable, app))) return;
-                var window = items.FirstOrDefault(i => i.kind == "group" && i.name == "窗口管理" &&
-                    i.children.All(c => c.kind == "window") && string.Join(",", i.children.Select(c => c.placement)) ==
-                    (Forms.Screen.AllScreens.Length > 1 ? "maximize,right,nextDisplay,center,left" : "maximize,right,center,left"));
-                if (window != null && !Options.noContext && app != null)
+                if (!Options.noContext && app != null)
                 {
                     var keys = Options.shortcuts.FirstOrDefault(p => LocalApp.Comparer.Equals(p.Key, app)).Value ?? Preset(app);
-                    int position = window.children.Count - 2;
+                    var shortcuts = new List<Sector>();
                     foreach (string key in keys.Take(3))
                     {
                         var parts = key.Split('|');
                         if (parts.Length != 2 || !ValidChord(parts[1])) continue;
-                        window.children.Insert(position++, new Sector("utility", parts[0], "key:" + parts[1]) { symbol = "app" });
-                        window.name = "窗口与应用";
+                        shortcuts.Add(new Sector("utility", parts[0], "key:" + parts[1]) { symbol = "app" });
                     }
+                    WheelMenus.AddWindowShortcuts(items, multi, shortcuts);
                 }
             }
             if (!Options.selection) return;

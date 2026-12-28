@@ -69,6 +69,31 @@ final class SearchWheelTests: XCTestCase {
         XCTAssertEqual(current, before)
     }
 
+    func testWindowMenuUpgradeKeepsIDsAndRespectsLaterRemoval() throws {
+        let suite = "WindowMenu." + UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { prefs.removePersistentDomain(forName: suite) }
+        let store = ConfigurationStore(defaults: prefs)
+        var config = Configuration()
+        config.actions[5].children?.removeSubrange(3...4)
+        let legacy = config.actions[5]
+        var custom = config
+        custom.actions[5].children?[1].name = "我的右侧"
+        XCTAssertFalse(custom.upgradeWindowMenu())
+        var beforeSearch = config
+        beforeSearch.actions.remove(at: 3)
+        XCTAssertTrue(beforeSearch.upgradeWindowMenu())
+        XCTAssertTrue(beforeSearch.upgradeSearchSlot())
+        prefs.set(true, forKey: "orbit.search.wheelMigrated")
+        try store.upgradeWheel(&config)
+        XCTAssertEqual(config.actions[5].children?.compactMap(\.placement), RingAction.dailyWindows)
+        XCTAssertEqual(config.actions[5].primaryID, legacy.primaryID)
+        XCTAssertEqual(store.read().configuration, config)
+        config.actions[5].children?.removeSubrange(3...4)
+        try store.upgradeWheel(&config)
+        XCTAssertEqual(config.actions[5], legacy)
+    }
+
     func testCustomizedLayoutsStayIntact() {
         var previous = Configuration()
         previous.actions.remove(at: 3)

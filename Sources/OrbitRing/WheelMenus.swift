@@ -43,7 +43,18 @@ extension RingAction {
         return group
     }
 
-    // Keep the portable five-sector template unchanged. Only the Mac preset adds these menus.
+    static let dailyWindows: [WindowPlacement] = [
+        .maximize, .right, .nextDisplay, .minimize, .toggleTopmost, .center, .left
+    ]
+    static let legacyWindows: [WindowPlacement] = [.maximize, .right, .nextDisplay, .center, .left]
+
+    fileprivate static func windowAction(_ placement: WindowPlacement) -> RingAction {
+        var action = RingAction(kind: .window, placement: placement)
+        if placement == .maximize { action.togglesMaximize = true }
+        return action
+    }
+
+    // Keep the portable five-sector template unchanged.
     static let dailyDefaults: [RingAction] = {
         var entries = previousDailyDefaults
         entries.insert(RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB107")!, kind: .search), at: 3)
@@ -56,14 +67,9 @@ extension RingAction {
         let files = Array(utilities.prefix(3)) + [RingAction(kind: .recentFiles), RingAction(kind: .favorites), finder]
         entries[3] = menu(id: defaults[3].id, name: "文件", symbol: "folder", entries: files, primary: finder)
 
-        var zoom = RingAction(kind: .window, placement: .maximize)
-        zoom.togglesMaximize = true
-        let windows = [zoom, RingAction(kind: .window, placement: .right),
-                       RingAction(kind: .window, placement: .nextDisplay),
-                       RingAction(kind: .window, placement: .center),
-                       RingAction(kind: .window, placement: .left)]
+        let windows = dailyWindows.map(windowAction)
         entries[4] = menu(id: defaults[4].id, name: "窗口管理", symbol: "macwindow",
-                          entries: windows, primary: zoom)
+                          entries: windows, primary: windows[0])
         return entries
     }()
 
@@ -115,6 +121,24 @@ extension RingAction {
 }
 
 extension Configuration {
+    mutating func upgradeWindowMenu() -> Bool {
+        guard let index = profiles.firstIndex(where: { $0.id == WheelProfile.originalID && $0.name == "通用轮盘" }),
+              (5...6).contains(profiles[index].actions.count),
+              var group = profiles[index].actions.last, group.kind == .group, group.name == "窗口管理",
+              group.hasSubmenu, var children = group.children, children.count == RingAction.legacyWindows.count,
+              group.primaryID == children[0].id else { return false }
+        for (i, placement) in RingAction.legacyWindows.enumerated() {
+            var expected = RingAction.windowAction(placement)
+            expected.id = children[i].id
+            guard children[i] == expected else { return false }
+        }
+        children.insert(contentsOf: RingAction.dailyWindows[3...4].map(RingAction.windowAction), at: 3)
+        group.children = children
+        let slot = profiles[index].actions.count - 1
+        profiles[index].actions[slot] = group
+        return true
+    }
+
     mutating func upgradeSearchSlot() -> Bool {
         guard let index = profiles.firstIndex(where: { $0.id == WheelProfile.originalID }) else { return false }
         let current = profiles[index].actions
