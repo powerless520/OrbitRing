@@ -34,7 +34,9 @@ namespace OrbitRing
         private Dial dial;
         private bool previewing;
         public bool Exiting;
-        public bool Busy => previewing || modal || dial?.IsMouseCaptured == true || (IsActive && (page != Page.Editor || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBoxItem));
+        public bool Busy => previewing || modal || dial?.IsMouseCaptured == true ||
+            (IsActive && (Keyboard.FocusedElement is TextBoxBase || Keyboard.FocusedElement is ComboBoxItem ||
+                          Keyboard.FocusedElement is PasswordBox));
         private bool modal;
         private bool shelved;
         internal bool HasWorkspace => workspace.Children.Count != 0;
@@ -110,9 +112,17 @@ namespace OrbitRing
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             FontFamily = Paint.Font; Background = Paint.White;
             var root = new Grid { Width = 980, Height = 650, Background = Paint.White };
-            Content = new Border {
+            MinWidth = WindowLayout.StudioMinWidth;
+            MinHeight = WindowLayout.StudioMinHeight;
+            var viewport = new Border {
                 Background = Paint.White, Child = new Viewbox { Child = root, Stretch = Stretch.Uniform }
             };
+            viewport.SizeChanged += (_, e) => {
+                var size = WindowLayout.StudioCanvas(e.NewSize.Width, e.NewSize.Height);
+                root.Width = size.Width;
+                root.Height = size.Height;
+            };
+            Content = viewport;
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(68) });
             root.RowDefinitions.Add(new RowDefinition());
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(33) });
@@ -147,8 +157,8 @@ namespace OrbitRing
                 pause.Foreground = model.paused ? Paint.Muted : Paint.Accent;
             };
             Grid.SetRow(workspace, 1); root.Children.Add(workspace);
-            workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(610) });
             workspace.ColumnDefinitions.Add(new ColumnDefinition());
+            workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(370) });
             status.Margin = new Thickness(24, 0, 24, 0);
             Grid.SetRow(status, 2); root.Children.Add(status);
             PreviewKeyDown += EditorKey;

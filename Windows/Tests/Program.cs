@@ -49,6 +49,17 @@ internal static class Tests
 
     private static void CheckWindowLayout()
     {
+        foreach (var viewport in new[] { (980, 650), (720, 900), (1440, 860), (420, 300), (1200, 400) }) {
+            var canvas = WindowLayout.StudioCanvas(viewport.Item1, viewport.Item2);
+            Check(canvas.Width >= 980 && canvas.Height >= 650, "studio control bounds");
+            Check(Math.Abs(canvas.Width / canvas.Height - (double)viewport.Item1 / viewport.Item2) < .0001,
+                "studio fits the split viewport without letterboxing");
+        }
+        var work = new System.Drawing.Rectangle(-1200, 30, 1200, 800);
+        var corner = WindowLayout.Tile("bottomRight", work, work.Size);
+        Check(WindowLayout.FitStudioTarget(corner, work, 1.5) == new System.Drawing.Rectangle(-630, 380, 630, 450),
+            "studio minimum stays on the selected screen at 150 percent DPI");
+        Check(WindowLayout.FitStudioTarget(corner, work, 1) == corner, "no unnecessary layout changes");
         var profile = WindowLayout.Preset();
         var second = WindowLayout.Preset();
         Check(profile.actions.Select(a => a.placement ?? a.kind).SequenceEqual(new[] {

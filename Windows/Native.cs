@@ -265,12 +265,23 @@ namespace OrbitRing
 
         internal static bool IsTopmost(IntPtr hwnd) => (GetWindowLong(hwnd, -20) & 0x8) != 0; // WS_EX_TOPMOST
 
+        // The overlay, capture windows, search panel and owned dialogs share our PID.
+        // Only the actual top-level editor may pass the local-process guard.
+        internal static bool IsStudioWindow(IntPtr hwnd)
+        {
+            var app = System.Windows.Application.Current;
+            if (hwnd == IntPtr.Zero || app == null || !app.Dispatcher.CheckAccess() ||
+                !(app.MainWindow is Studio studio) || !studio.IsVisible || !studio.IsEnabled) return false;
+            return new System.Windows.Interop.WindowInteropHelper(studio).Handle == hwnd;
+        }
+
         private static uint CheckWindow(IntPtr hwnd)
         {
             var name = new StringBuilder(128);
             if (hwnd == IntPtr.Zero || hwnd != GetForegroundWindow() || hwnd == GetShellWindow() ||
                 IsIconic(hwnd) || !IsWindowVisible(hwnd) || GetWindowThreadProcessId(hwnd, out var pid) == 0 ||
-                pid == Process.GetCurrentProcess().Id || GetClassName(hwnd, name, name.Capacity) == 0 ||
+                (pid == Process.GetCurrentProcess().Id && !IsStudioWindow(hwnd)) ||
+                GetClassName(hwnd, name, name.Capacity) == 0 ||
                 name.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
                 throw new InvalidOperationException("请先选中要整理的窗口，再唤出轮盘。");
             return pid;
@@ -329,7 +340,11 @@ namespace OrbitRing
             var displays = Forms.Screen.AllScreens.OrderBy(d => d.Bounds.Left).ThenBy(d => d.Bounds.Top).ToList();
             int source = displays.FindIndex(d => d.DeviceName == screen.DeviceName);
             if (source < 0) throw new InvalidOperationException("显示器已更改，请重新划选。");
-            return WindowLayout.Destination(op, before, previous, displays.Select(d => d.WorkingArea).ToArray(), source);
+            var target = WindowLayout.Destination(op, before, previous, displays.Select(d => d.WorkingArea).ToArray(), source);
+            if (demo.HasValue || op == "restore" || !IsStudioWindow(hwnd)) return target;
+            var destination = Forms.Screen.FromRectangle(target);
+            var work = destination.WorkingArea;
+            return WindowLayout.FitStudioTarget(target, work, Scale(work.Left, work.Top));
         }
 
         internal static Rectangle PreviewTarget(IntPtr hwnd, ref string op, bool toggle, Point? demo) =>

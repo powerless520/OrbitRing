@@ -3,7 +3,8 @@ import OSLog
 import SwiftUI
 
 // The field editor keeps its own UndoManager and keyboard shortcuts.
-private final class StudioWindow: NSWindow {
+final class StudioWindow: NSWindow {
+    let layoutID = UUID()
     weak var wheelModel: AppModel?
 
     override func sendEvent(_ event: NSEvent) {
@@ -380,6 +381,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DispatchQueue.main.async { [weak self] in
             guard let self, studio?.attachedSheet == nil, model.canOpenSearch else { return }
             let front = NSWorkspace.shared.frontmostApplication
+            let studioID = (NSApp.keyWindow as? StudioWindow)?.layoutID
             let catalog = SearchItem.catalog(profile: model.config.profile(for: front?.bundleIdentifier),
                                              scenes: model.config.scenes, plugins: model.plugins.installed,
                                              favorites: model.tools.favorites.urls)
@@ -393,7 +395,20 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                 choose: { [weak self, weak panel] item in
                     guard let self, let panel, toolPanel === panel else { return }
                     panel.dismissPanel()
-                    performSearch(item, front: front)
+                    if case .action(let action) = item.destination, action.kind == .window,
+                       front?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+                        // Let AppKit return focus after the nonactivating search panel closes.
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self else { return }
+                            guard let studioID, (NSApp.keyWindow as? StudioWindow)?.layoutID == studioID else {
+                                model.searchNotice(LayoutIssue.focusChanged.message)
+                                return
+                            }
+                            performSearch(item, front: front)
+                        }
+                    } else {
+                        performSearch(item, front: front)
+                    }
                 }, dismiss: { [weak panel] in panel?.dismissPanel() }, scope: scope)
             }
             toolPanel = panel
@@ -518,8 +533,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func makeStudio() {
         let rect = NSRect(x: 0, y: 0, width: StudioView.width, height: StudioView.height)
-        let window = StudioWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+        let window = StudioWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
+        window.minSize = NSSize(width: 420, height: 300)
         window.wheelModel = model
         window.title = "OrbitRing"
         window.titleVisibility = .hidden
@@ -552,6 +568,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             makeStudio()
         }
         NSApp.setActivationPolicy(.regular)
+        if studio?.isMiniaturized == true { studio?.deminiaturize(nil) }
         studio?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

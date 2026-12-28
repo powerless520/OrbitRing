@@ -239,8 +239,9 @@ final class AppModel: ObservableObject {
         if action.kind == .browser {
             runBrowser(action, command: action.browserCommand ?? .newTab)
         } else if let placement = action.placement, action.kind == .window {
-            _ = windows.prepare(app: front, preview: false, point: NSEvent.mouseLocation)
-            windows.execute(placement) { [weak self] in self?.searchNotice($0) }
+            let plan = windows.prepare(app: front, preview: false, point: NSEvent.mouseLocation)
+            let resolved = action.forPresentation(plan: plan, displays: NSScreen.screens.count)
+            windows.execute(resolved.placement ?? placement) { [weak self] in self?.searchNotice($0) }
         } else if let chord = action.chord, action.kind == .keyPress {
             sender.send(chord, to: KeySender.capture(front), trigger: config.trigger) { [weak self] in
                 self?.searchNotice($0.message)

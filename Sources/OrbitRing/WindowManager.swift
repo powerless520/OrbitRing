@@ -268,13 +268,19 @@ struct WindowPlan {
     let frame: CGRect
     let original: CGRect?
     var maximized = false
+    var studio: (minimum: CGSize, pinned: Bool)?
 
     func destination(_ placement: WindowPlacement) throws -> CGRect {
         try desktop.destination(placement, window: frame, original: original)
     }
 
     func previewFrame(_ placement: WindowPlacement) throws -> CGRect {
-        WindowDesktop.flip(try destination(placement), at: desktop.primaryTop)
+        var rect = try destination(placement)
+        if let studio {
+            let area = desktop.screens[try desktop.screenIndex(for: rect)].visible
+            rect = StudioTarget.constrained(rect, minimum: studio.minimum, area: area, restoring: placement == .restore)
+        }
+        return WindowDesktop.flip(rect, at: desktop.primaryTop)
     }
 
     @MainActor static func demo(at point: CGPoint) -> WindowPlan? {
@@ -290,10 +296,86 @@ struct WindowPlan {
     }
 }
 
+// Keep history by window lifetime, without retaining the studio or reusing its window number.
+private enum WindowIdentity: Equatable {
+    case external(FocusedWindow.Identity)
+    case studio(UUID)
+}
+
+@MainActor
+private protocol WindowTarget {
+    var identity: WindowIdentity { get }
+    func frame() throws -> CGRect
+    func minimize() throws
+    func toggleTopmost() throws
+    func place(_ rect: CGRect, placement: WindowPlacement, plan: WindowPlan,
+               area: CGRect, previousHalf: CGRect?) throws -> CGRect
+}
+
+extension FocusedWindow: WindowTarget {
+    fileprivate var identity: WindowIdentity { .external(key) }
+
+    func place(_ rect: CGRect, placement: WindowPlacement, plan: WindowPlan,
+               area: CGRect, previousHalf: CGRect?) throws -> CGRect {
+        try withLayoutAnimationPolicy(for: placement) {
+            try WindowWriter.apply(rect, before: plan.frame, to: self, workArea: area,
+                                   restoring: placement == .restore, previousHalf: previousHalf)
+        }
+    }
+}
+
+@MainActor
+struct StudioTarget: WindowTarget {
+    let window: StudioWindow
+    fileprivate var identity: WindowIdentity { .studio(window.layoutID) }
+
+    init(keyWindow: NSWindow?) throws {
+        guard let studio = keyWindow as? StudioWindow else { throw LayoutIssue.ownWindow }
+        window = studio
+    }
+
+    private func checkFocus() throws {
+        guard NSApp.isActive, NSApp.keyWindow === window, window.isVisible, !window.isMiniaturized,
+              window.attachedSheet == nil, NSApp.modalWindow == nil, window.wheelModel?.showsAccess != true
+        else { throw LayoutIssue.focusChanged }
+        if window.styleMask.contains(.fullScreen) { throw LayoutIssue.fullScreen }
+    }
+
+    func frame() throws -> CGRect {
+        try checkFocus()
+        return WindowDesktop.flip(window.frame, at: WindowDesktop.current().primaryTop)
+    }
+
+    func minimize() throws {
+        try checkFocus()
+        window.miniaturize(nil)
+    }
+
+    func toggleTopmost() throws {
+        try checkFocus()
+        window.level = window.level == .floating ? .normal : .floating
+    }
+
+    func place(_ rect: CGRect, placement: WindowPlacement, plan: WindowPlan,
+               area: CGRect, previousHalf: CGRect?) throws -> CGRect {
+        guard WindowDesktop.matches(try frame(), plan.frame) else { throw LayoutIssue.focusChanged }
+        let target = Self.constrained(rect, minimum: window.minSize, area: area, restoring: placement == .restore)
+        // One AppKit write avoids an intermediate frame when switching sides.
+        window.setFrame(WindowDesktop.flip(target, at: plan.desktop.primaryTop), display: true, animate: false)
+        return WindowDesktop.flip(window.frame, at: plan.desktop.primaryTop)
+    }
+
+    nonisolated static func constrained(_ rect: CGRect, minimum: CGSize, area: CGRect, restoring: Bool) -> CGRect {
+        let size = CGSize(width: max(rect.width, minimum.width), height: max(rect.height, minimum.height))
+        let origin = restoring || size == rect.size ? rect.origin : WindowDesktop.anchored(size, target: rect, in: area)
+        return CGRect(origin: origin, size: size)
+    }
+}
+
 @MainActor
 final class WindowManager {
-    private var history = WindowHistory<FocusedWindow.Identity>()
-    private var current: FocusedWindow?
+    private var history = WindowHistory<WindowIdentity>()
+    private var current: (any WindowTarget)?
     private var plan: WindowPlan?
     private var issue: LayoutIssue?
 
@@ -301,11 +383,17 @@ final class WindowManager {
         clearTarget()
         if preview { return WindowPlan.demo(at: point) }
         do {
-            let window = try FocusedWindow(app)
+            let window: any WindowTarget
+            if app?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+                window = try StudioTarget(keyWindow: NSApp.keyWindow)
+            } else {
+                window = try FocusedWindow(app)
+            }
             let frame = try window.frame()
             let layout = WindowPlan(desktop: .current(), frame: frame,
-                                    original: history.original(for: window.key),
-                                    maximized: history.isMaximized(window.key, frame: frame))
+                                    original: history.original(for: window.identity),
+                                    maximized: history.isMaximized(window.identity, frame: frame),
+                                    studio: (window as? StudioTarget).map { ($0.window.minSize, $0.window.level == .floating) })
             current = window
             plan = layout
             return layout
@@ -345,15 +433,13 @@ final class WindowManager {
                 let destination = try snapshot.destination(placement)
                 let screen = try snapshot.desktop.screenIndex(for: destination)
                 let area = snapshot.desktop.screens[screen].visible
-                let previousHalf = history.requestedHalf(for: target.key, frame: snapshot.frame)
-                let final = try target.withLayoutAnimationPolicy(for: placement) {
-                    try WindowWriter.apply(destination, before: snapshot.frame, to: target,
-                                           workArea: area, restoring: placement == .restore, previousHalf: previousHalf)
-                }
+                let previousHalf = history.requestedHalf(for: target.identity, frame: snapshot.frame)
+                let final = try target.place(destination, placement: placement, plan: snapshot,
+                                             area: area, previousHalf: previousHalf)
                 if placement == .restore && WindowDesktop.matches(destination, final) {
-                    history.clear(target.key)
+                    history.clear(target.identity)
                 } else if placement != .restore {
-                    history.remember(target.key, before: snapshot.frame, after: final,
+                    history.remember(target.identity, before: snapshot.frame, after: final,
                                      maximized: placement == .maximize,
                                      requestedHalf: placement.isHalf ? destination : nil)
                 }
