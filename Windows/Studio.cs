@@ -185,6 +185,7 @@ namespace OrbitRing
         public void Render()
         {
             if (shelved) return;
+            sampleGuide?.Close();
             foreach (var tab in tabs) {
                 bool active = tab.Key == (page == Page.Audio ? Page.Appearance : page);
                 tab.Value.Background = active ? Paint.Ink("#F0ECFF") : Paint.White;
@@ -224,7 +225,7 @@ namespace OrbitRing
             var profile = Choice(model.profiles.Select(p => p.name), model.current, i => { model.current = i; Reset(); }, 165);
             var tools = Line(group == null ? (FrameworkElement)profile : Button("‹ 返回主轮盘", () => {
                 selected = model.Active.actions.IndexOf(group); group = null; Render();
-            }), Gap(Button("＋ 新建", NewProfile), 0, 8), Gap(Button("导入", Import), 0, 8), Gap(Button("导出", Export), 0, 8));
+            }), Gap(NewProfileButton(), 0, 8), Gap(Button("导入", Import), 0, 8), Gap(Button("导出", Export), 0, 8));
             if (styling) tools = Line(Button("导入主题", ImportTheme), Gap(Button("导出主题", ExportTheme), 0, 8));
             tools.VerticalAlignment = VerticalAlignment.Top; tools.HorizontalAlignment = HorizontalAlignment.Left;
             left.Children.Add(tools);
@@ -335,14 +336,7 @@ namespace OrbitRing
                     }),0,6)),7));
                 }
             } else if (item.kind == "window") {
-                var options = Sector.Placements.Keys.ToList();
-                right.Children.Add(Gap(Choice(options.Select(k => Sector.Placements[k]), options.IndexOf(item.placement),
-                    i => { RecordEdit(); item.placement = options[i]; Changed(); Render(); }, 314), 13));
-                if(item.placement=="maximize"){
-                    var toggle=new CheckBox{Content="再次划选还原",IsChecked=item.toggleZoom};
-                    toggle.Click+=(s,e)=>{RecordEdit();item.toggleZoom=toggle.IsChecked==true;Changed();};
-                    right.Children.Add(Gap(toggle,8));
-                }
+                WindowPicker(right, item);
             } else if (!item.UsesBrowser) {
                 string help = item.kind == "screenshot" ? "拖动选择屏幕区域，截图将保存到桌面。" :
                     item.kind == "captureClipboard" ? "框选后按 Ctrl+V 粘贴，桌面不留文件。" :

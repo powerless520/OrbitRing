@@ -10,6 +10,7 @@ namespace OrbitRing
     {
         [DataMember] public bool clipboard = false, images = false, shots = false, selection = false, drag = false, rgb = false;
         [DataMember] public bool hideTools = false, noContext = false, noFollow = false;
+        [DataMember(EmitDefaultValue = false)] public bool noWindowPreview;
         [DataMember] public string editor;
         [DataMember] public List<string> excluded = new List<string>();
         [DataMember] public List<string> favorites = new List<string>();

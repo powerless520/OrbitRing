@@ -196,12 +196,16 @@ namespace OrbitRing
                 if (dragging && i == destination && i != source)
                     dc.DrawGeometry(null, new Pen(Paint.Accent, 4), shape);
                 Point center = At(a, s * (outer ? .64 : hot ? .339 : .327));
-                if (s < 210) {
-                    if (s > 88) Text(dc, Paint.Glyph(entries[i]), center, s * .098, style.Foreground(hot, true), s * .15, true);
-                    continue;
-                }
-                Text(dc, Paint.Glyph(entries[i]), new Point(center.X, center.Y - s * .027),
-                     s * (outer ? .059 : .070), style.Foreground(hot, true), s * .14, true);
+                var entry = entries[i];
+                if (s <= 88) continue;
+                var icon = s < 210 ? center : new Point(center.X, center.Y - s * .027);
+                double iconSize = s * (s < 210 ? .098 : outer ? .059 : .070);
+                var ink = style.Foreground(hot, true);
+                if (entry.kind == "window" && string.IsNullOrEmpty(entry.symbol)) {
+                    dc.DrawImage(LayoutDiagram.Icon(entry.placement, ink), new Rect(icon.X - iconSize * .5,
+                        icon.Y - iconSize * .4, iconSize, iconSize * .8));
+                } else Text(dc, Paint.Glyph(entry), icon, iconSize, ink, s * .15, true);
+                if (s < 210) continue;
                 Text(dc, entries[i].Label, new Point(center.X, center.Y + s * .055),
                      Math.Max(10, s * .037), style.Foreground(hot), s * (entries.Count > 6 && !outer ? .18 : .22));
                 if (entries[i].kind == "group") dc.DrawEllipse(style.Foreground(hot), null, At(a, s * .45), 2.4, 2.4);
@@ -255,14 +259,29 @@ namespace OrbitRing
         private int crossing = -1;
         private bool cancel;
         private Sector direct;
+        private readonly IntPtr original;
+        private readonly ThemeSpec guideLook;
+        private WindowGuide guide;
         private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
 
         public Overlay(List<Sector> items, Settings settings, bool preview, CuePlayer audio, Action<Sector> finish, System.Drawing.Point? flick = null, IntPtr original = default)
         {
             this.preview = preview; this.finish = finish; this.audio = audio;
+            this.original = original;
+            if (preview || !settings.tools.noWindowPreview) guideLook = settings.look;
+            Closed += (s, e) => guide?.Close();
             // Keep rendering, hit testing and the selected action on the same layout.
             items = WheelMenus.Present(items, settings.tools, Forms.Screen.AllScreens.Length > 1);
-            if (!preview && original != IntPtr.Zero) DesktopTools.Context(items, settings, original);
+            if (!preview && original != IntPtr.Zero) {
+                DesktopTools.Context(items, settings, original);
+                if (Native.CanRestore(original)) {
+                    foreach (var item in items.Concat(items.Where(i => i.children != null).SelectMany(i => i.children))) {
+                        if (item.kind != "window" || item.placement != "maximize" || !item.toggleZoom) continue;
+                        item.placement = "restore";
+                        item.name = "";
+                    }
+                }
+            }
             aim = new Aim(settings: settings, fixedItems: items);
             int size = settings.size;
             var point = flick ?? Forms.Cursor.Position;
@@ -322,10 +341,11 @@ namespace OrbitRing
             timer.Start();
         }
 
-        internal void Track(bool releasing = false)
+        internal void Track(bool releasing = false) => TrackAt(Forms.Cursor.Position, releasing);
+
+        internal void TrackAt(System.Drawing.Point p, bool releasing = false)
         {
             if (closed || !IsLoaded) return;
-            var p = Forms.Cursor.Position;
             long now = clock.ElapsedMilliseconds;
             if (previous == p && (!switching.HasValue || now < switching.Value) && (!aim.OpenAt.HasValue || now < aim.OpenAt.Value)) {
                 if (timer != null && !timer.IsEnabled && aim.OpenAt.HasValue) ScheduleDwell(now);
@@ -347,7 +367,7 @@ namespace OrbitRing
                     switching = now+180; anchor = local; crossing = root;
                 }
                 if (releasing || now < switching) {
-                    cancel = true; aim.Child = -1; dial.Update(aim,true); ScheduleDwell(now); return;
+                    cancel = true; aim.Child = -1; dial.Update(aim,true); guide?.Update(null); ScheduleDwell(now); return;
                 }
             }
             crossing = -1; switching = null; cancel = false; direct = null;
@@ -368,6 +388,13 @@ namespace OrbitRing
                 (aim.Selected(dial.Items) != null || (aim.Child < 0 && dial.Items[aim.Index].kind == "group")))
                 audio.Play(SoundSlot.Hover);
             dial.Update(aim,cancel);
+            if (guideLook != null && !releasing) {
+                var choice = cancel ? null : direct ?? aim.Selected(dial.Items);
+                if (guide == null && choice?.kind == "window")
+                    guide = new WindowGuide(guideLook, original, preview ? new System.Drawing.Point(startX, startY) :
+                        (System.Drawing.Point?)null, new WindowInteropHelper(this).Handle);
+                guide?.Update(choice);
+            }
         }
 
         public void Complete(bool commit)

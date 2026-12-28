@@ -472,6 +472,7 @@ namespace OrbitRing
                         await CheckSceneInteractions(test, config);
                         await CheckScriptLibrary(test, config);
                         CheckFailureDialog(test);
+                        CheckWindowEditor(test, config);
                         var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
                         var nested = Profile.Default().actions;
@@ -491,6 +492,56 @@ namespace OrbitRing
                 }));
                 test.Show(); Run(); return code;
             } catch (Exception ex) { File.WriteAllText("smoke-error.txt", ex.ToString()); return 1; }
+        }
+
+        private static void CheckWindowEditor(Studio test, Settings config)
+        {
+            var original = config.DefaultProfile;
+            test.ShowPreferences();
+            ClickEditorButton(test, "窗口管理");
+            ClickEditorButton(test, "新建窗口管理轮盘");
+            if (config.DefaultProfile != original || config.Active.actions.Count != 8)
+                throw new InvalidDataException("Window preset replaced the default");
+            Snapshot(test, "windows-layouts.png");
+            var tile = FindEditorControl<System.Windows.Controls.Button>(test,
+                b => System.Windows.Automation.AutomationProperties.GetName(b) == "右下角");
+            if (tile == null) throw new InvalidDataException("Missing window grid");
+            tile.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            if (config.Active.actions[0].placement != "bottomRight") throw new InvalidDataException("Window picker failed");
+            ClickEditorButton(test, "撤销");
+            if (config.Active.actions[0].placement != "maximize") throw new InvalidDataException("Layout undo failed");
+            var foreground = Native.GetForegroundWindow();
+            ClickEditorButton(test, "试用布局");
+            var guide = Current.Windows.OfType<WindowGuide>().Single();
+            guide.UpdateLayout();
+            if (!guide.IsVisible || guide.ShowActivated || guide.IsHitTestVisible || Native.GetForegroundWindow() != foreground)
+                throw new InvalidDataException("Layout preview captured focus");
+            guide.Update(config.Active.actions[2]);
+            guide.UpdateLayout();
+            if (guide.ActualWidth < 100 || guide.ActualHeight < 100) throw new InvalidDataException("Empty window guide");
+            guide.Update(null);
+            if (guide.IsVisible) throw new InvalidDataException("Preview did not hide");
+            test.Render();
+            if (Current.Windows.OfType<WindowGuide>().Any()) throw new InvalidDataException("Preview leaked");
+
+            // Drive the same hit testing as the mouse without moving the user's cursor.
+            config.tools.noWindowPreview = true;
+            var overlay = new Overlay(config.Active.actions, config, true, new CuePlayer(config, null), _ => {});
+            overlay.Show();
+            overlay.UpdateLayout();
+            var dial = (Dial)overlay.Content;
+            void AimAt(double dx) {
+                var point = dial.PointToScreen(new Point(dial.ActualWidth / 2 + dx * dial.Diameter, dial.ActualHeight / 2));
+                overlay.TrackAt(new System.Drawing.Point((int)point.X, (int)point.Y));
+            }
+            AimAt(-.34);
+            if (!Current.Windows.OfType<WindowGuide>().Any(g => g.IsVisible)) AimAt(.34);
+            var trial = Current.Windows.OfType<WindowGuide>().Single(g => g.IsVisible);
+            AimAt(0);
+            if (trial.IsVisible) throw new InvalidDataException("Returning to hub left a preview");
+            overlay.Complete(false);
+            if (Current.Windows.OfType<WindowGuide>().Any()) throw new InvalidDataException("Wheel leaked a guide");
+            config.tools.noWindowPreview = false;
         }
 
         private async Task CheckSceneInteractions(Studio test, Settings config)

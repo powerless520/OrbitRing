@@ -247,58 +247,66 @@ namespace OrbitRing
                 pid==record.Item1 && maximized.TryGetValue(window,out var applied) &&
                 GetWindowRect(window,out var rect) && applied==Rectangle.FromLTRB(rect.Left,rect.Top,rect.Right,rect.Bottom);
         }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Placement
+        {
+            public int Length, Flags, Show;
+            public Point Min, Max;
+            public Rect Normal;
+        }
+        [DllImport("user32.dll")] private static extern bool GetWindowPlacement(IntPtr hwnd, ref Placement placement);
+
+        internal static void PlaceGuide(IntPtr handle, IntPtr wheel, Rectangle frame) =>
+            SetWindowPos(handle, wheel == IntPtr.Zero ? new IntPtr(-1) : wheel,
+                frame.Left, frame.Top, frame.Width, frame.Height, 0x10);
+
+        // Preview must never restore a maximized window just to measure it.
+        private static Rectangle WindowTarget(IntPtr hwnd, ref string op, bool toggle, Point? demo,
+                                             out Rectangle before, out uint pid)
+        {
+            pid = 0;
+            Rectangle? previous = null;
+            var screen = demo.HasValue ? Forms.Screen.FromPoint(demo.Value) : Forms.Screen.FromHandle(hwnd);
+            var area = screen.WorkingArea;
+            if (demo.HasValue) {
+                before = Rectangle.Inflate(area, -(int)(area.Width * .2), -(int)(area.Height * .18));
+                var saved = before;
+                saved.Offset(-(int)(area.Width * .11), (int)(area.Height * .09));
+                previous = saved;
+            } else {
+                if (hwnd == IntPtr.Zero || hwnd != GetForegroundWindow() || hwnd == GetShellWindow() ||
+                    GetWindowThreadProcessId(hwnd, out pid) == 0 || pid == Process.GetCurrentProcess().Id ||
+                    !GetWindowRect(hwnd, out var rect))
+                    throw new InvalidOperationException("请先选中要整理的窗口，再唤出轮盘。");
+                if (history.TryGetValue(hwnd, out var record) && record.Item1 == pid) previous = record.Item2;
+                if (toggle && op == "maximize" && CanRestore(hwnd)) op = "restore";
+                if (IsZoomed(hwnd)) {
+                    var info = new Placement { Length = Marshal.SizeOf<Placement>() };
+                    if (GetWindowPlacement(hwnd, ref info)) {
+                        rect = info.Normal;
+                        // Normal placement uses workspace coordinates except for tool windows.
+                        if ((GetWindowLong(hwnd, -20) & 0x80) == 0) {
+                            int dx = area.Left - screen.Bounds.Left, dy = area.Top - screen.Bounds.Top;
+                            rect.Left += dx; rect.Right += dx; rect.Top += dy; rect.Bottom += dy;
+                        }
+                    }
+                }
+                before = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+            }
+            var displays = Forms.Screen.AllScreens.OrderBy(d => d.Bounds.Left).ThenBy(d => d.Bounds.Top).ToList();
+            int source = displays.FindIndex(d => d.DeviceName == screen.DeviceName);
+            if (source < 0) throw new InvalidOperationException("显示器已更改，请重新划选。");
+            return WindowLayout.Destination(op, before, previous, displays.Select(d => d.WorkingArea).ToArray(), source);
+        }
+
+        internal static Rectangle PreviewTarget(IntPtr hwnd, ref string op, bool toggle, Point? demo) =>
+            WindowTarget(hwnd, ref op, toggle, demo, out _, out _);
+
         private static void Arrange(IntPtr hwnd, string op, bool toggle)
         {
-            uint pid;
-            Rect rect;
-            if (hwnd == IntPtr.Zero || hwnd != GetForegroundWindow() || hwnd == GetShellWindow() ||
-                GetWindowThreadProcessId(hwnd, out pid) == 0 || pid == Process.GetCurrentProcess().Id ||
-                !GetWindowRect(hwnd, out rect))
-                throw new InvalidOperationException("请先选中要整理的窗口，再唤出轮盘。");
-            var screen = Forms.Screen.FromHandle(hwnd);
-            var area = screen.WorkingArea;
-            var displays = Forms.Screen.AllScreens.OrderBy(d => d.Bounds.Left).ThenBy(d => d.Bounds.Top).ToList();
-            if ((op == "nextDisplay" || op == "previousDisplay") && displays.Count < 2)
-                throw new InvalidOperationException("请连接另一台扩展显示器。");
-            Tuple<uint, Rectangle> previous;
-            if (history.TryGetValue(hwnd, out previous) && previous.Item1 != pid) {
-                history.Remove(hwnd); previous = null;
-            }
-            if (op == "restore" && previous == null) throw new InvalidOperationException("此窗口没有还原记录。");
-            if (toggle && op == "maximize" && CanRestore(hwnd)) op = "restore";
-            if (IsZoomed(hwnd)) {
-                ShowWindow(hwnd, 9);
-                if (!GetWindowRect(hwnd, out rect)) return;
-            }
-            var before = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
-            var target = area;
-            int midX = area.Left + area.Width / 2, midY = area.Top + area.Height / 2;
-            switch (op) {
-                case "restore":
-                    target = previous.Item2;
-                    if (!displays.Any(d => d.WorkingArea.Contains(target.Left + 30, target.Top + 20))) target = area;
-                    break;
-                case "nextDisplay": case "previousDisplay":
-                    int source = displays.FindIndex(d => d.DeviceName == screen.DeviceName);
-                    int index = (source + displays.Count + (op == "nextDisplay" ? 1 : -1)) % displays.Count;
-                    var next = displays[index].WorkingArea;
-                    double sx = next.Width / (double)area.Width, sy = next.Height / (double)area.Height;
-                    int w = Math.Max(1, Math.Min(next.Width, (int)Math.Round(before.Width * sx)));
-                    int h = Math.Max(1, Math.Min(next.Height, (int)Math.Round(before.Height * sy)));
-                    target = new Rectangle(next.Left + Math.Max(0, Math.Min(next.Width-w, (int)((before.Left-area.Left)*sx))),
-                        next.Top + Math.Max(0, Math.Min(next.Height-h, (int)((before.Top-area.Top)*sy))), w, h);
-                    break;
-                case "center":
-                    int width = Math.Min(area.Width, before.Width), height = Math.Min(area.Height, before.Height);
-                    target = new Rectangle(area.Left + (area.Width-width)/2, area.Top+(area.Height-height)/2, width, height);
-                    break;
-                default:
-                    string lower = op.ToLowerInvariant();
-                    target = Rectangle.FromLTRB(lower.EndsWith("right") ? midX : area.Left,
-                        lower.StartsWith("bottom") ? midY : area.Top, lower.EndsWith("left") ? midX : area.Right,
-                        lower.StartsWith("top") ? midY : area.Bottom);
-                    break;
-            }
+            var target = WindowTarget(hwnd, ref op, toggle, null, out var before, out var pid);
+            if (hwnd != GetForegroundWindow()) throw new InvalidOperationException("窗口已切换，已取消此次操作。");
+            if (IsZoomed(hwnd)) ShowWindow(hwnd, 9);
             if (hwnd != GetForegroundWindow() || !SetWindowPos(hwnd, IntPtr.Zero, target.Left, target.Top,
                                                                target.Width, target.Height, 0x14))
                 throw new InvalidOperationException("该窗口不支持调整，或焦点已切换。");
@@ -306,7 +314,7 @@ namespace OrbitRing
                 maximized[hwnd]=Rectangle.FromLTRB(after.Left,after.Top,after.Right,after.Bottom);
             else maximized.Remove(hwnd);
             if (op == "restore") history.Remove(hwnd);
-            else if (previous == null) {
+            else if (!history.TryGetValue(hwnd, out var saved) || saved.Item1 != pid) {
                 if (history.Count >= 32) {
                     var oldest=history.Keys.First(); history.Remove(oldest); maximized.Remove(oldest);
                 }
