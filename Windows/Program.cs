@@ -100,7 +100,7 @@ namespace OrbitRing
                 MessageBox.Show(message, "OrbitRing · 恢复设置", MessageBoxButton.YesNo,
                     MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
             if (settings == null) return false;
-            bool needsUpgrade = !settings.searchMigrated;
+            bool needsUpgrade = !settings.searchMigrated || !settings.windowMenuMigrated;
             WheelMenus.UpgradeDaily(settings);
             DesktopTools.Options = settings.tools;
             DesktopTools.terminalPath = settings.terminalPath;

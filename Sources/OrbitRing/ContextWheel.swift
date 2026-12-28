@@ -41,20 +41,23 @@ enum ContextWheel {
 
     // Project shortcuts into the stock window menu only. Never write transient bindings to a profile.
     static func applying(_ config: Configuration, to profile: WheelProfile, bundle: String?,
-                         defaults: UserDefaults = .standard) -> WheelProfile {
+                         displays: Int, defaults: UserDefaults = .standard) -> WheelProfile {
         guard defaults.object(forKey: enabledKey) as? Bool != false,
-              let bundle, config.ruleMode(for: bundle) == .inherit, profile.id == WheelProfile.originalID,
+              let bundle, config.ruleMode(for: bundle) == .inherit, profile.id == config.defaultID,
               let index = profile.actions.firstIndex(where: { item in
                   guard item.kind == .group, item.name == "窗口管理", item.hasSubmenu,
-                        let children = item.children, children.count == 5,
-                        children.allSatisfy({ $0.kind == .window }) else { return false }
-                  return children.map(\.placement) == [.maximize, .right, .nextDisplay, .center, .left]
-              }) else { return profile }
-        let actions = extras(bundle, defaults: defaults)
+                        let children = item.children,
+                        children.allSatisfy({ $0.kind == .window && $0.placement != nil }) else { return false }
+                  let order = children.compactMap(\.placement)
+                  return order == RingAction.dailyWindows || order == RingAction.legacyWindows
+              }),
+              var children = profile.actions[index].forPresentation(plan: nil, displays: displays).children else { return profile }
+        let actions = extras(bundle, defaults: defaults).prefix(Configuration.capacity.upperBound - children.count)
         guard !actions.isEmpty else { return profile }
         var result = profile
         // Keep left/right adjacent to the parent axis as the fan grows.
-        result.actions[index].children?.insert(contentsOf: actions, at: 3)
+        children.insert(contentsOf: actions, at: children.count - 2)
+        result.actions[index].children = children
         result.actions[index].name = "窗口与应用"
         return result
     }
@@ -70,7 +73,7 @@ struct ContextSettings: View {
             SettingsToggle("应用专属快捷操作", isOn: $enabled)
             Button("管理应用操作…") { editing = true }.buttonStyle(.link)
                 .sheet(isPresented: $editing) { ContextEditor(model: model) }
-            Text("默认轮盘的「窗口管理」会根据前台应用增加快捷键。已绑定方案或停用轮盘的应用不受影响。")
+            Text("默认「窗口管理」按顺序显示前台应用的快捷键，单屏最多两个，多屏最多一个。已绑定方案或停用轮盘的应用不受影响。")
                 .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
         }.toggleStyle(.switch).controlSize(.small)
     }

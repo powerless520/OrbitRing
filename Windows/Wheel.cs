@@ -273,9 +273,10 @@ namespace OrbitRing
             if (preview || !settings.tools.noWindowPreview) guideLook = settings.look;
             Closed += (s, e) => guide?.Close();
             // Keep rendering, hit testing and the selected action on the same layout.
-            items = WheelMenus.Present(items, settings.tools, Forms.Screen.AllScreens.Length > 1);
+            bool multi = Forms.Screen.AllScreens.Length > 1;
+            items = WheelMenus.Present(items, settings.tools, multi);
             if (!preview && original != IntPtr.Zero) {
-                DesktopTools.Context(items, settings, original);
+                DesktopTools.Context(items, settings, original, multi);
                 bool restore = Native.CanRestore(original), pinned = Native.IsTopmost(original);
                 foreach (var item in items.Concat(items.Where(i => i.children != null).SelectMany(i => i.children))) {
                     if (item.kind != "window") continue;

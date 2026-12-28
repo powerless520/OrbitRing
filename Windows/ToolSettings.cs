@@ -139,7 +139,7 @@ namespace OrbitRing
             }
             if (section == null || section == "窗口管理") {
                 Toggle("划选时预览窗口位置", !Options.noWindowPreview, x => Options.noWindowPreview = !x);
-                Toggle("窗口菜单显示应用快捷操作", !Options.noContext, x => Options.noContext = !x);
+                Toggle("窗口菜单显示应用快捷操作（单屏最多两项，多屏一项）", !Options.noContext, x => Options.noContext = !x);
                 Row(Btn("管理应用操作…", Shortcuts));
             }
         }

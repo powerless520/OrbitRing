@@ -9,22 +9,38 @@ final class ContextWheelTests: XCTestCase {
         let id = "com.apple.Safari"
         var config = Configuration()
         let original = config.profiles[0]
-        let active = ContextWheel.applying(config, to: original, bundle: id, defaults: prefs)
+        let active = ContextWheel.applying(config, to: original, bundle: id, displays: 2, defaults: prefs)
         XCTAssertTrue(active.isValid)
         XCTAssertEqual(active.actions.count, 6)
         XCTAssertEqual(active.actions[5].children?.count, 8)
-        XCTAssertEqual(active.actions[5].children?.compactMap(\.chord).count, 3)
+        XCTAssertEqual(active.actions[5].children?.compactMap(\.chord).count, 1)
         XCTAssertEqual(active.actions[5].primaryID, original.actions[5].primaryID)
-        XCTAssertEqual(original.actions[5].children?.count, 5)
+        XCTAssertEqual(original.actions[5].children?.compactMap(\.placement),
+                       [.maximize, .right, .nextDisplay, .minimize, .toggleTopmost, .center, .left])
+        XCTAssertEqual(original.actions[5].primaryAction?.togglesMaximize, true)
+        let single = ContextWheel.applying(config, to: original, bundle: id, displays: 1, defaults: prefs)
+        XCTAssertTrue(single.isValid)
+        XCTAssertEqual(single.actions[5].children?.compactMap(\.chord).count, 2)
+        XCTAssertEqual(single.actions[5].children?.compactMap(\.placement),
+                       [.maximize, .right, .minimize, .toggleTopmost, .center, .left])
+        var legacy = original
+        legacy.actions[5].children?.removeSubrange(3...4)
+        let old = ContextWheel.applying(config, to: legacy, bundle: id, displays: 2, defaults: prefs)
+        XCTAssertEqual(old.actions[5].children?.compactMap(\.chord).count, 3)
         var restored = WheelProfile.original(actions: RingAction.dailyDefaults.map { $0.duplicate() })
-        XCTAssertEqual(ContextWheel.applying(config, to: restored, bundle: id, defaults: prefs).actions[5].children?.count, 8)
+        XCTAssertEqual(ContextWheel.applying(config, to: restored, bundle: id, displays: 2, defaults: prefs).actions[5].children?.count, 8)
         restored.actions[5].name = "我的窗口"
-        XCTAssertEqual(ContextWheel.applying(config, to: restored, bundle: id, defaults: prefs), restored)
+        XCTAssertEqual(ContextWheel.applying(config, to: restored, bundle: id, displays: 2, defaults: prefs), restored)
+        let added = WheelProfile(name: "新轮盘", actions: original.actions)
+        var alternate = config
+        alternate.profiles.append(added)
+        alternate.defaultID = added.id
+        XCTAssertEqual(ContextWheel.applying(alternate, to: added, bundle: id, displays: 2, defaults: prefs).actions[5].children?.count, 8)
         config.rules = [AppRule(id: id, name: "Safari", profileID: original.id)]
-        XCTAssertEqual(ContextWheel.applying(config, to: original, bundle: id, defaults: prefs), original)
+        XCTAssertEqual(ContextWheel.applying(config, to: original, bundle: id, displays: 2, defaults: prefs), original)
         config.rules = []
         prefs.set(false, forKey: ContextWheel.enabledKey)
-        XCTAssertEqual(ContextWheel.applying(config, to: original, bundle: id, defaults: prefs), original)
+        XCTAssertEqual(ContextWheel.applying(config, to: original, bundle: id, displays: 2, defaults: prefs), original)
     }
 
     func testNoDestinationOverwriteOrRecursion() throws {
