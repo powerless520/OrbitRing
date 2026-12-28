@@ -99,7 +99,7 @@ struct ActionEditor: View {
                 } else {
                     Button {
                         if selected.kind == .browser {
-                            model.runBrowser(selected, command: model.parent == nil ? .newTab : selected.browserCommand ?? .activate)
+                            model.runBrowser(selected, command: selected.browserCommand ?? (model.parent == nil ? .newTab : .activate))
                         } else { model.run(selected) }
                     } label: {
                         HStack(spacing: 7) {
@@ -265,21 +265,20 @@ private struct ActionFields: View {
                 VStack(alignment: .leading, spacing: 7) {
                     fieldTitle("浏览器")
                     BrowserPicker(action: $action)
-                    if allowGroup {
-                        Text("松开新建标签页，停留可切换到浏览器或新建窗口。")
-                            .font(.system(size: 11)).foregroundStyle(Color.secondaryInk)
-                    } else {
-                        Picker("浏览器操作", selection: Binding(get: { action.browserCommand ?? .activate }, set: { command in
-                            var item = action
-                            let old = item.browserCommand ?? .activate
+                    Picker(allowGroup ? "松开时" : "浏览器操作", selection: Binding(get: {
+                        action.browserCommand ?? (allowGroup ? .newTab : .activate)
+                    }, set: { command in
+                        var item = action
+                        let old = item.browserCommand ?? (allowGroup ? .newTab : .activate)
+                        if !allowGroup {
                             if item.name == old.title { item.name = command.title }
                             if item.symbol == old.symbol { item.symbol = command.symbol }
-                            item.browserCommand = command
-                            action = item
-                        })) {
-                            ForEach(BrowserWheel.Command.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }.controlSize(.small)
-                    }
+                        }
+                        item.browserCommand = allowGroup && command == .newTab ? nil : command
+                        action = item
+                    })) {
+                        ForEach(BrowserWheel.Command.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }.controlSize(.small)
                 }
             } else if action.kind.needsTarget {
                 VStack(alignment: .leading, spacing: 7) {

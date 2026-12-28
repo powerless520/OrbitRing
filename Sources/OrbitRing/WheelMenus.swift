@@ -73,6 +73,13 @@ extension RingAction {
         return entries
     }()
 
+    private func releaseAction(in entries: [RingAction]) -> RingAction {
+        if kind == .browser {
+            return entries.first { $0.browserCommand == (browserCommand ?? .newTab) } ?? entries[0]
+        }
+        return entries.first { $0.captureCommand == .copy } ?? entries[0]
+    }
+
     func addingMenu() -> RingAction {
         guard kind != .group, kind != .unassigned else { return self }
         var entries = builtInEntries ??
@@ -80,7 +87,7 @@ extension RingAction {
         // Editable groups store the release action as a real child.
         if kind == .search && hasBuiltInMenu { entries.insert(duplicate(), at: 0) }
         var group = Self.menu(id: id, name: displayName, symbol: displaySymbol,
-                              entries: entries, primary: entries.first { $0.captureCommand == .copy } ?? entries[0])
+                              entries: entries, primary: releaseAction(in: entries))
         group.iconMode = iconMode == .native ? nil : iconMode
         group.customIconID = customIconID
         return group
@@ -93,7 +100,7 @@ extension RingAction {
             var root = self
             root.children = entries
             if kind != .search {
-                root.primaryID = entries.first { $0.captureCommand == .copy }?.id ?? entries.first?.id
+                root.primaryID = releaseAction(in: entries).id
             }
             return root
         }

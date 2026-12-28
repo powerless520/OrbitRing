@@ -52,9 +52,45 @@ namespace OrbitRing
         public static readonly Dictionary<string, string> Tools = new Dictionary<string, string> {
             {"pin","截图贴图"},{"ocr","截图识字"},{"translate","截图翻译"},{"saveAs","另存为"},
             {"recentShots","最近截图"},{"edit","直接标注"},{"clips","剪贴板"},{"plain","纯文本粘贴"},
-            {"smart","智能粘贴"},{"color","屏幕取色"},{"hex","取色 HEX"},{"rgb","取色 RGB"},{"recent","最近文件"},{"favorites","收藏夹"}
+            {"smart","智能粘贴"},{"color","屏幕取色"},{"hex","取色 HEX"},{"rgb","取色 RGB"},{"recent","最近文件"},{"favorites","收藏夹"},
+            {"key:^c","复制"},{"key:^v","粘贴"},{"key:^f","查找"},{"key:^a","全选"},{"key:^z","撤销"},{"key:^y","重做"}
         };
         public static Sector Tool(string key) => new Sector("utility", Tools[key], key);
+        internal static readonly string[] Presets = {
+            "复制当前轮盘", "六项基础工具", "开发与文件", "文本编辑", "日常效率", "窗口管理"
+        };
+
+        internal static Profile Preset(string title, Profile current)
+        {
+            switch (title) {
+                case "复制当前轮盘":
+                    return new Profile(current.name, current.actions.Select(s => s.Duplicate()).ToList());
+                case "六项基础工具":
+                    var daily = Profile.Default();
+                    Upgrade(daily);
+                    daily.actions.Insert(3, new Sector("search"));
+                    return daily;
+                case "开发与文件":
+                    var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+                    if (string.IsNullOrEmpty(programs)) programs = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
+                    return new Profile(title, new List<Sector> {
+                        new Sector("captureClipboard", "选区截图") { symbol = "camera.viewfinder" },
+                        new Sector("group", "常用目录") { symbol = "folder" },
+                        new Sector("terminal", "终端"), new Sector("browser", "浏览器"),
+                        string.IsNullOrEmpty(programs) ? new Sector("unassigned", "应用程序") : new Sector("folder", "应用程序", programs)
+                    });
+                case "文本编辑":
+                    return new Profile(title, new[] { "key:^c", "key:^v", "key:^f", "key:^a", "key:^z", "key:^y" }.Select(Tool).ToList());
+                case "日常效率":
+                    return new Profile(title, new List<Sector> {
+                        new Sector("captureClipboard", "选区截图") { symbol = "camera.viewfinder" },
+                        Tool("recent"), Tool("favorites"), new Sector("browser", "浏览器"), Tool("clips")
+                    });
+                case "窗口管理": return WindowLayout.Preset();
+                default: throw new ArgumentException("未知轮盘预设", nameof(title));
+            }
+        }
+
         public static Sector Group(Sector original, List<Sector> children, int primary)
         {
             string symbol = original.symbol;

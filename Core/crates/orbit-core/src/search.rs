@@ -12,7 +12,9 @@ pub fn rank(input: &[u8]) -> Result<Vec<u8>, &'static str> {
         for term in terms {
             score += if fields[0] == *term {
                 0
-            } else if fields[0].starts_with(term) {
+            } else if fields[0].starts_with(term)
+                || (fields[2] == *term && fields[3].split_whitespace().any(|word| word == term))
+            {
                 1
             } else if fields[0].contains(term) || fields[2] == *term {
                 2
@@ -40,4 +42,6 @@ fn matches_all_terms_and_breaks_ties_by_source_order() {
     assert!(rank(br#"[[],["bad"]]"#).is_err());
     let initials = r#"[["zd"],["最大化","zuidahua","zdh",""],["置顶","zhiding","zd",""]]"#;
     assert_eq!(rank(initials.as_bytes()).unwrap(), b"[1,0]");
+    let shortcut = r#"[["zd"],["终端","zhongduan","zd",""],["置顶","zhiding","zd","zd qxzd"],["zd","","",""]]"#;
+    assert_eq!(rank(shortcut.as_bytes()).unwrap(), b"[2,1,0]");
 }

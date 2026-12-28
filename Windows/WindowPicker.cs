@@ -46,20 +46,19 @@ namespace OrbitRing
             var menu = new ContextMenu { Placement = PlacementMode.Bottom };
             var button = Button("＋ 新建", () => menu.IsOpen = true, primary);
             menu.PlacementTarget = button;
-            foreach (string title in new[] { "通用轮盘", "窗口管理" }) {
+            foreach (string title in WheelMenus.Presets) {
                 var entry = new MenuItem { Header = title };
-                entry.Click += (s, e) => {
-                    if (title == "窗口管理") NewWindowProfile();
-                    else NewProfile();
-                };
+                entry.Click += (s, e) => NewProfile(title);
                 menu.Items.Add(entry);
             }
             return button;
         }
 
-        private void NewWindowProfile()
+        private void NewWindowProfile() => NewProfile("窗口管理");
+
+        private void NewProfile(string title)
         {
-            var profile = WindowLayout.Preset();
+            var profile = WheelMenus.Preset(title, model.Active);
             profile.name = ProfileText.UniqueName(profile.name, model.profiles);
             model.profiles.Add(profile);
             model.current = model.profiles.Count - 1;

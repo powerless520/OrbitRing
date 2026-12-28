@@ -105,12 +105,41 @@ internal static class Tests
         }
     }
 
+    private static void CheckPresets(Profile current)
+    {
+        var titles = Json.Read<string[]>(File.ReadAllBytes("Shared/Fixtures/Presets.json"), 4096);
+        Check(titles.SequenceEqual(WheelMenus.Presets), "shared preset menu");
+        foreach (var title in titles) {
+            var fresh = WheelMenus.Preset(title, current);
+            fresh.Validate(false);
+            Check(!fresh.All.Select(s => s.id).Intersect(current.All.Select(s => s.id)).Any(), "independent " + title);
+            Check(fresh.All.All(s => s.kind == "unassigned" || s.InvalidReason == null), "valid " + title);
+        }
+        foreach (var title in new[] { "复制当前轮盘", "六项基础工具" }) {
+            var fresh = WheelMenus.Preset(title, current);
+            Check(fresh.actions.Select(s => s.kind).SequenceEqual(current.actions.Select(s => s.kind)) &&
+                fresh.actions[5].Primary?.placement == "maximize", "preserve release and daily actions");
+        }
+        var editing = WheelMenus.Preset("文本编辑", current);
+        Check(editing.actions.Select(s => s.target).SequenceEqual(
+            new[] { "key:^c", "key:^v", "key:^f", "key:^a", "key:^z", "key:^y" }), "editing shortcuts");
+        Check(Archive.Import(Archive.Export(editing)).All.All(s => s.kind == "unassigned"), "local shortcuts stay local");
+        Check(WheelMenus.Preset("开发与文件", current).actions[1].children.Count == 4, "developer folders");
+        Check(WheelMenus.Preset("日常效率", current).actions.Select(s => s.target).SequenceEqual(
+            new[] { "", "recent", "favorites", "", "clips" }), "productivity tools");
+        foreach (var mode in new[] { "tab", "switch", "new" }) {
+            var browser = new Sector("browser") { browserMode = mode };
+            Check(WheelMenus.WithMenu(browser).Primary.browserMode == mode, "browser release choice");
+        }
+    }
+
     private static void CheckSearch()
     {
         var config = new Settings();
         WheelMenus.Upgrade(config.Active);
         var before = Json.Write(config.Active);
         WheelMenus.UpgradeDaily(config);
+        CheckPresets(config.Active);
         var shown = WheelMenus.Present(config.Active.actions, config.tools, true);
         Check(shown.Select(x => x.Primary?.kind).SequenceEqual(new[] {
             "terminal", "captureClipboard", "browser", "search", "folder", "window"
@@ -122,6 +151,13 @@ internal static class Tests
         Check(aim.Selected(shown)?.kind == "search" && shown[3].Duplicate().Primary.kind == "search", "downward search");
         Check(WheelMenus.WithMenu(config.Active.actions[3]).Primary.kind == "search", "editable fan release");
         Check(!SearchEntry.Actions(config, config.Active).Any(x => x.kind == "search"), "no recursive search");
+        foreach (bool pinned in new[] { false, true }) {
+            var daily = SearchEntry.Actions(config, config.Active).Select(a => SearchEntry.ActionRow(a, pinned, null)).ToList();
+            var matches = SearchEntry.Results(daily, "actions", "zd");
+            Check(matches.First().Title == (pinned ? "取消置顶" : "置顶") && matches.Any(row => row.Title == "终端"),
+                "explicit window shortcut wins over terminal initials in the daily wheel");
+            Check(SearchEntry.Results(daily, "actions", "zhongduan").First().Title == "终端", "terminal by spelling");
+        }
         config.Active.actions.RemoveAt(3);
         var restored = Settings.Load(Json.Write(config));
         WheelMenus.UpgradeDaily(restored);
@@ -695,6 +731,15 @@ internal static class Tests
             var expectedPlugin = Plugin.Read("Shared/Plugins/Developer.plugin.json");
             Check(Json.Write(source).SequenceEqual(Json.Write(expectedPlugin)), "cross-platform plugin round trip");
             File.WriteAllBytes(args[2], source.Export());
+            return 0;
+        }
+        if (args.Length == 3 && args[0] == "--exchange-daily") {
+            var daily = Archive.Import(File.ReadAllBytes(args[1]));
+            var stock = WheelMenus.Preset("六项基础工具", null);
+            Check(daily.actions.Select(s => s.kind).SequenceEqual(stock.actions.Select(s => s.kind)) &&
+                daily.actions[5].children.Select(s => s.placement).SequenceEqual(stock.actions[5].children.Select(s => s.placement)),
+                "Mac daily wheel and window actions");
+            File.WriteAllBytes(args[2], Archive.Export(daily));
             return 0;
         }
         if (args.Length == 3 && args[0] == "--exchange") {
