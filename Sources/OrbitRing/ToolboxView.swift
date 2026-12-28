@@ -4,7 +4,6 @@ import Combine
 struct ToolboxView: View {
     @ObservedObject var store: Toolbox
     @ObservedObject var history: ClipboardHistory
-    @State private var consent = false
     @State private var options = false
 
     @MainActor init(store: Toolbox) {
@@ -56,37 +55,14 @@ struct ToolboxView: View {
                     .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 6)
                 Spacer()
                 Color.line.frame(height: 1)
-                HStack {
-                    fieldTitle("记录剪贴板历史")
-                    Spacer()
-                    Toggle("记录剪贴板历史", isOn: Binding(get: { history.enabled }, set: { active in
-                        if active { consent = true } else { history.setEnabled(false) }
-                    })).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                }.alert("开启剪贴板历史？", isPresented: $consent) {
-                        Button("取消", role: .cancel) {}
-                        Button("开启") { history.setEnabled(true) }
-                    } message: {
-                        Text("从开启后开始，最多在内存中保留 20 条文字或已启用的图片。标记为保密或临时的内容会被跳过，未标记的敏感文字仍可能被记录。关闭功能、休眠或退出应用会清空记录。")
-                    }
+                ClipboardRecordingToggle(history: history)
                 Button("图片记录、排除应用与轮盘…") { options = true }
                     .buttonStyle(.link).popover(isPresented: $options) { ClipboardOptions(history: history) }
                 Text("仅保留本次会话的记录。关闭即清空，不影响系统剪贴板。")
                     .font(.system(size: 12)).lineSpacing(3).foregroundStyle(Color.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
                 Color.line.frame(height: 1)
-                HStack {
-                    fieldTitle("登录时启动")
-                    Spacer()
-                    Toggle("登录时启动", isOn: Binding(get: {
-                        store.loginStatus == .enabled || store.loginStatus == .requiresApproval
-                    }, set: store.setLogin)).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                }
-                if store.loginStatus == .requiresApproval {
-                    Button("等待系统批准，前往登录项…") { store.openLoginSettings() }
-                        .buttonStyle(.link).font(.system(size: 12))
-                } else {
-                    Text("登录 Mac 后从菜单栏使用。").font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
-                }
+                LoginSettings(store: store)
             }
             .padding(24).frame(width: 270).background(Color(hex: 0xf7f7fc))
             Color.line.frame(width: 1)
@@ -97,10 +73,6 @@ struct ToolboxView: View {
                     ToolBrowser(store: store, section: $store.section)
                 }
             }.padding(.horizontal, 27).padding(.vertical, 24)
-        }
-        .onAppear { store.refreshLogin() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            store.refreshLogin()
         }
     }
 
@@ -489,6 +461,48 @@ private struct ToolRow: View {
             } else {
                 Image(systemName: "globe").foregroundStyle(Color.accent).font(.system(size: 22))
             }
+        }
+    }
+}
+
+struct ClipboardRecordingToggle: View {
+    @ObservedObject var history: ClipboardHistory
+    @State private var consent = false
+
+    var body: some View {
+        SettingsToggle("记录剪贴板历史", isOn: Binding(get: { history.enabled }, set: { active in
+            if active { consent = true } else { history.setEnabled(false) }
+        }))
+        .alert("开启剪贴板历史？", isPresented: $consent) {
+            Button("取消", role: .cancel) {}
+            Button("开启") { history.setEnabled(true) }
+        } message: {
+            Text("从开启后开始，最多在内存中保留 20 条文字或已启用的图片。标记为保密或临时的内容会被跳过，未标记的敏感文字仍可能被记录。关闭功能、休眠或退出应用会清空记录。")
+        }
+    }
+}
+
+struct LoginSettings: View {
+    @ObservedObject var store: Toolbox
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SettingsToggle("登录时启动", isOn: Binding(get: {
+                store.loginStatus == .enabled || store.loginStatus == .requiresApproval
+            }, set: store.setLogin))
+            if store.loginStatus == .requiresApproval {
+                Button("等待系统批准，前往登录项…") { store.openLoginSettings() }
+                    .buttonStyle(.link).font(.system(size: 12))
+            } else {
+                Text("登录 Mac 后从菜单栏使用。").font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
+            }
+        }
+        .alert("登录项未更新", isPresented: Binding(get: { store.loginError != nil }, set: { _ in store.loginError = nil })) {
+            Button("好") { store.loginError = nil }
+        } message: { Text(store.loginError ?? "") }
+        .onAppear { store.refreshLogin() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            store.refreshLogin()
         }
     }
 }

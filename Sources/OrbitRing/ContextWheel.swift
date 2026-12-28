@@ -63,17 +63,25 @@ enum ContextWheel {
 struct ContextSettings: View {
     @ObservedObject var model: AppModel
     @AppStorage(ContextWheel.enabledKey) private var enabled = true
-    @AppStorage(ContextWheel.dragKey) private var drag = false
     @State private var editing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle("应用专属快捷操作", isOn: $enabled)
+            SettingsToggle("应用专属快捷操作", isOn: $enabled)
             Button("管理应用操作…") { editing = true }.buttonStyle(.link)
                 .sheet(isPresented: $editing) { ContextEditor(model: model) }
             Text("默认轮盘的「窗口管理」会根据前台应用增加快捷键。已绑定方案或停用轮盘的应用不受影响。")
                 .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
-            Toggle("文件拖拽轮盘", isOn: $drag)
+        }.toggleStyle(.switch).controlSize(.small)
+    }
+}
+
+struct DragWheelSettings: View {
+    @AppStorage(ContextWheel.dragKey) private var drag = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsToggle("文件拖拽轮盘", isOn: $drag)
             Text("在访达拖动文件后按住 ⌥，滑向目标并松开鼠标。回圆心松开鼠标取消，先松开 ⌥ 则返回访达拖拽。开启后会占用这组拖拽手势。")
                 .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
         }.toggleStyle(.switch).controlSize(.small)

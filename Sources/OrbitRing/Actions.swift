@@ -1,7 +1,7 @@
 import AppKit
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
-    case captureClipboard, screenshot, window, clipboardHistory, recentFiles, favorites, textTools
+    case captureClipboard, screenshot, search, window, clipboardHistory, recentFiles, favorites, textTools
     case folder, terminal, application, browser, website, keyPress, shortcut, scene, plugin, trash, group, unassigned
 
     var id: String { rawValue }
@@ -17,6 +17,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .search: return SearchScope.all.wheelTitle
         case .screenshot: return "截图存桌面"
         case .captureClipboard: return "截图到剪贴板"
         case .window: return "窗口管理"
@@ -41,6 +42,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .search: return SearchScope.all.symbol
         case .screenshot: return "square.and.arrow.down"
         case .captureClipboard: return "camera.viewfinder"
         case .window: return "macwindow"
@@ -66,7 +68,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     var needsTarget: Bool {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
-             .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned: return false
+             .favorites, .recentFiles, .clipboardHistory, .textTools, .search, .window, .unassigned: return false
         case .folder, .terminal, .application, .website, .shortcut, .plugin, .scene: return true
         }
     }
@@ -74,7 +76,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     var placeholder: String {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
-             .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned: return ""
+             .favorites, .recentFiles, .clipboardHistory, .textTools, .search, .window, .unassigned: return ""
         case .folder: return "~/Downloads"
         case .terminal: return "留空时可跟随访达当前目录"
         case .application: return "/Applications/Example.app"
@@ -109,6 +111,7 @@ struct RingAction: Codable, Identifiable, Equatable {
     var togglesMaximize: Bool?
     var browserCommand: BrowserWheel.Command?
     var captureCommand: CaptureCommand?
+    var searchScope: SearchScope?
 
     init(id: UUID = UUID(), kind: ActionKind, name: String = "", symbol: String = "", target: String = "",
          browserID: String? = nil, terminalID: String? = nil, chord: KeyChord? = nil, placement: WindowPlacement? = nil) {
@@ -223,6 +226,7 @@ struct RingAction: Codable, Identifiable, Equatable {
     var displayName: String {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !label.isEmpty { return label }
+        if kind == .search { return (searchScope ?? .all).wheelTitle }
         if kind == .browser { return "浏览器" }
         if kind == .window { return placement?.title ?? kind.title }
         if kind == .keyPress {
@@ -241,7 +245,10 @@ struct RingAction: Codable, Identifiable, Equatable {
 
     var displaySymbol: String {
         guard !symbol.isEmpty, NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil
-        else { return kind == .window ? (placement?.symbol ?? kind.symbol) : kind.symbol }
+        else {
+            if kind == .search { return (searchScope ?? .all).symbol }
+            return kind == .window ? (placement?.symbol ?? kind.symbol) : kind.symbol
+        }
         return symbol
     }
 
@@ -270,6 +277,7 @@ struct RingAction: Codable, Identifiable, Equatable {
 
     // Keep validation cheap while editing. Only access the actual file on execution.
     var validationMessage: String? {
+        if searchScope != nil && kind != .search || kind == .search && !target.isEmpty { return "搜索范围与动作类型不匹配。" }
         if captureCommand != nil && kind != .captureClipboard { return "截图操作与动作类型不匹配。" }
         if kind == .unassigned && !target.isEmpty { return "待配置分区不能包含操作目标。" }
         if (kind == .window) != (placement != nil) || (kind == .window && !target.isEmpty) {
@@ -380,7 +388,7 @@ final class ActionRunner {
         case .trash:
             try await workspace.open(URL.trashDirectory, configuration: config)
         case .screenshot, .captureClipboard, .shortcut, .group, .keyPress, .plugin, .scene,
-             .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned:
+             .favorites, .recentFiles, .clipboardHistory, .textTools, .search, .window, .unassigned:
             break
         }
     }

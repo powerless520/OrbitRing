@@ -142,6 +142,7 @@ final class ConfigurationRecoveryTests: XCTestCase {
 
     func testIncompatibleV10TriggerMigratesBeforeFirstEdit() throws {
         var existing = saved
+        existing.profiles[0].actions = RingAction.defaults // v10 predates search
         existing.trigger = .optionControlShift
         let original = try JSONEncoder().encode(existing)
         defaults.set(original, forKey: old)
@@ -163,6 +164,9 @@ final class ConfigurationRecoveryTests: XCTestCase {
         XCTAssertEqual(Configuration.load(from: defaults), value)
         value.trigger = .option
         value.enabled = false
+        let search = value.profiles[0].actions[3]
+        XCTAssertEqual(search.kind, .search)
+        value.profiles[0].actions[3] = RingAction(id: search.id, kind: .unassigned, name: "超级搜索", symbol: "magnifyingglass")
         XCTAssertEqual(try JSONDecoder().decode(Configuration.self, from: XCTUnwrap(defaults.data(forKey: old))), value)
     }
 }

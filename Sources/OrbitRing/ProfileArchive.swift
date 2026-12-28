@@ -40,6 +40,9 @@ struct ProfileArchive: Codable {
             // Never silently turn a private edit or OCR action into a clipboard write on another OS.
             func portableCapture(_ item: RingAction) -> RingAction {
                 var copy = item
+                if item.kind == .search {
+                    return RingAction(id: item.id, kind: .unassigned, name: item.displayName, symbol: item.displaySymbol)
+                }
                 if let command = item.captureCommand, command != .copy {
                     return RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol)
                 }
@@ -59,7 +62,7 @@ struct ProfileArchive: Codable {
         }
         let items = portable.actions + portable.actions.flatMap { $0.children ?? [] }
         let needsBrowserSupport = items.contains { $0.kind == .browser || $0.browserID != nil }
-        let version = crossPlatform || items.contains(where: { $0.kind == .unassigned }) ? 7 :
+        let version = crossPlatform || items.contains(where: { $0.kind == .unassigned || $0.kind == .search }) ? 7 :
             portable.hasWindowPlacement ? 6 :
             items.contains { $0.kind == .textTools } ? 5 :
             items.contains { $0.kind.tool != nil } ? 4 :
@@ -103,7 +106,7 @@ struct ProfileArchive: Codable {
         } else if archive.platform != nil || archive.portable != nil { throw Issue.unsupported }
         try validate(original, sharedFormat: sharedFormat)
         let items = original.actions + original.actions.flatMap { $0.children ?? [] }
-        if archive.version < 7 && items.contains(where: { $0.kind == .unassigned }) { throw Issue.unsupported }
+        if archive.version < 7 && items.contains(where: { $0.kind == .unassigned || $0.kind == .search }) { throw Issue.unsupported }
         if archive.version < 6 && original.hasWindowPlacement { throw Issue.unsupported }
         if archive.version < 5 && items.contains(where: { $0.kind == .textTools }) { throw Issue.unsupported }
         if archive.version < 4 && items.contains(where: { $0.kind.tool != nil }) { throw Issue.unsupported }

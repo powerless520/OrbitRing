@@ -10,13 +10,25 @@ final class ToolPanel: NSPanel {
     private var didClose: (() -> Void)?
     private let navigation = PassthroughSubject<Int, Never>()
 
-    init(store: Toolbox, section: ToolSection, point: NSPoint,
-         manage: @escaping (ToolSection) -> Void, closed: @escaping () -> Void) {
+    convenience init(store: Toolbox, section: ToolSection, point: NSPoint,
+                     manage: @escaping (ToolSection) -> Void, closed: @escaping () -> Void) {
+        self.init(point: point, title: "效率工具", size: CGSize(width: 514, height: 436), closed: closed) { panel, arrows in
+            QuickToolRoot(store: store, section: section, arrows: arrows,
+                          dismiss: { [weak panel] in panel?.dismissPanel() },
+                          manage: { [weak panel] selected in
+                panel?.dismissPanel()
+                manage(selected)
+            })
+        }
+    }
+
+    init<Content: View>(point: NSPoint, title: String, size: CGSize, closed: @escaping () -> Void,
+                        content: (ToolPanel, AnyPublisher<Int, Never>) -> Content) {
         let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
-        let frame = Self.bounds(near: point, in: screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1000, height: 680))
+        let frame = Self.bounds(near: point, in: screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1000, height: 680), size: size)
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         didClose = closed
-        title = "OrbitRing · 效率工具"
+        self.title = "OrbitRing · " + title
         backgroundColor = .clear
         appearance = NSAppearance(named: .aqua)
         isOpaque = false
@@ -28,12 +40,7 @@ final class ToolPanel: NSPanel {
         level = .floating
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        let root = QuickToolRoot(store: store, section: section, arrows: navigation.eraseToAnyPublisher(),
-                                 dismiss: { [weak self] in self?.dismissPanel() },
-                                 manage: { [weak self] selected in
-            self?.dismissPanel()
-            manage(selected)
-        })
+        let root = content(self, navigation.eraseToAnyPublisher())
         let view = NSHostingView(rootView: root.frame(width: frame.width, height: frame.height))
         view.sizingOptions = []
         contentView = view
