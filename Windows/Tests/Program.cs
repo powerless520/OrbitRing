@@ -572,6 +572,47 @@ internal static class Tests
         Check(!result.CanDeliver, "recovery branch cannot overwrite clipboard");
     }
 
+    private static void CheckFileTransfers()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "orbit-files-" + Guid.NewGuid().ToString("N"));
+        var folder = Directory.CreateDirectory(Path.Combine(root, "folder")).FullName;
+        var destination = Directory.CreateDirectory(Path.Combine(root, "out")).FullName;
+        var file = Path.Combine(folder, "示例.txt");
+        var missing = Path.Combine(root, "missing");
+        var target = Path.Combine(destination, Path.GetFileName(file));
+        var zip = Path.Combine(destination, "test.zip");
+        void Refuse(string[] paths, string action, string to)
+        {
+            try { FileTransfer.Run(paths, action, to); }
+            catch (IOException) { count++; return; }
+            throw new Exception("Unsafe file transfer was accepted");
+        }
+        try {
+            File.WriteAllText(file, "sample");
+            Directory.CreateDirectory(Path.Combine(folder, "empty"));
+            Refuse(new[] { folder, file }, "move", destination);
+            Refuse(new[] { file, folder }, "move", destination);
+            Refuse(new[] { file, missing }, "move", destination);
+            Refuse(new[] { folder }, "copy", folder);
+            Refuse(new[] { folder }, "zip", Path.Combine(folder, "inside.zip"));
+            Check(File.Exists(file) && !Directory.EnumerateFileSystemEntries(destination).Any(), "complete batch preflight");
+            FileTransfer.Run(new[] { file }, "copy", destination);
+            Refuse(new[] { file }, "move", destination);
+            Check(File.ReadAllText(file) == "sample" && File.ReadAllText(target) == "sample", "no overwrite");
+            FileTransfer.Run(new[] { folder }, "zip", zip);
+            Refuse(new[] { folder }, "zip", zip);
+            using (var stream = File.OpenRead(zip))
+            using (var archive = new System.IO.Compression.ZipArchive(stream)) {
+                Check(archive.GetEntry("folder/empty/") != null, "empty ZIP directories");
+                using var text = new StreamReader(archive.GetEntry("folder/示例.txt").Open());
+                Check(text.ReadToEnd() == "sample", "Unicode ZIP roundtrip");
+            }
+            FileTransfer.Run(new[] { folder }, "move", destination);
+            Check(!Directory.Exists(folder) && File.Exists(Path.Combine(destination, "folder", "示例.txt")), "directory move");
+            Check(!Directory.EnumerateFiles(destination, "*.tmp").Any(), "no temporary ZIP left");
+        } finally { Directory.Delete(root, true); }
+    }
+
     private static void CheckSettingsMigration()
     {
         foreach (bool preview in new[] { false, true }) {
@@ -654,6 +695,7 @@ internal static class Tests
         CheckAutomation().GetAwaiter().GetResult();
         CheckAutomationSafety();
         CheckSettingsMigration();
+        CheckFileTransfers();
         CheckLocalScripts().GetAwaiter().GetResult();
         SharedSceneTests.Run();
         CheckImports();

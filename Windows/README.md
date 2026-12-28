@@ -143,4 +143,13 @@ dotnet run --project Windows/Tests/Tests.csproj
 dotnet build Windows/OrbitRing.csproj -c Release
 ```
 
-Windows 验证工作流还会执行 `OrbitRing.exe --self-test`，使用默认示例绘制编辑器、打开并取消悬浮轮盘。自检不注册全局输入监听，不读写实际设置，不执行分区动作。
+### 便携包自检
+
+完整解压后，在包含 `OrbitRing.exe` 的目录打开 PowerShell，运行以下命令。请保留同目录的 `Shared\Plugins` 样例。
+
+```powershell
+$test = Start-Process -FilePath .\OrbitRing.exe -ArgumentList '--self-test' -WorkingDirectory (Get-Location) -Wait -PassThru
+$test.ExitCode
+```
+
+自检使用示例数据绘制编辑器、打开并取消轮盘，模拟场景失败和条件跳过时的剪贴板及预填操作。它不会注册全局监听或覆盖实际设置。自检会在当前目录写入若干 `windows-*.png` 预览图。退出码为 0 表示通过，失败时可查看 `smoke-error.txt`。

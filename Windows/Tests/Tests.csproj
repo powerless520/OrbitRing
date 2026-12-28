@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Core.cs" />
+    <Compile Include="../FileTransfer.cs" />
     <Compile Include="../WheelMenus.cs" />
     <Compile Include="../RustCore.cs" />
     <Compile Include="../SettingsWriter.cs" />

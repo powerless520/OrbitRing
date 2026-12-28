@@ -20,6 +20,8 @@ namespace OrbitRing
         internal Func<Sector, IntPtr, string, bool, bool, CancellationToken, Task<bool>> DispatchSceneStep = SceneLaunch.Open;
         internal SceneHotkeys Hotkeys { get; set; }
         internal bool SceneBlocked => modal || previewing || !IsEnabled;
+        internal Action<string> WriteClipboardText = Clipboard.SetText;
+        internal Func<string, CancellationToken, Task<Process>> StartPrefillApp = Native.LaunchForPrefill;
         internal void ShowScenes()
         {
             if (SceneRunning) sceneID = runningScene;
@@ -55,7 +57,7 @@ namespace OrbitRing
 
         private void CopyValue(string text, string success)
         {
-            try { Clipboard.SetText(text); Note(success); }
+            try { WriteClipboardText(text); Note(success); }
             catch (System.Runtime.InteropServices.ExternalException) { Note("剪贴板正在使用，请稍后再试。"); }
         }
 
@@ -341,8 +343,9 @@ namespace OrbitRing
                     if (item.kind == LocalScript.Reference) {
                         try { scriptResults[item.target] = await prepared[item.target].Run(token); }
                         catch (Exception e) { scriptResults[item.target] = e.Message; throw; }
-                    } else if (index == plan.Count - 1 && scene.prefill && item.kind == "application")
-                        launched = await Native.LaunchForPrefill(item.target, token);
+                    } else if (index == plan.Count - 1 && scene.prefill && item.kind == "application" &&
+                               recovery.Skipped.Count == 0)
+                        launched = await StartPrefillApp(item.target, token);
                     else if (!await DispatchSceneStep(item, original, terminal, scene.reuseApps, concurrent, token))
                         pending.Add(Row(index) + 1);
                 }
