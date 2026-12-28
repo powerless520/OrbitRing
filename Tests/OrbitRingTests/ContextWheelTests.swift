@@ -11,14 +11,14 @@ final class ContextWheelTests: XCTestCase {
         let original = config.profiles[0]
         let active = ContextWheel.applying(config, to: original, bundle: id, defaults: prefs)
         XCTAssertTrue(active.isValid)
-        XCTAssertEqual(active.actions.count, 5)
-        XCTAssertEqual(active.actions[4].children?.count, 8)
-        XCTAssertEqual(active.actions[4].children?.compactMap(\.chord).count, 3)
-        XCTAssertEqual(active.actions[4].primaryID, original.actions[4].primaryID)
-        XCTAssertEqual(original.actions[4].children?.count, 5)
+        XCTAssertEqual(active.actions.count, 6)
+        XCTAssertEqual(active.actions[5].children?.count, 8)
+        XCTAssertEqual(active.actions[5].children?.compactMap(\.chord).count, 3)
+        XCTAssertEqual(active.actions[5].primaryID, original.actions[5].primaryID)
+        XCTAssertEqual(original.actions[5].children?.count, 5)
         var restored = WheelProfile.original(actions: RingAction.dailyDefaults.map { $0.duplicate() })
-        XCTAssertEqual(ContextWheel.applying(config, to: restored, bundle: id, defaults: prefs).actions[4].children?.count, 8)
-        restored.actions[4].name = "我的窗口"
+        XCTAssertEqual(ContextWheel.applying(config, to: restored, bundle: id, defaults: prefs).actions[5].children?.count, 8)
+        restored.actions[5].name = "我的窗口"
         XCTAssertEqual(ContextWheel.applying(config, to: restored, bundle: id, defaults: prefs), restored)
         config.rules = [AppRule(id: id, name: "Safari", profileID: original.id)]
         XCTAssertEqual(ContextWheel.applying(config, to: original, bundle: id, defaults: prefs), original)

@@ -273,7 +273,7 @@ struct SceneCenter: View {
                         case .application(let slot): bind(slot, scene: scene)
                         case .directory, .excluded: model.sceneDraft = scene
                         case .permission: SelectionReader.requestPermission()
-                        case .terminal: model.page = .preferences
+                        case .terminal: model.openSettings(.files)
                         case .browser: break
                         }
                     })

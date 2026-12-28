@@ -44,7 +44,14 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
     private var panel: NSPanel?
     private var timeout: DispatchWorkItem?
     private var documents: [NSWindow] = []
-    private let history = ScreenshotHistory()
+    let history = ScreenshotHistory()
+    static let timeoutKey = "orbit.screenshot.previewSeconds"
+    static let durations = [4, 8, 15, 30]
+
+    static func previewSeconds(in defaults: UserDefaults = .standard) -> Int {
+        let value = defaults.integer(forKey: timeoutKey)
+        return durations.contains(value) ? value : 8
+    }
     private weak var recentWindow: NSWindow?
     var translate: ((String) -> Void)?
     private var screen: NSScreen? {
@@ -65,7 +72,7 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
         timeout?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         timeout = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(Self.previewSeconds()), execute: work)
     }
 
     func present(_ image: CGImage, status: String, success: Bool) {

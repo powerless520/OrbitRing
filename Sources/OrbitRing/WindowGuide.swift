@@ -21,6 +21,11 @@ private final class GuidePanel: NSPanel {
 
 @MainActor
 final class WindowGuide {
+    static let previewKey = "orbit.window.preview"
+    static func shouldPreview(demo: Bool, defaults: UserDefaults = .standard) -> Bool {
+        demo || (defaults.object(forKey: previewKey) as? Bool ?? true)
+    }
+
     private lazy var panel = GuidePanel()
     private var visible = false
     private var scheduled: DispatchWorkItem?
@@ -35,6 +40,10 @@ final class WindowGuide {
     }
 
     func show(_ placement: WindowPlacement, plan: WindowPlan, config: Configuration, demo: Bool) {
+        guard Self.shouldPreview(demo: demo) else {
+            hide()
+            return
+        }
         do {
             let frame = try plan.previewFrame(placement)
             let label = (demo ? "试用 · " : "") + placement.title

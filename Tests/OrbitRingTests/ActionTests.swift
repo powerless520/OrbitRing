@@ -21,7 +21,7 @@ final class ActionTests: XCTestCase {
         XCTAssertEqual(defaults.suffix(2).map(\.target), ["~", "~/Downloads"])
         for preset in [Preset.original, .developer, .productivity] {
             let actions = preset.items(copying: .original())
-            XCTAssertEqual(actions.count, 5)
+            XCTAssertEqual(actions.count, preset == .original ? 6 : 5)
             XCTAssertEqual(actions.filter { $0.kind == .captureClipboard }.count, 1)
             XCTAssertFalse(actions.contains { $0.kind == .screenshot })
         }

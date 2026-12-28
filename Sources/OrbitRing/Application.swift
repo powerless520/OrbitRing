@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import SwiftUI
 
 // The field editor keeps its own UndoManager and keyboard shortcuts.
@@ -81,9 +82,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 NSApp.terminate(nil)
                 return
             }
-            if config.upgradeFileSlots(), !store.save(config) {
-                throw CocoaError(.fileWriteUnknown)
-            }
+            try store.upgradeWheel(&config)
             model = AppModel(config: config)
         } catch {
             let alert = NSAlert()
@@ -93,11 +92,15 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSApp.terminate(nil)
             return
         }
+        model.showSearch = { [weak self] in self?.presentSearch($0) }
         model.showTool = { [weak self] in self?.openPanel($0) }
         model.revealScenes = { [weak self] in self?.showScenes() }
         model.showTextPanel = { [weak self] in self?.openText($0) }
         installMenu()
         model.start()
+        let engine = GestureEngine.rust ? "Rust" : "Swift"
+        Logger(subsystem: Bundle.main.bundleIdentifier ?? "OrbitRing", category: "GestureEngine")
+            .notice("Selected gesture engine: \(engine, privacy: .public)")
         if !Self.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent) { showStudio() }
         if let link = launchLink {
             launchLink = nil
@@ -200,7 +203,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         status.button?.toolTip = "OrbitRing"
         let menu = NSMenu()
         menu.delegate = self
-        menu.addItem(entry("编辑轮盘…", #selector(showStudio), ","))
+        menu.addItem(entry("编辑轮盘…", #selector(showStudio)))
+        menu.addItem(entry("偏好设置…", #selector(showPreferences), ","))
+        menu.addItem(entry("超级搜索…", #selector(openSearch), "k"))
         menu.addItem(entry("试用轮盘", #selector(previewRing)))
         let diagnostic = entry("试按触发键…", #selector(diagnoseTrigger))
         diagnosticItem = diagnostic
@@ -246,7 +251,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         let bar = NSMenu()
         let appMenu = NSMenu(title: "OrbitRing")
-        appMenu.addItem(entry("编辑轮盘…", #selector(showStudio), ","))
+        appMenu.addItem(entry("编辑轮盘…", #selector(showStudio)))
+        appMenu.addItem(entry("偏好设置…", #selector(showPreferences), ","))
+        appMenu.addItem(entry("超级搜索…", #selector(openSearch), "k"))
         appMenu.addItem(entry("检查更新…", #selector(checkUpdates)))
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "隐藏 OrbitRing", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -337,6 +344,14 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func checkUpdates() { model.updates.check() }
 
+    @objc private func showPreferences() {
+        guard studio?.attachedSheet == nil, NSApp.modalWindow == nil, model.canOpenSettings else { return }
+        showStudio()
+        guard model.canOpenSettings else { return }
+        studio?.makeFirstResponder(nil)
+        model.openSettings()
+    }
+
     @objc private func showScenes() {
         showStudio()
         if let status = model.plugins.sceneStatus, model.plugins.running == status.scene.id.uuidString {
@@ -355,6 +370,63 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func showReleases() {
         if let url = URL(string: ReleaseVersion.releases) {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func openSearch() { presentSearch(.all) }
+
+    private func presentSearch(_ scope: SearchScope) {
+        // Wait for the status menu to close before asking the panel to become key.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, studio?.attachedSheet == nil, model.canOpenSearch else { return }
+            let front = NSWorkspace.shared.frontmostApplication
+            let catalog = SearchItem.catalog(profile: model.config.profile(for: front?.bundleIdentifier),
+                                             scenes: model.config.scenes, plugins: model.plugins.installed,
+                                             favorites: model.tools.favorites.urls)
+            model.beginSearch()
+            let panel = ToolPanel(point: NSEvent.mouseLocation, title: "超级搜索",
+                                  size: CGSize(width: 620, height: 490), closed: { [weak self] in
+                self?.toolPanel = nil
+                self?.model.pauseForLocalInput(false)
+            }) { panel, arrows in
+                QuickSearchView(catalog: catalog, history: self.model.tools.clipboard, arrows: arrows,
+                                choose: { [weak self, weak panel] item in
+                    guard let self, let panel, toolPanel === panel else { return }
+                    panel.dismissPanel()
+                    performSearch(item, front: front)
+                }, dismiss: { [weak panel] in panel?.dismissPanel() }, scope: scope)
+            }
+            toolPanel = panel
+            panel.makeKeyAndOrderFront(nil)
+            panel.orderFrontRegardless()
+        }
+    }
+
+    private func performSearch(_ item: SearchItem, front: NSRunningApplication?) {
+        switch item.destination {
+        case .page(let page):
+            if model.parent != nil { model.exitGroup() }
+            model.page = page
+            showStudio()
+        case .action(let action):
+            model.performSearchAction(action, front: front)
+        case .clip(let id):
+            let history = model.tools.clipboard
+            guard let clip = history.buffer.items.first(where: { $0.id == id }), history.copy(clip) else {
+                model.searchNotice("剪贴板记录已失效或无法复制。")
+                return
+            }
+            model.searchNotice("已复制到剪贴板")
+        case .url(let url):
+            if item.scope == .files && !SearchFiles.allowed(url.resolvingSymlinksInPath()) {
+                model.searchNotice("文件已移动或不在搜索目录内。")
+                return
+            }
+            NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
+                if error != nil {
+                    DispatchQueue.main.async { self?.model.searchNotice("无法打开，请检查文件位置和访问权限。") }
+                }
+            }
         }
     }
 
@@ -525,6 +597,14 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         Task { @MainActor in
             func settle() async { try? await Task.sleep(nanoseconds: 250_000_000) }
+            if ProcessInfo.processInfo.environment["ORBITRING_RENDER_SETTINGS"] == "1" {
+                for category in SettingsCategory.allCases {
+                    model.openSettings(category)
+                    await settle()
+                    render("Settings-\(category)")
+                }
+                exit(0)
+            }
             await settle()
             render("Editor")
             let originalWheel = model.items
@@ -600,10 +680,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             await settle()
             render("Website")
             model.items[model.selected] = original
-            model.selected = model.items.firstIndex { $0.target == "~/Downloads" }!
-            await settle()
-            render("Folder")
-            model.page = .preferences
+            if model.revealAction(.folder) {
+                await settle()
+                render("Folder")
+            }
+            model.openSettings(.gestures)
             await settle()
             render("Settings")
             model.tools.collect([

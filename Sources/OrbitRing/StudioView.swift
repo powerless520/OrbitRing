@@ -17,6 +17,8 @@ struct StudioView: View {
                 ScriptCenter(model: model)
             } else if model.page == .assistant {
                 AssistantView(model: model)
+            } else if model.page == .preferences {
+                PreferencesEditor(model: model)
             } else if model.page == .tools {
                 ToolboxView(store: model.tools)
             } else {
@@ -26,10 +28,8 @@ struct StudioView: View {
                     Group {
                         if model.page == .wheel {
                             ActionEditor(model: model)
-                        } else if model.page == .appearance {
-                            AppearanceEditor(model: model)
                         } else {
-                            ScrollView { PreferencesEditor(model: model).padding(.trailing, 6) }
+                            AppearanceEditor(model: model)
                         }
                     }
                     .padding(.horizontal, 25)

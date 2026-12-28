@@ -154,6 +154,7 @@ final class Toolbox: NSObject, ObservableObject {
     @Published private(set) var loading = false
     @Published private(set) var recentError: String?
     @Published private(set) var loginStatus = SMAppService.Status.notRegistered
+    @Published var loginError: String?
     @Published var error: String?
     private var query: NSMetadataQuery?
     private var timeout: DispatchWorkItem?
@@ -188,7 +189,7 @@ final class Toolbox: NSObject, ObservableObject {
             if enabled { try SMAppService.mainApp.register() }
             else { try SMAppService.mainApp.unregister() }
         } catch {
-            self.error = "登录项未更新。请将 OrbitRing 放入「应用程序」后再试。\n\(error.localizedDescription)"
+            loginError = "请将 OrbitRing 放入「应用程序」后再试。\n\(error.localizedDescription)"
         }
         refreshLogin()
     }

@@ -9,7 +9,7 @@ struct FinderSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Toggle("访达选中项菜单", isOn: $enabled).toggleStyle(.switch).controlSize(.small)
+            SettingsToggle("访达选中项菜单", isOn: $enabled)
             HStack {
                 Text("文件编辑器")
                 Spacer()
@@ -106,7 +106,7 @@ struct FinderActions {
     private static func isFileMenu(_ item: RingAction) -> Bool {
         guard item.kind == .group, item.hasSubmenu, item.name == "文件", item.primaryAction?.target == "~",
               let children = item.children else { return false }
-        let preset = RingAction.dailyDefaults[3].children ?? []
+        let preset = RingAction.dailyDefaults.first { $0.primaryAction?.target == "~" }?.children ?? []
         return children.count == preset.count && zip(children, preset).allSatisfy { child, template in
             var comparable = child
             comparable.id = template.id

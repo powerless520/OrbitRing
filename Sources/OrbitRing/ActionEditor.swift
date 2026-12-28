@@ -223,6 +223,16 @@ private struct ActionFields: View {
                 }
                 if action.kind == .group {
                     menuOptions
+                } else if action.kind == .search {
+                    Picker("搜索范围", selection: Binding(get: { action.searchScope ?? .all }, set: {
+                        action.searchScope = $0 == .all ? nil : $0
+                    })) {
+                        ForEach(SearchScope.allCases) { Text($0.title).tag($0) }
+                    }.controlSize(.small)
+                    if allowGroup && action.hasBuiltInMenu {
+                        Text("松键搜索全部，停留后向外划选分类。")
+                            .font(.caption).foregroundStyle(Color.secondaryInk)
+                    }
                 } else if action.kind == .captureClipboard && !allowGroup {
                     Picker("截图操作", selection: Binding(get: { action.captureCommand ?? .copy }, set: { command in
                         var item = action

@@ -45,6 +45,8 @@ final class AppModel: ObservableObject {
     private lazy var saver = ConfigurationSaver()
     private var retiredIcons = Set<UUID>()
     @Published var page = Page.wheel
+    @Published var settingsCategory = SettingsCategory.gestures
+
     @Published var assistant = AssistantRequest()
     @Published var access = AccessState.needsPermission
     enum GuideStep: Equatable {
@@ -69,6 +71,14 @@ final class AppModel: ObservableObject {
     @Published var selectedScene: UUID?
     @Published private(set) var unavailableShortcuts: Set<Int> = []
     private var sceneShortcuts: SceneShortcuts?
+    private static let searchKey = "orbit.search.hotkey"
+    @Published var searchShortcut = false {
+        didSet {
+            if persists { UserDefaults.standard.set(searchShortcut, forKey: Self.searchKey) }
+            refreshSceneShortcuts()
+        }
+    }
+    var showSearch: ((SearchScope) -> Void)?
     let plugins: PluginLibrary
     @Published private(set) var replayID = 0
     @Published var toast: String?
@@ -102,6 +112,7 @@ final class AppModel: ObservableObject {
         self.plugins = PluginLibrary(defaults: persists ? .standard : nil)
         self.tools = Toolbox(defaults: persists ? .standard : nil)
         self.audio = RingAudio(loadFiles: persists)
+        self.searchShortcut = persists && UserDefaults.standard.bool(forKey: Self.searchKey)
         self.editingID = config.defaultID
         self.config = config
         screenshotPreview.translate = { [weak self] text in
@@ -111,7 +122,14 @@ final class AppModel: ObservableObject {
 
     func start() {
         let shortcuts = SceneShortcuts()
-        shortcuts.fire = { [weak self] number in self?.triggerScene(number) }
+        shortcuts.fire = { [weak self] number in
+            guard let self else { return }
+            if number == SceneShortcuts.searchID {
+                if searchShortcut && monitor.isEnabled && config.profile(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) != nil {
+                    showSearch?(.all)
+                }
+            } else { triggerScene(number) }
+        }
         sceneShortcuts = shortcuts
         tools.start()
         monitor.fileDragRequested = { [weak self] in
@@ -182,13 +200,54 @@ final class AppModel: ObservableObject {
 
     private func refreshSceneShortcuts() {
         guard let sceneShortcuts else { return }
-        var wanted = monitor.isEnabled && !monitor.suspended && !monitor.diagnosing ? Set(config.scenes.compactMap(\.shortcut)) : []
+        var wanted = Set<Int>()
+        if monitor.isEnabled && !monitor.suspended && !monitor.diagnosing {
+            wanted = Set(config.scenes.compactMap(\.shortcut).filter { (1...9).contains($0) })
+            if searchShortcut { wanted.insert(SceneShortcuts.searchID) }
+        }
         if !wanted.isEmpty && !config.rules.isEmpty &&
             config.profile(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) == nil {
             wanted.removeAll()
         }
         let unavailable = sceneShortcuts.update(wanted)
         if unavailable != unavailableShortcuts { unavailableShortcuts = unavailable }
+    }
+
+    var canOpenSearch: Bool {
+        canOpenSettings && !monitor.suspended && !monitor.diagnosing &&
+            pendingImport == nil && sceneDraft == nil && !showsPlugins && !showsSounds &&
+            plugins.running == nil && NSApp?.modalWindow == nil
+    }
+
+    func beginSearch() {
+        monitor.cancel()
+        sender.cancel()
+        pauseForLocalInput(true)
+    }
+
+    func searchNotice(_ message: String) { overlay.notice(message) }
+
+    func performSearchAction(_ action: RingAction, front: NSRunningApplication?) {
+        guard action.validationMessage == nil else { return }
+        if action.kind == .window || action.kind == .keyPress || action.kind == .terminal {
+            guard let front, !front.isTerminated,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == front.processIdentifier else {
+                searchNotice("前台应用已切换，请重新搜索。")
+                return
+            }
+        }
+        if action.kind == .browser {
+            runBrowser(action, command: action.browserCommand ?? .newTab)
+        } else if let placement = action.placement, action.kind == .window {
+            _ = windows.prepare(app: front, preview: false, point: NSEvent.mouseLocation)
+            windows.execute(placement) { [weak self] in self?.searchNotice($0) }
+        } else if let chord = action.chord, action.kind == .keyPress {
+            sender.send(chord, to: KeySender.capture(front), trigger: config.trigger) { [weak self] in
+                self?.searchNotice($0.message)
+            }
+        } else {
+            run(action, fromFinder: front?.bundleIdentifier == "com.apple.finder")
+        }
     }
 
     func pauseForLocalInput(_ active: Bool) {
@@ -275,6 +334,41 @@ final class AppModel: ObservableObject {
         case .running, .reconnecting, .paused: break
         }
     }
+
+    var canOpenSettings: Bool {
+        !showsAccess && !localInputActive && !overlay.isPreview && drop == nil
+    }
+
+    func openSettings(_ section: SettingsCategory? = nil) {
+        if parent != nil { exitGroup() }
+        if let section { settingsCategory = section }
+        page = .preferences
+    }
+
+    // Resolve the current profile at click time. Customized and nested actions
+    // may have moved since the preferences pane was opened.
+    func actionLocation(_ kind: ActionKind) -> (root: Int, child: Int?)? {
+        for (root, action) in editingProfile.actions.enumerated() {
+            if action.kind == kind { return (root, nil) }
+            if action.kind == .group, let child = action.children?.firstIndex(where: { $0.kind == kind }) {
+                return (root, child)
+            }
+        }
+        return nil
+    }
+
+    @discardableResult
+    func revealAction(_ kind: ActionKind) -> Bool {
+        guard let location = actionLocation(kind) else { return false }
+        if parent != nil { exitGroup() }
+        selected = location.root
+        if let child = location.child { enterGroup(); selected = child }
+        page = .wheel
+        return true
+    }
+
+    var screenshotHistory: ScreenshotHistory { screenshotPreview.history }
+    func openRecentScreenshots() { screenshotPreview.showRecent() }
 
     func openPrivacy(screen: Bool = false) {
         let key = screen ? "Privacy_ScreenCapture" : "Privacy_ListenEvent"
@@ -440,6 +534,10 @@ final class AppModel: ObservableObject {
     }
 
     func run(_ action: RingAction, fromFinder: Bool = false) {
+        if action.kind == .search {
+            if action.validationMessage == nil { showSearch?(action.searchScope ?? .all) }
+            return
+        }
         if action.kind == .scene {
             guard let scene = config.scenes.first(where: { $0.id.uuidString == action.target }) else {
                 overlay.notice("场景不可用，请重新选择。")
@@ -520,7 +618,7 @@ final class AppModel: ObservableObject {
     private var future: [WheelEdit] = []
     private var typing: String?
     var acceptsWheelShortcuts: Bool {
-        page == .wheel && !showsAccess && !localInputActive && !overlay.isPreview && drop == nil
+        page == .wheel && canOpenSettings
     }
     var canUndoEdit: Bool { !past.isEmpty }
     var canRedoEdit: Bool { !future.isEmpty }
@@ -909,7 +1007,7 @@ final class AppModel: ObservableObject {
 
 enum Preset: String, CaseIterable, Identifiable {
     case copy = "复制当前轮盘"
-    case original = "五项基础工具"
+    case original = "六项基础工具"
     case developer = "开发与文件"
     case editing = "文本编辑"
     case productivity = "日常效率"
