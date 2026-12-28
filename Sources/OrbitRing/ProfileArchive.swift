@@ -40,9 +40,6 @@ struct ProfileArchive: Codable {
             // Never silently turn a private edit or OCR action into a clipboard write on another OS.
             func portableCapture(_ item: RingAction) -> RingAction {
                 var copy = item
-                if item.kind == .search {
-                    return RingAction(id: item.id, kind: .unassigned, name: item.displayName, symbol: item.displaySymbol)
-                }
                 if let command = item.captureCommand, command != .copy {
                     return RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol)
                 }
@@ -106,6 +103,7 @@ struct ProfileArchive: Codable {
         } else if archive.platform != nil || archive.portable != nil { throw Issue.unsupported }
         try validate(original, sharedFormat: sharedFormat)
         let items = original.actions + original.actions.flatMap { $0.children ?? [] }
+        if items.contains(where: { $0.kind == .scriptRef }) { throw Issue.unsupported }
         if archive.version < 7 && items.contains(where: { $0.kind == .unassigned || $0.kind == .search }) { throw Issue.unsupported }
         if archive.version < 6 && original.hasWindowPlacement { throw Issue.unsupported }
         if archive.version < 5 && items.contains(where: { $0.kind == .textTools }) { throw Issue.unsupported }
@@ -195,7 +193,7 @@ struct ProfileArchive: Codable {
         let locations = ["~", "~/Desktop", "~/Downloads", "~/Documents"]
         let transferable: Bool
         switch item.kind {
-        case .screenshot, .captureClipboard, .window, .trash, .group, .unassigned:
+        case .search, .screenshot, .captureClipboard, .window, .trash, .group, .unassigned:
             transferable = true
         case .browser, .website: transferable = item.browserID == nil
         case .folder: transferable = locations.contains(item.target)
@@ -218,7 +216,7 @@ struct ProfileArchive: Codable {
     }
 
     private static func normalized(_ item: RingAction, home: String) -> RingAction {
-        if item.kind == .plugin || item.kind == .scene {
+        if item.kind == .plugin || item.kind == .scene || item.kind == .scriptRef {
             return RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol)
         }
         var result = item

@@ -36,14 +36,16 @@ namespace OrbitRing
         [DataMember(EmitDefaultValue = false)] public string browserID = null;
         [DataMember(EmitDefaultValue = false)] public string placement;
         [DataMember(EmitDefaultValue = false)] public List<Sector> children;
-        [DataMember(EmitDefaultValue = false)] public string primaryId, terminalOverride, browserMode;
+        [DataMember(EmitDefaultValue = false)] public string primaryId, terminalOverride, browserMode, searchScope;
+        // Only for a displayed search fan. Editable groups use a real child as primary.
+        internal Sector release;
         [DataMember(EmitDefaultValue = false)] public bool noDwell, toggleZoom;
         internal string[] selection = null;
-        internal Sector Primary => children?.FirstOrDefault(c => c.id == primaryId && c.kind != "unassigned");
+        internal Sector Primary => release ?? children?.FirstOrDefault(c => c.id == primaryId && c.kind != "unassigned");
 
         public static readonly Dictionary<string, string> Titles = new Dictionary<string, string> {
             {"captureClipboard","截图到剪贴板"}, {"screenshot","截图存桌面"}, {"folder","打开文件夹"},
-            {"terminal","打开终端"}, {"application","打开应用"}, {"browser","打开浏览器"},
+            {"search","超级搜索"}, {"terminal","打开终端"}, {"application","打开应用"}, {"browser","打开浏览器"},
             {"website","打开网址"}, {"window","窗口管理"}, {"trash","回收站"},
             {"scene","启动场景"}, {LocalScript.Reference,"运行脚本"}, {"plugin","插件动作"}, {"group","二级轮盘"}, {"utility","效率工具"}, {"unassigned","待配置"}
         };
@@ -70,6 +72,7 @@ namespace OrbitRing
             get {
                 if (!string.IsNullOrWhiteSpace(name)) return name.Trim();
                 if (kind == "window" && placement != null && Placements.ContainsKey(placement)) return Placements[placement];
+                if (kind == "search") return SearchScopes.Label(searchScope);
                 if (kind == "utility" && WheelMenus.Tools.TryGetValue(target, out var title)) return title;
                 return kind != null && Titles.ContainsKey(kind) ? Titles[kind] : "待配置";
             }
@@ -102,7 +105,10 @@ namespace OrbitRing
             var copy = (Sector)MemberwiseClone();
             copy.id = Guid.NewGuid().ToString();
             copy.children = children?.Select(child => child.Duplicate()).ToList();
-            if (Primary != null) copy.primaryId = copy.children[children.IndexOf(Primary)].id;
+            if (release != null) {
+                copy.release = release.Snapshot();
+                copy.release.id = copy.id;
+            } else if (Primary != null) copy.primaryId = copy.children[children.IndexOf(Primary)].id;
             return copy;
         }
 
@@ -128,6 +134,7 @@ namespace OrbitRing
 
         public string InvalidReason {
             get {
+                if (kind == "search" && (!SearchScopes.Valid(searchScope) || target != "")) return "搜索范围无效。";
                 if (kind == "unassigned") return "请重新选择此分区的动作。";
                 if (kind == "plugin" && !Plugin.Reference(target)) return "请选择已启用的插件动作。";
                 if (kind == "scene" && !Guid.TryParse(target, out _)) return "请选择场景。";
@@ -167,7 +174,7 @@ namespace OrbitRing
                 return placeholder;
             }
             return new Sector(kind, name, NeedsPath ? target : "") {
-                symbol = symbol, placement = kind == "window" ? placement : null,
+                symbol = symbol, searchScope = kind == "search" ? searchScope : null, placement = kind == "window" ? placement : null,
                 children = children?.Select(child => child.Portable()).ToList()
             };
         }
@@ -297,6 +304,7 @@ namespace OrbitRing
                     throw new InvalidDataException("分区内容无效。");
                 if (item.kind == "group" && !nested) ValidateItems(item.children, true, imported);
                 else if (item.kind == "group" || item.children != null) throw new InvalidDataException("只支持两层轮盘。");
+                if (item.kind == "search" && item.InvalidReason != null) throw new InvalidDataException("搜索分区无效。");
                 if (!imported && (!Sector.Titles.ContainsKey(item.kind) ||
                     (item.kind == "window" && (item.placement == null || !Sector.Placements.ContainsKey(item.placement)))))
                     throw new InvalidDataException("未知本机动作。");
@@ -453,6 +461,7 @@ namespace OrbitRing
         [DataMember] public int? volume = 42;
         [DataMember] public bool quickFlick = false;
         [DataMember] public bool paused = false;
+        [DataMember] public bool searchMigrated, searchHotkey = false;
         [DataMember] public ToolOptions tools = new ToolOptions();
         public Profile Active => profiles[current];
         public Profile DefaultProfile => profiles.FirstOrDefault(p => p.id == defaultID) ?? profiles[0];

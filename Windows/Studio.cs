@@ -19,6 +19,7 @@ namespace OrbitRing
     {
         private readonly Settings model;
         private readonly Action save;
+        private readonly Action checkUpdates;
         private readonly Grid workspace = new Grid();
         private readonly TextBlock status = Label("", 12, Paint.Muted);
         private readonly string[] triggers = TriggerBinding.Labels;
@@ -125,6 +126,7 @@ namespace OrbitRing
                 Gap(Label("3.1", 12, Paint.Accent, true), 1, 5));
             brand.HorizontalAlignment = HorizontalAlignment.Left;
             header.Children.Add(brand);
+            checkUpdates = check;
             Button Tab(Page target, string label, Action show) => tabs[target] = Button(label, show, inset: 7);
             var navigation = Line(Tab(Page.Editor, "轮盘编辑", () => { page = Page.Editor; Render(); }),
                 Gap(Tab(Page.Rules, "轮盘方案", ShowRules), 0, 6),
@@ -193,6 +195,8 @@ namespace OrbitRing
             dial?.CancelDrag();
             undoButton = redoButton = null;
             workspace.Children.Clear(); dial = null; refreshStatus();
+            if (page == Page.Preferences) { RenderPreferences(); return; }
+            preferenceQuery = null;
             if (page == Page.Scenes) { RenderScenes(); return; }
             if (page == Page.Scripts) { RenderScripts(); return; }
             if (page == Page.Assistant) { RenderAssistant(); return; }
@@ -247,7 +251,6 @@ namespace OrbitRing
             switch (page) {
                 case Page.Appearance: Appearance(editor); break;
                 case Page.Audio: SoundEditor(editor); break;
-                case Page.Preferences: Preferences(editor); break;
                 default: Fields(editor); break;
             }
             Note(group == null ? "默认轮盘 · " + model.DefaultProfile.name + "     |     应用规则 " + model.rules.Count +
@@ -281,13 +284,20 @@ namespace OrbitRing
 
             if (item.UsesBrowser) BrowserChoice(right, item);
             if (item.kind == "browser") {
-                var modes = new[] {"switch","tab","new"};
-                right.Children.Add(Gap(Choice(new[]{"切换到浏览器","新建标签页","新建窗口"},
+                var modes = new[] {"tab","switch","new"};
+                right.Children.Add(Gap(Choice(new[]{"新建标签页","切换到浏览器","新建窗口"},
                     Math.Max(0,Array.IndexOf(modes,item.browserMode)), i=>{
                         RecordEdit();item.browserMode=modes[i];Changed();
                     },314),8));
             }
-            if (item.kind == "utility") {
+            if (item.kind == "search") {
+                right.Children.Add(Gap(Label("搜索范围", 13, Paint.Muted), 10));
+                right.Children.Add(Gap(Choice(SearchScopes.Titles, Array.IndexOf(SearchScopes.Keys, item.searchScope ?? "all"),
+                    i => { RecordEdit(); item.searchScope = i == 0 ? null : SearchScopes.Keys[i]; Changed(); Render(); }, 314), 7));
+                if (group == null && SearchScopes.Fan(item))
+                    right.Children.Add(Gap(Body("松开搜索全部，停留后向外划选分类。"), 6));
+            }
+            else if (item.kind == "utility") {
                 var keys=WheelMenus.Tools.Keys.ToList();
                 right.Children.Add(Gap(Choice(WheelMenus.Tools.Values,keys.IndexOf(item.target),i=>{
                     RecordEdit();item.target=keys[i];item.name="";Changed();Render();
@@ -438,20 +448,17 @@ namespace OrbitRing
             right.Children.Add(Gap(Body(File.Exists(current) ? "轮盘、插件和工作流共用此终端。" : "找不到终端程序，请重新选择。"), 6));
         }
 
-        private void Preferences(StackPanel right)
+        private void GestureControls(StackPanel right)
         {
-            right.Children.Add(Label("触发与反馈", 19, Paint.Dark, true));
-            right.Children.Add(Gap(Button("效率工具  ·  截图、剪贴板与文件", () => DesktopTools.Guard(DesktopTools.SettingsWindow)),10));
             right.Children.Add(Gap(Label("触发键", 13, Paint.Muted), 28));
             right.Children.Add(Gap(Choice(triggers, model.trigger, i => { model.trigger = i; Changed(); Render(); }, 314), 8));
             if (TriggerBinding.IsMouse(model.trigger))
                 right.Children.Add(Gap(Body("启用时独占此键，包括短按。按住修饰键再点击可透传，暂停监听可恢复原功能。"), 8));
             else if (model.trigger >= 3)
                 right.Children.Add(Gap(Body("请使用左侧修饰键。组合键可能与系统输入法或应用快捷键冲突，建议先试用。"), 8));
-            TerminalChoice(right);
             AddSlider(right, "按住时长", model.delay, 100, 600, 10, "ms", x => model.delay = x);
             AddSlider(right, "轮盘直径", model.size, 260, 440, 10, "DIP", x => {
-                model.size = x; dial.Diameter = Math.Min(410, x); dial.InvalidateVisual();
+                model.size = x;
             });
             var quick = new CheckBox { Content = "快速划选", IsChecked = model.quickFlick, FontSize = 13 };
             quick.Click += (s, e) => { model.quickFlick = quick.IsChecked == true; Changed(); };
@@ -475,8 +482,6 @@ namespace OrbitRing
                 AddSlider(tuning, "最小转角", model.turnAngle, 35, 90, 5, "°", x => model.turnAngle = x);
                 AddSlider(tuning, "转向距离", model.turnDistance, 24, 80, 2, "DIP", x => model.turnDistance = x);
             }
-            right.Children.Add(Gap(Button("外观动效  ·  " + ThemeSpec.Styles[model.look.theme], ShowAppearance), 24));
-            right.Children.Add(Gap(Button("自定义音效  ·  " + (model.sound ? ThemeSpec.Sounds[model.look.soundTheme] : "已静音"), ShowAudio), 12));
             var help = Label("点击「试用轮盘」后移动鼠标并点击分区，不会实际运行。真实使用时按住触发键，松开执行。回到圆心或按 Esc 取消。", 13, Paint.Muted);
             help.TextWrapping = TextWrapping.Wrap; help.LineHeight = 22;
             right.Children.Add(Gap(help, 15));
@@ -515,6 +520,10 @@ namespace OrbitRing
 
         private void EditorKey(object sender, KeyEventArgs e)
         {
+            if (page == Page.Preferences && e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) {
+                preferenceQuery?.Focus(); preferenceQuery?.SelectAll(); e.Handled = true;
+                return;
+            }
             if (page != Page.Editor || modal || previewing || !IsActive) return;
             if (dial?.IsMouseCaptured == true) {
                 if (e.Key == Key.Escape) { dial.CancelDrag(); e.Handled = true; }
@@ -592,7 +601,7 @@ namespace OrbitRing
         {
             int number = model.profiles.Count + 1;
             while (model.profiles.Any(p => p.name == "新轮盘 " + number)) number++;
-            var fresh = Profile.Default(); WheelMenus.Upgrade(fresh); fresh.name = "新轮盘 " + number;
+            var fresh = Profile.Default(); WheelMenus.Upgrade(fresh); fresh.actions.Insert(3, new Sector("search")); fresh.name = "新轮盘 " + number;
             model.profiles.Add(fresh); model.current = model.profiles.Count - 1; Reset();
         }
 

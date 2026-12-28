@@ -34,6 +34,18 @@ namespace OrbitRing
         }
     }
 
+    internal static class SearchScopes
+    {
+        internal static readonly string[] Keys = { "all", "actions", "apps", "favorites", "files", "clips" };
+        internal static readonly string[] Titles = { "全部", "动作", "应用", "收藏", "文件", "剪贴板" };
+        private static readonly string[] Labels = { "超级搜索", "动作搜索", "应用搜索", "收藏夹", "文件搜索", "剪贴板" };
+        internal static bool Valid(string key) => key == null || Keys.Contains(key);
+        internal static string Label(string key) => Labels[Math.Max(0, Array.IndexOf(Keys, key))];
+        internal static bool Fan(Sector item) => item.kind == "search" && (item.searchScope ?? "all") == "all";
+        internal static List<Sector> Children() => new[] { "apps", "actions", "files", "favorites", "clips" }
+            .Select(key => new Sector("search") { searchScope = key }).ToList();
+    }
+
     internal static class WheelMenus
     {
         public static readonly Dictionary<string, string> Tools = new Dictionary<string, string> {
@@ -62,6 +74,11 @@ namespace OrbitRing
         public static Sector WithMenu(Sector item)
         {
             var first = item.Duplicate();
+            if (SearchScopes.Fan(item)) {
+                var scopes = SearchScopes.Children();
+                scopes.Insert(0, first);
+                return Group(item, scopes, 0);
+            }
             if (item.kind == "captureClipboard")
                 return Group(item, new List<Sector>{ Tool("pin"), Tool("ocr"), Tool("translate"), Tool("saveAs"),
                     Tool("recentShots"), new Sector("captureClipboard","复制截图"), Tool("edit") }, 5);
@@ -75,7 +92,7 @@ namespace OrbitRing
                     child.name = mode == "tab" ? "新建标签页" : mode == "new" ? "新建窗口" : "切换浏览器";
                     list.Add(child);
                 }
-                return Group(item, list, item.browserMode == "tab" ? 0 : item.browserMode == "new" ? 2 : 1);
+                return Group(item, list, item.browserMode == "switch" ? 1 : item.browserMode == "new" ? 2 : 0);
             }
             if (item.kind == "terminal")
                 return Group(item, new List<Sector> { Tool("clips"), Tool("plain"), Tool("hex"), first, Tool("rgb"), Tool("smart") }, 3);
@@ -103,13 +120,47 @@ namespace OrbitRing
                 new Sector("window"){placement="left"}}, 0);
         }
 
+        internal static void UpgradeDaily(Settings settings)
+        {
+            var profile = settings.profiles[0];
+            Upgrade(profile);
+            if (settings.searchMigrated) return;
+            settings.searchMigrated = true;
+            if (profile.name != "通用轮盘" || profile.actions.Count != 5) return;
+            var stock = Profile.Default();
+            Upgrade(stock);
+            // Child ids differ on every installation. Compare the primary by position.
+            for (int i = 0; i < 5; i++) {
+                var old = profile.actions[i];
+                var expected = stock.actions[i];
+                expected.id = old.id;
+                expected.symbol = old.symbol;
+                if (expected.children != null) {
+                    if (old.children?.Count != expected.children.Count) return;
+                    int primary = expected.children.IndexOf(expected.Primary);
+                    for (int j = 0; j < expected.children.Count; j++)
+                        expected.children[j].id = old.children[j].id;
+                    expected.primaryId = expected.children[primary].id;
+                }
+                if (!Json.Write(expected).SequenceEqual(Json.Write(old))) return;
+            }
+            profile.actions.Insert(3, new Sector("search"));
+        }
+
         public static bool BuiltIn(Sector item, ToolOptions tools) =>
-            item.kind == "captureClipboard" || item.kind == "browser" || item.kind == "terminal" && !tools.hideTools;
+            SearchScopes.Fan(item) || item.kind == "captureClipboard" || item.kind == "browser" || item.kind == "terminal" && !tools.hideTools;
 
         public static List<Sector> Present(List<Sector> items, ToolOptions tools, bool multi)
         {
             return items.Select(item =>
             {
+                if (SearchScopes.Fan(item)) {
+                    var fan = Group(item, SearchScopes.Children(), 0);
+                    fan.symbol = string.IsNullOrEmpty(item.symbol) ? "magnifyingglass" : item.symbol;
+                    fan.primaryId = null;
+                    fan.release = item.Snapshot();
+                    return fan;
+                }
                 var root = BuiltIn(item, tools) ? WithMenu(item) : item.Snapshot();
                 if (root.kind != "group") return root;
                 if (root.noDwell && root.Primary != null) return root.Primary;

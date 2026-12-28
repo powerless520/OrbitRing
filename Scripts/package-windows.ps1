@@ -16,7 +16,7 @@ if ($MultiArch) {
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("orbitring-" + [guid]::NewGuid())
 New-Item -Path $stage -ItemType Directory | Out-Null
 try {
-    Copy-Item $exe, "$exe.config", "Windows/README.md", "Shared/Five.orbitring.json" $stage
+    Copy-Item $exe, "$exe.config", "$BuildDirectory/TinyPinyin.dll", "Windows/README.md", "Shared/Five.orbitring.json" $stage
     Copy-Item -LiteralPath "Windows/Examples" -Destination $stage -Recurse
     if ($MultiArch) {
         $targets = [ordered]@{ x64 = 'x86_64'; x86 = 'i686'; arm64 = 'aarch64' }

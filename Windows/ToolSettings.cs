@@ -81,6 +81,12 @@ namespace OrbitRing
             window.Closed += (s, e) => toolsWindow = null;
             var body = new StackPanel { Margin = new Thickness(21, 13, 21, 20), Background = Paint.Ink("#F6F6FC") };
             window.Content = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            FillToolSettings(body);
+            ShowPanel(window);
+        }
+
+        internal static void FillToolSettings(StackPanel body, string section = null)
+        {
             void Heading(string label) => body.Children.Add(new TextBlock { Text = label, FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = Paint.Dark, Margin = new Thickness(3, 15, 0, 6) });
             CheckBox Toggle(string name, bool enabled, Action<bool> action)
             {
@@ -92,41 +98,49 @@ namespace OrbitRing
             {
                 var line = new WrapPanel(); foreach (var c in controls) line.Children.Add(c); body.Children.Add(line);
             }
-            Heading("终端外圈与剪贴板");
-            Toggle("停留在终端上时展开效率工具", !Options.hideTools, x => Options.hideTools = !x);
-            Toggle("自定义屏幕取色动作使用 RGB（默认 HEX）", Options.rgb, x => Options.rgb = x);
-            CheckBox images = null;
-            Toggle("记录剪贴板历史（仅内存，最多 20 条）", Options.clipboard, x =>
-            {
-                Options.clipboard = x; images.IsEnabled = x;
-                if (!x) images.IsChecked = false;
-                history?.Close();
-            });
-            images = Toggle("同时记录图片（单张 16 MiB，合计 48 MiB）", Options.images, x => { Options.images = x; history?.Close(); });
-            images.IsEnabled = Options.clipboard;
-            body.Children.Add(new TextBlock { Text = "未标记的密码也可能被收录。建议先排除密码管理器等应用。", TextWrapping = TextWrapping.Wrap, Foreground = Paint.Muted, Margin = new Thickness(5) });
-            var excluded = new ComboBox { ItemsSource = Options.excluded.ToArray(), Width = 298, Height = 32, ToolTip = "已排除的应用" };
-            excluded.SelectedIndex = Options.excluded.Count - 1;
-            Row(excluded, Btn("排除应用", () =>
-            {
-                var path = PickApp("排除该程序的剪贴板内容");
-                if (path == null || Options.excluded.Contains(path, LocalApp.Comparer)) return;
-                Options.excluded.Add(path); excluded.ItemsSource = Options.excluded.ToArray(); excluded.SelectedIndex = Options.excluded.Count - 1; Save();
-            }), Btn("移除", () => { if (excluded.SelectedIndex < 0) return; Options.excluded.RemoveAt(excluded.SelectedIndex); excluded.ItemsSource = Options.excluded.ToArray(); Save(); }));
-            Row(Btn("剪贴板历史", () => ShowHistory(false)), Btn("清空内存记录", ResetHistory));
-            Heading("截图与标注");
-            Toggle("记录最近截图（仅内存，最多 6 张，合计 64 MiB）", Options.shots, x => { Options.shots = x; history?.Close(); });
-            Row(Btn("最近截图", () => ShowHistory(true)), Btn("直接标注", () => new Snip("edit").Show()), Btn("屏幕取色 HEX", () => PickColor(false)), Btn("取色 RGB", () => PickColor(true)));
-            Heading("资源管理器与应用");
-            Toggle("终端跟随资源管理器当前目录", !Options.noFollow, x => Options.noFollow = !x);
-            Toggle("选中文件时显示选中项菜单", Options.selection, x => Options.selection = x);
-            Toggle("文件拖拽轮盘（拖动文件后按住左 Alt）", Options.drag, x => Options.drag = x);
-            Toggle("窗口菜单显示应用快捷操作", !Options.noContext, x => Options.noContext = !x);
-            Row(Btn("管理应用操作…", Shortcuts), Btn("选择文件编辑器…", () =>
-            {
-                var exe = PickApp("选择文件编辑器"); if (exe != null) { Options.editor = exe; Save(); Notify(Path.GetFileName(exe)); }
-            }), Btn("最近文件", () => FileList(true)), Btn("收藏夹", () => FileList(false)));
-            ShowPanel(window);
+            if (section == null || section == "剪贴板") {
+                Heading("终端外圈与剪贴板");
+                Toggle("停留在终端上时展开效率工具", !Options.hideTools, x => Options.hideTools = !x);
+                Toggle("自定义屏幕取色动作使用 RGB（默认 HEX）", Options.rgb, x => Options.rgb = x);
+                CheckBox images = null;
+                Toggle("记录剪贴板历史（仅内存，最多 20 条）", Options.clipboard, x =>
+                {
+                    Options.clipboard = x; images.IsEnabled = x;
+                    if (!x) images.IsChecked = false;
+                    history?.Close();
+                });
+                images = Toggle("同时记录图片（单张 16 MiB，合计 48 MiB）", Options.images, x => { Options.images = x; history?.Close(); });
+                images.IsEnabled = Options.clipboard;
+                body.Children.Add(new TextBlock { Text = "未标记的密码也可能被收录。建议先排除密码管理器等应用。", TextWrapping = TextWrapping.Wrap, Foreground = Paint.Muted, Margin = new Thickness(5) });
+                var excluded = new ComboBox { ItemsSource = Options.excluded.ToArray(), Width = 298, Height = 32, ToolTip = "已排除的应用" };
+                excluded.SelectedIndex = Options.excluded.Count - 1;
+                Row(excluded, Btn("排除应用", () =>
+                {
+                    var path = PickApp("排除该程序的剪贴板内容");
+                    if (path == null || Options.excluded.Contains(path, LocalApp.Comparer)) return;
+                    Options.excluded.Add(path); excluded.ItemsSource = Options.excluded.ToArray(); excluded.SelectedIndex = Options.excluded.Count - 1; Save();
+                }), Btn("移除", () => { if (excluded.SelectedIndex < 0) return; Options.excluded.RemoveAt(excluded.SelectedIndex); excluded.ItemsSource = Options.excluded.ToArray(); Save(); }));
+                Row(Btn("剪贴板历史", () => ShowHistory(false)), Btn("清空内存记录", ResetHistory));
+            }
+            if (section == null || section == "截图与贴图") {
+                Heading("截图与标注");
+                Toggle("记录最近截图（仅内存，最多 6 张，合计 64 MiB）", Options.shots, x => { Options.shots = x; history?.Close(); });
+                Row(Btn("最近截图", () => ShowHistory(true)), Btn("直接标注", () => new Snip("edit").Show()), Btn("屏幕取色 HEX", () => PickColor(false)), Btn("取色 RGB", () => PickColor(true)));
+            }
+            if (section == null || section == "文件与资源管理器") {
+                Heading("资源管理器与应用");
+                Toggle("终端跟随资源管理器当前目录", !Options.noFollow, x => Options.noFollow = !x);
+                Toggle("选中文件时显示选中项菜单", Options.selection, x => Options.selection = x);
+                Toggle("文件拖拽轮盘（拖动文件后按住左 Alt）", Options.drag, x => Options.drag = x);
+                Row(Btn("选择文件编辑器…", () =>
+                {
+                    var exe = PickApp("选择文件编辑器"); if (exe != null) { Options.editor = exe; Save(); Notify(Path.GetFileName(exe)); }
+                }), Btn("最近文件", () => FileList(true)), Btn("收藏夹", () => FileList(false)));
+            }
+            if (section == null || section == "窗口管理") {
+                Toggle("窗口菜单显示应用快捷操作", !Options.noContext, x => Options.noContext = !x);
+                Row(Btn("管理应用操作…", Shortcuts));
+            }
         }
     }
 }

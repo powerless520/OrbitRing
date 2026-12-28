@@ -5,6 +5,33 @@ import XCTest
 final class AutomationTests: XCTestCase {
     typealias Step = PluginManifest.Step
 
+    @MainActor
+    func testDirectScriptBindingKeepsConfirmationPathAndDoesNotTravel() throws {
+        let model = AppModel(config: Configuration(), persists: false)
+        let original = model.items
+        let item = LibraryScript(name: "测试脚本", code: "echo test")
+        model.bindScript(item)
+        XCTAssertEqual(model.items[0].kind, .scriptRef)
+        XCTAssertEqual(model.items[0].id, original[0].id)
+        XCTAssertTrue(model.config.referencesScript(item.id))
+        XCTAssertTrue(model.config.scenes.isEmpty)
+        let results = SearchItem.catalog(profile: model.editingProfile, scenes: [], plugins: [], favorites: [])
+        XCTAssertFalse(results.contains { result in
+            if case .action(let action) = result.destination { return action.kind == .scriptRef }
+            return false
+        })
+        XCTAssertEqual(item.singleRun.recipe.steps.first?.value, item.id.uuidString)
+        for shared in [true, false] {
+            let data = try ProfileArchive.encode(model.editingProfile, crossPlatform: shared)
+            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains(item.id.uuidString))
+            XCTAssertEqual(try ProfileArchive.decode(data, existing: []).actions[0].kind, .unassigned)
+        }
+        model.restoreEdit(redo: false)
+        XCTAssertEqual(model.items, original)
+        model.restoreEdit(redo: true)
+        XCTAssertEqual(model.items[0].target, item.id.uuidString)
+    }
+
     func testLocalStepsRoundTripAndCannotBeShared() throws {
         let id = UUID().uuidString
         let first = Step(kind: .script, value: id, rule: LocalStep())

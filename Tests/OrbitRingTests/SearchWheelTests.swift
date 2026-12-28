@@ -101,9 +101,9 @@ final class SearchWheelTests: XCTestCase {
         let catalog = SearchItem.catalog(profile: native, scenes: [], plugins: [], favorites: [])
         XCTAssertFalse(catalog.contains { if case .action(let item) = $0.destination { return item.kind == .search }; return false })
         let shared = try ProfileArchive.decode(ProfileArchive.encode(profile, crossPlatform: true), existing: [])
-        XCTAssertEqual(shared.actions[0].kind, .unassigned)
-        XCTAssertNil(shared.actions[0].searchScope)
+        XCTAssertEqual(shared.actions[0].kind, .search)
+        XCTAssertEqual(shared.actions[0].searchScope, .files)
         XCTAssertEqual(shared.actions[0].displayName, "文件搜索")
-        XCTAssertEqual(shared.actions[1].children?.map(\.kind), Array(repeating: .unassigned, count: 6))
+        XCTAssertEqual(shared.actions[1].children?.map(\.kind), Array(repeating: .search, count: 6))
     }
 }

@@ -533,7 +533,24 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func bindScript(_ item: LibraryScript) {
+        guard item.enabled, items.indices.contains(selected) else { return }
+        let old = items[selected]
+        endTyping()
+        items[selected] = old.rebound(to: RingAction(id: old.id, kind: .scriptRef, name: item.name, target: item.id.uuidString))
+        page = .wheel
+        showToast("已绑定「\(item.name)」，可按 ⌘Z 撤销。")
+    }
+
     func run(_ action: RingAction, fromFinder: Bool = false) {
+        if action.kind == .scriptRef {
+            guard let item = ScriptShelf.shared.find(action.target), item.enabled else {
+                overlay.notice("脚本已停用或不存在，请重新选择。")
+                return
+            }
+            runScene(item.singleRun) { [weak self] message in self?.overlay.notice(message) }
+            return
+        }
         if action.kind == .search {
             if action.validationMessage == nil { showSearch?(action.searchScope ?? .all) }
             return

@@ -78,6 +78,13 @@ struct LibraryScript: Codable, Equatable, Identifiable {
     var path = ""
     var code = ""
     var setup = ScriptSetup()
+    // Reuse parameter collection and the normal script confirmation without saving a scene.
+    var singleRun: SavedScene {
+        var title = name
+        while title.utf16.count > 32 { title.removeLast() }
+        return SavedScene(recipe: SceneRecipe(name: title, steps: [.init(kind: .script, value: id.uuidString)], text: ""))
+    }
+
     func prepared() throws -> WorkflowScript {
         try setup.validate()
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.utf16.count <= 48,

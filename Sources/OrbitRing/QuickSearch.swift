@@ -98,9 +98,22 @@ struct SearchItem: Identifiable {
 
     static func results(_ items: [Self], query: String, scope: SearchScope) -> [Self] {
         let terms = query.lowercased().split(whereSeparator: \.isWhitespace)
-        let ranked = items.enumerated().compactMap { index, item -> (Int, Int)? in
-            // Confidential and on-demand scopes never appear in the general results.
-            guard scope == item.scope || (scope == .all && item.scope != .clips && item.scope != .files) else { return nil }
+        let candidates = items.filter {
+            scope == $0.scope || (scope == .all && $0.scope != .clips && $0.scope != .files)
+        }
+        guard !terms.isEmpty else { return Array(candidates.prefix(60)) }
+        #if canImport(OrbitCore)
+        if GestureEngine.rust && scope != .clips && scope != .files {
+            let rows = candidates.map { [$0.name, $0.spelling, $0.initials, $0.aliases] }
+            if let data = try? JSONEncoder().encode([terms.map(String.init)] + rows),
+               let output = try? CoreConfig.transform(.searchRank, data),
+               let ids = try? JSONDecoder().decode([Int].self, from: output),
+               ids.allSatisfy({ candidates.indices.contains($0) }) {
+                return ids.map { candidates[$0] }
+            }
+        }
+        #endif
+        let ranked = candidates.enumerated().compactMap { index, item -> (Int, Int)? in
             var rank = 0
             for term in terms {
                 guard let value = item.score(term) else { return nil }
@@ -108,7 +121,7 @@ struct SearchItem: Identifiable {
             }
             return (rank, index)
         }
-        return ranked.sorted { $0 < $1 }.prefix(60).map { items[$0.1] }
+        return ranked.sorted { $0 < $1 }.prefix(60).map { candidates[$0.1] }
     }
 
     static func catalog(profile: WheelProfile?, scenes: [SavedScene], plugins: [InstalledPlugin],
@@ -116,7 +129,8 @@ struct SearchItem: Identifiable {
         var items: [Self] = []
         var covered = Set<String>()
         func append(_ action: RingAction, _ detail: String, _ key: String) {
-            guard action.kind != .search, action.kind != .unassigned, action.kind != .group, action.validationMessage == nil else { return }
+            guard action.kind != .search, action.kind != .scriptRef, action.kind != .unassigned,
+                  action.kind != .group, action.validationMessage == nil else { return }
             if action.kind == .scene || action.kind == .plugin { return } // Listed by current name below.
             let identifier = action.kind.rawValue + (action.placement?.rawValue ?? "")
             covered.insert(identifier)

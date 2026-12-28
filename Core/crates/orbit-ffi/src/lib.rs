@@ -21,6 +21,9 @@ pub extern "C" fn orbit_v1_workflow(
 }
 
 fn transform(op: u32, bytes: &[u8]) -> Result<Vec<u8>, i32> {
+    if op == 11 {
+        return orbit_core::search::rank(bytes).map_err(|_| -1);
+    }
     if matches!(op, 8..=10) {
         return match op {
             8 => scene::read(bytes),

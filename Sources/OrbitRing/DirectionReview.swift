@@ -4,7 +4,7 @@ enum DirectionReview {
     private static func change(_ old: RingAction, _ next: RingAction) -> String {
         if next.kind == .unassigned { return "待配置" }
         if old.kind != next.kind { return "动作改变" }
-        if old.target != next.target || old.browserID != next.browserID || old.terminalID != next.terminalID ||
+        if old.searchScope != next.searchScope || old.target != next.target || old.browserID != next.browserID || old.terminalID != next.terminalID ||
             old.placement != next.placement || old.chord != next.chord ||
             old.captureCommand != next.captureCommand || old.browserCommand != next.browserCommand || old.togglesMaximize != next.togglesMaximize { return "目标改变" }
         if next.kind == .group {

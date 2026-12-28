@@ -180,28 +180,13 @@ struct ScriptCenter: View {
         model.config.scenes.filter { scene in scene.recipe.steps.contains { $0.isScript && $0.value == item.id.uuidString } }
     }
 
-    private func oneStep(_ item: LibraryScript) -> SavedScene {
-        var title = item.name
-        while title.utf16.count > 32 { title.removeLast() }
-        return SavedScene(recipe: SceneRecipe(name: title, steps: [.init(kind: .script, value: item.id.uuidString)], text: ""))
-    }
-
     private func bind(_ item: LibraryScript) {
-        do {
-            var scene = references(item).first { $0.recipe.steps.count == 1 && $0.recipe.steps[0].rule == nil && $0.delivery == .manual }
-            let alert = NSAlert()
-            alert.messageText = "将当前分区替换为「\(item.name)」？"
-            alert.informativeText = "通过本机单步场景绑定。如果原有分区包含子轮盘，它也会被替换。"
-            alert.addButton(withTitle: "取消")
-            alert.addButton(withTitle: "确认替换")
-            guard alert.runModal() == .alertSecondButtonReturn else { return }
-            if scene == nil {
-                let created = try oneStep(item).recipe.copy(existing: model.config.scenes)
-                try model.saveScene(created)
-                scene = model.config.scenes.first { $0.id == created.id }
-            }
-            if let scene, let target = model.proposedBinding(for: scene) { model.bindScene(target) }
-        } catch { feedback = error.localizedDescription }
+        let alert = NSAlert()
+        alert.messageText = "将当前分区替换为「\(item.name)」？"
+        alert.informativeText = "将直接绑定本机脚本，运行前仍需确认。原有子轮盘也会被替换。"
+        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "确认替换")
+        if alert.runModal() == .alertSecondButtonReturn { model.bindScript(item) }
     }
 
     private func details(_ item: LibraryScript) -> some View {
@@ -209,7 +194,7 @@ struct ScriptCenter: View {
             Text(item.name).font(.title2.bold())
             Text("\(item.enabled ? "已启用" : "已停用")  ·  \(item.setup.python ? "Python 3" : "zsh")  ·  \(item.setup.timeout) 秒  ·  \(item.setup.fields.count) 个参数")
             HStack {
-                Button("试运行") { model.runScene(oneStep(item)) { feedback = $0 } }.disabled(!item.enabled)
+                Button("试运行") { model.runScene(item.singleRun) { feedback = $0 } }.disabled(!item.enabled)
                 Button("编辑") { edit = item }
                 Button("复制") {
                     var next = item
@@ -219,6 +204,7 @@ struct ScriptCenter: View {
                 }
                 Button("绑定当前分区") { bind(item) }.disabled(!item.enabled)
                 Button("删除", role: .destructive) {
+                    guard !model.config.referencesScript(item.id) else { feedback = "请先解除轮盘中的脚本引用。"; return }
                     guard references(item).isEmpty else { feedback = "请先解除下方的场景引用。"; return }
                     let alert = NSAlert()
                     alert.messageText = "从脚本库删除「\(item.name)」？原文件会保留。"
