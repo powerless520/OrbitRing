@@ -82,7 +82,7 @@ namespace OrbitRing
                     case "应用规则": Link("管理轮盘方案和应用规则", ShowRules); break;
                     case "窗口管理":
                         DesktopTools.FillToolSettings(content, preferenceSection);
-                        content.Children.Add(Gap(Body("试用轮盘始终显示目标区域。新建专用轮盘后，可从底部「更多」选择还原、居中和跨屏操作。"), 12));
+                        content.Children.Add(Gap(Body("试用轮盘始终显示目标区域。新建专用轮盘后，可向下松开最小化，停留后选择置顶、还原、居中或跨屏。"), 12));
                         Link("新建窗口管理轮盘", NewWindowProfile);
                         Edit("window");
                         break;

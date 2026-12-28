@@ -30,6 +30,25 @@ fn platform_samples_round_trip_without_semantic_drift() {
 }
 
 #[test]
+fn window_state_actions_survive_portable_imports() {
+    let mut profile = sample();
+    for (index, placement) in ["minimize", "toggleTopmost", "unknown"].iter().enumerate() {
+        let item = &mut profile["profile"]["actions"][index];
+        item["kind"] = json!("window");
+        item["placement"] = json!(placement);
+        item["target"] = json!("");
+    }
+    let output = portable(&profile).unwrap();
+    let items = &output["profile"]["actions"];
+    assert_eq!(items[0]["placement"], "minimize");
+    assert_eq!(items[1]["placement"], "toggleTopmost");
+    assert_eq!(items[2]["kind"], "unassigned");
+    let bytes = serde_json::to_vec(&output).unwrap();
+    let mac: Value = serde_json::from_slice(&convert(&bytes, Mode::ImportMac).unwrap()).unwrap();
+    assert_eq!(mac, output);
+}
+
+#[test]
 fn preserve_native_archives_and_migrate_foreign_actions() {
     for version in 1..=6 {
         let path = format!(

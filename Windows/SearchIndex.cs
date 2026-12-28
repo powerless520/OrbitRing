@@ -28,7 +28,7 @@ namespace OrbitRing
         {
             if (fields[0] == term) return 0;
             if (fields[0].StartsWith(term, StringComparison.Ordinal)) return 1;
-            if (fields[0].Contains(term)) return 2;
+            if (fields[0].Contains(term) || fields[2] == term) return 2;
             if (fields[1].StartsWith(term, StringComparison.Ordinal) || fields[2].StartsWith(term, StringComparison.Ordinal)) return 3;
             if (fields[3].Contains(term)) return 4;
             return fields[1].Contains(term) ? 5 : -1;
@@ -59,6 +59,18 @@ namespace OrbitRing
             }
             return rows.Select(row => new { row, score = Rank(row) }).Where(x => x.score >= 0)
                 .OrderBy(x => x.score).Take(60).Select(x => x.row).ToList();
+        }
+
+        internal static SearchEntry ActionRow(Sector item, bool pinned, Action run)
+        {
+            bool pin = item.kind == "window" && item.placement == "toggleTopmost";
+            var tags = item.kind + " " + item.placement;
+            if (pin) tags += " 置顶 取消置顶 zd qxzd";
+            if (item.placement == "minimize") tags += " 最小化 zxh";
+            var result = new SearchEntry("actions", pin && pinned ? "取消置顶" : item.Label, Sector.Titles[item.kind], run, tags);
+            // Keep the same shortcut when the visible command changes to 取消置顶.
+            if (pin && pinned) result.fields[2] = "zd";
+            return result;
         }
 
         internal static IEnumerable<Sector> Actions(Settings settings, Profile profile)
@@ -94,7 +106,7 @@ namespace OrbitRing
             "触发与手势 按住时长 鼠标 快速划选 连续划选 轮盘直径 子菜单停留 转向距离 转角 Alt",
             "外观与反馈 动效 主题 音量 声音 音效",
             "应用规则 专属 轮盘方案 默认轮盘",
-            "窗口管理 划选时预览窗口位置 窗口布局 快捷操作 分屏 左半屏 右半屏 最大化 还原 居中 多显示器",
+            "窗口管理 划选时预览窗口位置 窗口布局 最小化 置顶 取消置顶 快捷操作 分屏 左半屏 右半屏 最大化 还原 居中 多显示器",
             "截图与贴图 标注 识字 OCR 翻译 历史 取色",
             "剪贴板 历史 智能粘贴 纯文本 图片 排除 HEX RGB 取色",
             "文件与资源管理器 终端 默认 terminal powershell 目录 跟随当前路径 选中项 拖拽 收藏夹 编辑器",

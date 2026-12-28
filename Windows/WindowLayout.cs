@@ -15,12 +15,16 @@ namespace OrbitRing
         internal static Profile Preset()
         {
             Sector Tile(string key) => new Sector("window") { placement = key };
-            var more = new Sector("group", "更多") {
-                symbol = "ellipsis.circle",
-                children = new List<Sector> { Tile("restore"), Tile("previousDisplay"), Tile("center"), Tile("nextDisplay") }
+            var minimize = Tile("minimize");
+            var more = new Sector("group", "最小化") {
+                symbol = "minus.rectangle", primaryId = minimize.id,
+                children = new List<Sector> { minimize, Tile("previousDisplay"), Tile("center"),
+                    Tile("restore"), Tile("nextDisplay"), Tile("toggleTopmost") }
             };
+            var zoom = Tile("maximize");
+            zoom.toggleZoom = true;
             return new Profile("窗口管理", new List<Sector> {
-                Tile("maximize"), Tile("topRight"), Tile("right"), Tile("bottomRight"),
+                zoom, Tile("topRight"), Tile("right"), Tile("bottomRight"),
                 more, Tile("bottomLeft"), Tile("left"), Tile("topLeft")
             });
         }

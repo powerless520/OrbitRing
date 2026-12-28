@@ -113,7 +113,11 @@ final class WindowLayoutTests: XCTestCase {
         XCTAssertTrue(layout.hasWindowPlacement)
         XCTAssertEqual(items.map(\.placement), [.maximize, .topRight, .right, .bottomRight,
                                                  nil, .bottomLeft, .left, .topLeft])
-        XCTAssertEqual(items[4].children?.map(\.placement), [.restore, .previousDisplay, .center, .nextDisplay])
+        XCTAssertEqual(items[4].children?.map(\.placement), [.minimize, .previousDisplay, .center, .restore, .nextDisplay, .toggleTopmost])
+        XCTAssertEqual(items[4].primaryID, items[4].children?.first?.id)
+        XCTAssertEqual(items[0].togglesMaximize, true)
+        XCTAssertThrowsError(try desktop.destination(.minimize, window: start))
+        XCTAssertThrowsError(try desktop.destination(.toggleTopmost, window: start))
         for placement in WindowPlacement.allCases {
             XCTAssertNotNil(NSImage(systemSymbolName: placement.symbol, accessibilityDescription: nil), placement.title)
             let action = RingAction(kind: .window, placement: placement)

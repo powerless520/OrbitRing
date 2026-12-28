@@ -60,22 +60,30 @@ namespace OrbitRing
             shown = item;
             if (item == null) { Hide(); return; }
 
-            Rectangle frame;
+            Rectangle frame = default;
             string op = item.placement;
-            try {
-                frame = Native.PreviewTarget(original, ref op, item.toggleZoom, demo);
-                caption.Text = (demo.HasValue ? "试用 · " : "") + Sector.Placements[op] +
-                    "    " + frame.Width + " × " + frame.Height + " px";
+            string notice = null;
+            if (op == "minimize") notice = demo.HasValue ? "试用 · 最小化到任务栏" : "松开最小化到任务栏";
+            else if (op == "toggleTopmost") notice = demo.HasValue ? "试用 · 置顶 / 取消置顶" :
+                Native.IsTopmost(original) ? "松开取消置顶" : "松开置顶当前窗口";
+            else {
+                try {
+                    frame = Native.PreviewTarget(original, ref op, item.toggleZoom, demo);
+                    caption.Text = (demo.HasValue ? "试用 · " : "") + Sector.Placements[op] +
+                        "    " + frame.Width + " × " + frame.Height + " px";
+                } catch (InvalidOperationException error) { notice = error.Message; }
+            }
+            if (notice == null) {
                 outline.Visibility = Visibility.Visible;
                 badge.Margin = new Thickness(0, 18, 0, 0);
-            } catch (InvalidOperationException error) {
+            } else {
                 var cursor = demo ?? System.Windows.Forms.Cursor.Position;
                 var area = System.Windows.Forms.Screen.FromPoint(cursor).WorkingArea;
                 double scale = Native.Scale(cursor.X, cursor.Y);
                 int width = Math.Min(area.Width, (int)(460 * scale));
                 frame = new Rectangle(area.Left + (area.Width - width) / 2, area.Top + (int)(20 * scale),
                                       width, (int)(56 * scale));
-                caption.Text = error.Message;
+                caption.Text = notice;
                 outline.Visibility = Visibility.Collapsed;
                 badge.Margin = new Thickness(0);
             }

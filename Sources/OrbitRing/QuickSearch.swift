@@ -89,7 +89,7 @@ struct SearchItem: Identifiable {
     private func score(_ term: Substring) -> Int? {
         if name == term { return 0 }
         if name.hasPrefix(term) { return 1 }
-        if name.contains(term) { return 2 }
+        if name.contains(term) || initials == term { return 2 }
         if spelling.hasPrefix(term) || initials.hasPrefix(term) { return 3 }
         if aliases.contains(term) { return 4 }
         if spelling.contains(term) { return 5 }
@@ -134,8 +134,9 @@ struct SearchItem: Identifiable {
             if action.kind == .scene || action.kind == .plugin { return } // Listed by current name below.
             let identifier = action.kind.rawValue + (action.placement?.rawValue ?? "")
             covered.insert(identifier)
+            let aliases = action.placement == .toggleTopmost ? " 取消置顶 zd qxzd" : action.placement == .minimize ? " zxh" : ""
             items.append(Self(key, action.displayName, detail: detail, icon: action.displaySymbol,
-                              keywords: action.kind.title + " " + identifier, destination: .action(action)))
+                              keywords: action.kind.title + " " + identifier + aliases, destination: .action(action)))
         }
         if let profile {
             for root in profile.actions where root.kind != .search {
@@ -183,7 +184,7 @@ struct SearchItem: Identifiable {
             append(RingAction(kind: kind), "效率工具", "tool:" + kind.rawValue)
         }
         for placement in WindowPlacement.allCases where !covered.contains("window" + placement.rawValue) {
-            append(RingAction(kind: .window, placement: placement), "窗口管理 · 分屏", "layout:" + placement.rawValue)
+            append(RingAction(kind: .window, placement: placement), placement.changesState ? "窗口管理" : "窗口管理 · 分屏", "layout:" + placement.rawValue)
         }
         return items
     }

@@ -65,7 +65,7 @@ namespace OrbitRing
             return hits;
         }
 
-        internal static void Search(Settings settings, Profile profile, string scope, Action<Sector> run, Action<string> navigate)
+        internal static void Search(Settings settings, Profile profile, string scope, Action<Sector> run, Action<string> navigate, IntPtr original = default)
         {
             if (searchWindow != null) { ShowPanel(searchWindow); return; }
             var window = Panel("超级搜索", 640, 510);
@@ -85,8 +85,9 @@ namespace OrbitRing
             DockPanel.SetDock(footer, Dock.Bottom); layout.Children.Add(footer);
             layout.Children.Add(list);
 
+            bool pinned = Native.IsTopmost(original);
             var catalog = SearchEntry.Actions(settings, profile).Select(a =>
-                new SearchEntry("actions", a.Label, Sector.Titles[a.kind], () => run(a), a.kind + " " + a.placement)).ToList();
+                SearchEntry.ActionRow(a, pinned, () => run(a))).ToList();
             foreach (var page in new[] { "偏好设置", "轮盘编辑", "轮盘方案", "场景", "脚本管理", "插件", "效率工具" })
                 catalog.Add(new SearchEntry("actions", page, "OrbitRing", () => navigate(page),
                     page == "脚本管理" ? "本机脚本 脚本库 script" : ""));
