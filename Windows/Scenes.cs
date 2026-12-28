@@ -191,13 +191,18 @@ namespace OrbitRing
                     onStep: index => { current = index; progress(index, index); });
                 return;
             }
-            int limit = plan.Count - (scene.executionMode == SceneMode.Mixed || scene.prefill ? 1 : 0);
+            int limit = RustCore.Enabled
+                ? RustCore.Decision(RustCore.ConfigOp.ParallelEnd, (int)scene.executionMode, scene.prefill, plan.Count)
+                : plan.Count - (scene.executionMode == SceneMode.Mixed || scene.prefill ? 1 : 0);
             for (int start = 0; start < plan.Count;) {
                 token.ThrowIfCancellationRequested();
                 int end = start + 1;
                 // Script steps run alone, after all preceding launches have settled.
-                bool CanGroup(int i) => plan[i].Delay == 0 && plan[i].Kind != LocalScript.Reference &&
-                    !scene.recipe.steps[plan[i].EditorIndex ?? i].Linked;
+                bool CanGroup(int i)
+                {
+                    var step = scene.recipe.steps[plan[i].EditorIndex ?? i];
+                    return plan[i].Delay == 0 && plan[i].Kind != LocalScript.Reference && !step.Linked && !step.CustomFailure;
+                }
                 if (CanGroup(start))
                     while (end < limit && CanGroup(end)) end++;
                 progress(start, end - 1);

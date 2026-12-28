@@ -129,7 +129,7 @@ enum WorkflowExecution {
                     }
                     return value
                 }
-                if !done { states[offset] = "已跳过" }
+                if !done { states[offset] = flow.failed.contains(index + 1) ? "失败，已跳过" : "条件未满足" }
                 else if case .delay = plan[offset] { states[offset] = "已完成" }
             }
         } catch {

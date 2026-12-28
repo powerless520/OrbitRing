@@ -14,6 +14,14 @@ namespace OrbitRing
             new Dictionary<string, (bool, string)>();
         internal readonly SortedSet<int> Omitted = new SortedSet<int>();
 
+        private int succeeded, failed;
+        internal bool CanDeliver => RustCore.Enabled
+            ? RustCore.Decision(RustCore.ConfigOp.Deliver, succeeded, failed) == 1
+            : succeeded > 0 && failed == 0;
+
+        private static bool MissingParent(PluginStep item) => item.after == null &&
+            (item.condition != StepCondition.Completed || item.passOutput || item.match != null);
+
         internal static void Validate(IList<PluginStep> steps)
         {
             var prior = new Dictionary<string, PluginStep>();
@@ -32,7 +40,7 @@ namespace OrbitRing
                     if ((item.condition == StepCondition.Contains || item.condition == StepCondition.EqualsText) &&
                         (string.IsNullOrEmpty(item.match) || item.match.Length > 256 || Plugin.Unsafe(item.match)))
                         throw new InvalidDataException(at + "请在流程图中填写 1–256 字匹配内容。");
-                } else if (item.condition != StepCondition.Completed || item.passOutput || item.match != null)
+                } else if (MissingParent(item))
                     throw new InvalidDataException(at + "缺少上游步骤。");
                 if (item.node != null) {
                     if (!Guid.TryParseExact(item.node, "D", out _) || prior.ContainsKey(item.node))
@@ -45,15 +53,21 @@ namespace OrbitRing
         internal bool Allows(PluginStep step, int index, out string input)
         {
             input = null;
+            if (MissingParent(step)) throw new InvalidDataException("第 " + (index + 1) + " 步缺少上游步骤。");
             if (step.after == null) return true;
             bool run = results.TryGetValue(step.after, out var value);
-            if (run) {
+            if (run && RustCore.Enabled) {
+                run = RustCore.Decision(RustCore.ConfigOp.Matches, (int)step.condition, value.ok,
+                    value.output, step.match ?? "") == 1;
+            } else if (run) {
                 switch (step.condition) {
+                    case StepCondition.Completed: break;
                     case StepCondition.Succeeded: run = value.ok; break;
                     case StepCondition.Failed: run = !value.ok; break;
-                    case StepCondition.Contains: run = value.output.Contains(step.match); break;
-                    case StepCondition.EqualsText: run = value.output == step.match; break;
-                    case StepCondition.NotEmpty: run = value.output.Length > 0; break;
+                    case StepCondition.Contains: run = value.ok && !string.IsNullOrEmpty(step.match) && value.output.Contains(step.match); break;
+                    case StepCondition.EqualsText: run = value.ok && !string.IsNullOrEmpty(step.match) && value.output == step.match; break;
+                    case StepCondition.NotEmpty: run = value.ok && value.output.Length > 0; break;
+                    default: throw new InvalidDataException("无效的上游条件。");
                 }
             }
             if (!run) Omitted.Add(index + 1);
@@ -63,7 +77,10 @@ namespace OrbitRing
 
         internal void Record(PluginStep step, bool success, string output)
         {
-            if (step.node != null) results[step.node] = (success, output ?? "");
+            if (!success) failed++;
+            else if (step.kind != "wait") succeeded++;
+            // A failed invocation must not forward an earlier run's output.
+            if (step.node != null) results[step.node] = (success, success ? output ?? "" : "");
         }
         internal static string Caption(PluginStep step, IList<PluginStep> steps)
         {

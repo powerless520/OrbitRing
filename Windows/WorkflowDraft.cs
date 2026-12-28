@@ -13,7 +13,7 @@ namespace OrbitRing
         internal Dictionary<string, string> Bindings = new Dictionary<string, string>();
         internal string Project;
         internal static bool SupportsProject(string path) =>
-            new[] { "Code.exe", "Code - Insiders.exe", "Cursor.exe" }.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
+            new[] { "Code.exe", "Code - Insiders.exe", "Cursor.exe" }.Contains(Path.GetFileName(path?.Replace('\\', Path.DirectorySeparatorChar)), StringComparer.OrdinalIgnoreCase);
         internal string Fingerprint => Convert.ToBase64String(Json.Write(File)) + "|" + Project + "|" +
             Convert.ToBase64String(Json.Write(Bindings));
         internal static readonly string[] Folders = { "~", "~/Desktop", "~/Documents", "~/Downloads" };

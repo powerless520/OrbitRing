@@ -10,7 +10,10 @@ import XCTest
     var image: ClipImage?
     func readText() -> String? { nil }
     func writeText(_ value: String) -> Bool { false }
-    func readImage() -> ClipImage? { readCount += 1; return image }
+    func imageData() -> (Data, NSPasteboard.PasteboardType)? {
+        readCount += 1
+        return image.map { ($0.data, $0.type) }
+    }
     func writeImage(_ image: ClipImage) -> Bool { changeCount += 1; return true }
 }
 
@@ -62,35 +65,45 @@ final class ClipContentTests: XCTestCase {
         XCTAssertEqual(buffer.items.filter { $0.text == "keep" }.count, 1)
     }
 
-    func testImageOptInAndConcealedContent() async throws {
-        try await MainActor.run {
-            let board = ImageBoard()
-            let data = try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-                .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/OrbitRingTemplate.png"))
-            board.image = try XCTUnwrap(ClipImage(data, type: .png))
-            let history = ClipboardHistory(defaults: nil) { board }
-            defer { history.stop() }
-            history.setEnabled(true)
-            board.changeCount += 1
-            history.sample()
-            history.setImages(true)
-            history.sample()
-            board.offeredTypes.append("org.nspasteboard.ConcealedType")
-            board.changeCount += 1
-            history.sample()
-            XCTAssertEqual(board.readCount, 0)
-            board.offeredTypes = ["public.png"]
-            board.changeCount += 1
-            history.sample()
-            let clip = try XCTUnwrap(history.buffer.items.first)
-            XCTAssertEqual(clip.kind, .image)
-            XCTAssertTrue(history.copy(clip))
-            history.setImages(false)
-            XCTAssertTrue(history.buffer.items.isEmpty)
-            history.setImages(true)
-            history.setEnabled(false)
-            history.setEnabled(true)
-            XCTAssertFalse(history.images)
-        }
+    @MainActor func testImageOptInAndConcealedContent() async throws {
+        let board = ImageBoard()
+        let data = try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources/OrbitRingTemplate.png"))
+        board.image = try XCTUnwrap(ClipImage(data, type: .png))
+        let history = ClipboardHistory(defaults: nil) { board }
+        defer { history.stop() }
+        history.setEnabled(true)
+        board.changeCount += 1
+        history.sample()
+        history.setImages(true)
+        history.sample()
+        board.offeredTypes.append("org.nspasteboard.ConcealedType")
+        board.changeCount += 1
+        history.sample()
+        XCTAssertEqual(board.readCount, 0)
+        board.offeredTypes = ["public.png"]
+        board.changeCount += 1
+        history.sample()
+        let stale = history.imageTask
+        board.changeCount += 1
+        await stale?.value
+        XCTAssertTrue(history.buffer.items.isEmpty)
+        history.sample()
+        let cleared = history.imageTask
+        history.clear()
+        await cleared?.value
+        XCTAssertTrue(history.buffer.items.isEmpty)
+        board.changeCount += 1
+        history.sample()
+        await history.imageTask?.value
+        let clip = try XCTUnwrap(history.buffer.items.first)
+        XCTAssertEqual(clip.kind, .image)
+        XCTAssertTrue(history.copy(clip))
+        history.setImages(false)
+        XCTAssertTrue(history.buffer.items.isEmpty)
+        history.setImages(true)
+        history.setEnabled(false)
+        history.setEnabled(true)
+        XCTAssertFalse(history.images)
     }
 }

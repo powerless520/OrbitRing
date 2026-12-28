@@ -21,6 +21,11 @@ pub extern "C" fn orbit_v1_workflow(
 }
 
 fn transform(op: u32, bytes: &[u8]) -> Result<Vec<u8>, i32> {
+    if matches!(op, 11..=14) {
+        return orbit_core::automation::decide(op, bytes)
+            .map(|value| value.to_string().into_bytes())
+            .ok_or(-1);
+    }
     if matches!(op, 8..=10) {
         return match op {
             8 => scene::read(bytes),
@@ -294,4 +299,9 @@ fn scene_abi_reports_invalid_indices_and_never_writes_on_failure() {
         output.fill(0xa5);
     }
     assert_eq!(transform(10, br#"["A","a"]"#).unwrap(), b"A (2)");
+    assert_eq!(transform(11, br#"[3,true,"ready","read"]"#).unwrap(), b"1");
+    assert_eq!(transform(12, b"[0,1]").unwrap(), b"0");
+    assert_eq!(transform(13, b"[3,1]").unwrap(), b"3");
+    assert_eq!(transform(14, b"[2,true,32]").unwrap(), b"31");
+    assert_eq!(transform(14, b"[]"), Err(-1));
 }

@@ -42,9 +42,9 @@ private struct WorkflowCursor {
 
 @MainActor
 final class PluginLibrary: ObservableObject {
-    private static let key = "orbit.plugins.v1"
+    private static let key = "orbit.plugins.v2"
     private let defaults: UserDefaults?
-    private static let draftKey = "orbit.workflowDraft"
+    private static let draftKey = "orbit.workflowDraft.v2"
     @Published private(set) var savedDraft: InstalledPlugin?
 
     func saveDraft(_ draft: WorkflowDraft) throws {
@@ -69,6 +69,30 @@ final class PluginLibrary: ObservableObject {
 
     init(defaults: UserDefaults?) {
         self.defaults = defaults
+        // A removed draft must stay removed. Migrate once, independently from wheel saves.
+        if let defaults, !defaults.bool(forKey: "orbit.plugins.v2.migrated") {
+            for (old, new) in [("orbit.plugins.v1", Self.key), ("orbit.workflowDraft", Self.draftKey)] {
+                if defaults.object(forKey: new) == nil, let bytes = defaults.data(forKey: old) {
+                    defaults.set(bytes, forKey: new)
+                }
+            }
+            // Early previews used the old keys. Archive only entries unsafe for an old decoder.
+            func safe(_ entry: InstalledPlugin) -> Bool {
+                !entry.manifest.commands.contains { ConfigurationStore.requiresAutomation($0.steps) }
+            }
+            if let data = defaults.data(forKey: "orbit.plugins.v1"),
+               let entries = try? JSONDecoder().decode([InstalledPlugin].self, from: data),
+               !entries.allSatisfy(safe), let fallback = try? JSONEncoder().encode(entries.filter(safe)) {
+                defaults.set(data, forKey: "orbit.plugins.v1.preAutomation")
+                defaults.set(fallback, forKey: "orbit.plugins.v1")
+            }
+            if let data = defaults.data(forKey: "orbit.workflowDraft"),
+               let draft = try? JSONDecoder().decode(InstalledPlugin.self, from: data), !safe(draft) {
+                defaults.set(data, forKey: "orbit.workflowDraft.preAutomation")
+                defaults.removeObject(forKey: "orbit.workflowDraft")
+            }
+            defaults.set(true, forKey: "orbit.plugins.v2.migrated")
+        }
         if let data = defaults?.data(forKey: Self.draftKey),
            let entry = try? JSONDecoder().decode(InstalledPlugin.self, from: data),
            (try? entry.manifest.validate(local: true)) != nil { savedDraft = entry }
@@ -230,7 +254,8 @@ final class PluginLibrary: ObservableObject {
                 var result: ScenePrefill.Outcome?
                 var position = 0
                 let automation = AutomationRun()
-                if scene.recipe.localOnly || (scene.runMode ?? 0) != 0 {
+                let automated = scene.recipe.localOnly || (scene.runMode ?? 0) != 0
+                if automated {
                     result = try await automation.runScene(scene, plan: plan, terminalID: terminalID, prefill: prefill, open: open) { index in
                         self.sceneStatus = SceneStatus(scene: scene, terminalID: terminalID,
                             message: "正在执行第 \(index + 1) 步 · \(scene.recipe.steps[index].title)", step: index + 1)
@@ -255,7 +280,13 @@ final class PluginLibrary: ObservableObject {
                 try Task.checkCancellation()
                 let text = scene.recipe.text
                 var message = "场景已完成。"
-                if let result {
+                let allowDelivery = try !automated || automation.canDeliver()
+                if !allowDelivery {
+                    message = automation.failed.isEmpty ? "没有成功执行的动作。" :
+                        "第 " + automation.failed.map(String.init).joined(separator: "、") + " 步失败。"
+                    if scene.delivery == .clipboard { message += " 未修改剪贴板。" }
+                    if scene.delivery == .prefill { message += " 未预填文本。" }
+                } else if let result {
                     message = result.message
                 } else if scene.delivery == .clipboard && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     message = copy(text) ? "文本已复制，请确认输入位置后按 ⌘V 粘贴。" : "剪贴板写入失败，请手动复制。"
@@ -264,7 +295,7 @@ final class PluginLibrary: ObservableObject {
                     message += " 已跳过第 " + automation.skipped.map(String.init).joined(separator: "、") + " 步。"
                 }
                 sceneStatus = SceneStatus(scene: scene, terminalID: terminalID, message: message)
-                if let result, result != .filled { onSkipped(message) }
+                if !allowDelivery || (scene.delivery == .prefill && result != .filled) { onSkipped(message) }
             } catch is CancellationError {
                 let message = sceneStatus?.step == nil ? "检查已停止，未运行任何步骤。" : "已停止后续步骤，已打开的项目会保留。"
                 sceneStatus = SceneStatus(scene: scene, terminalID: terminalID, message: message)

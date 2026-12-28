@@ -367,11 +367,17 @@ namespace OrbitRing
                         "  ·  " + (first == last ? scene.recipe.steps[first].Summary : "并行启动"));
                 });
                 token.ThrowIfCancellationRequested();
-                if (scene.prefill && launched != null && !recovery.Skipped.Contains(Row(plan.Count - 1) + 1)) {
+                if (!graph.CanDeliver) {
+                    result = recovery.Skipped.Count == 0 ? "没有成功执行的动作。" : "场景未全部成功。";
+                    if (scene.prefill) result += " 未预填文本。";
+                    else if (scene.copyText) result += " 未修改剪贴板。";
+                } else if (scene.prefill && launched != null) {
                     Note("正在等待新应用的空白输入框…");
                     bool filled = launched != null && await ScenePrefill.TryFill(launched, plan.Last().Target,
                         scene.recipe.text, token);
                     result = filled ? "已预填，未发送。" : "未找到匹配的空白输入框。请在场景中手动复制文本。";
+                } else if (scene.prefill) {
+                    result = "未执行末步应用，未预填文本。";
                 } else if (scene.copyText && !string.IsNullOrWhiteSpace(scene.recipe.text)) {
                     copyText = scene.recipe.text;
                     result = "已复制文本。确认目标位置后按 Ctrl + V 粘贴。";
@@ -379,7 +385,7 @@ namespace OrbitRing
                 if (pending.Count != 0) result = "已请求打开，未能确认第 " + string.Join("、", pending) + " 步的窗口。"
                     + (copyText != null || scene.prefill ? "  " + result : "  ·  " + scene.recipe.name);
                 if (recovery.Skipped.Count != 0) result = "第 " + string.Join("、", recovery.Skipped) +
-                    " 步失败，已跳过。  " + (scene.prefill && launched == null ? "未预填文本。" : result);
+                    " 步失败，已跳过。  " + result;
                 if (graph.Omitted.Count > 0) result = "条件未满足，跳过第 " + string.Join("、", graph.Omitted) + " 步。 " + result;
             } catch (OperationCanceledException) {
                 result = recovery.StoppedAt != null ? "第 " + recovery.StoppedAt.Number + " 步失败，场景已停止。" :
@@ -390,7 +396,7 @@ namespace OrbitRing
                 foreach (var script in prepared.Values) script.Dispose();
                 launched?.Dispose(); workflow.Dispose(); workflow = null; runningScene = null; checking = false;
                 if (!Exiting && (page == Page.Scenes || page == Page.Scripts)) Render();
-                if (copyText != null) CopyValue(copyText, result);
+                if (copyText != null && !token.IsCancellationRequested && !Exiting) CopyValue(copyText, result);
                 else if (result != null) Note(result);
             }
         }

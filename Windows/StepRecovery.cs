@@ -87,7 +87,10 @@ namespace OrbitRing
                 catch (Exception ex) {
                     token.ThrowIfCancellationRequested();
                     var failure = new StepFailure(index, step, name, ex, clock.ElapsedMilliseconds, attempt);
-                    if (step.failure == FailureMode.Retry && remaining > 0) {
+                    var policy = RustCore.Enabled
+                        ? (FailureMode)RustCore.Decision(RustCore.ConfigOp.FailurePolicy, (int)step.failure, remaining)
+                        : step.failure == FailureMode.Retry && remaining == 0 ? FailureMode.Ask : step.failure;
+                    if (policy == FailureMode.Retry) {
                         remaining--;
                         await Task.Delay(500, token);
                         continue;
@@ -96,9 +99,9 @@ namespace OrbitRing
                     try {
                         token.ThrowIfCancellationRequested();
                         if (stopped) throw new OperationCanceledException();
-                        var choice = step.failure == FailureMode.Continue ? FailureChoice.Skip : prompt(failure);
+                        var choice = policy == FailureMode.Continue ? FailureChoice.Skip : prompt(failure);
                         token.ThrowIfCancellationRequested();
-                        if (step.failure == FailureMode.Stop) choice = FailureChoice.Stop;
+                        if (policy == FailureMode.Stop) choice = FailureChoice.Stop;
                         if (choice == FailureChoice.Retry) continue;
                         if (choice == FailureChoice.Skip) {
                             Skipped.Add(index + 1);

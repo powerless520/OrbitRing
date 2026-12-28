@@ -7,6 +7,7 @@ import AppKit
     private var zoom: CGFloat = 1
     private let controls = NSVisualEffectView()
     private let guide = WindowGuide()
+    private var copyTask: Task<Void, Never>?
 
     init(image: CGImage, screen: NSScreen) {
         source = image
@@ -89,7 +90,17 @@ import AppKit
     @objc private func enlarge() { zoomBy(1.25) }
     @objc private func closePin() { close() }
     @objc private func copyPin() {
-        guide.notice(CaptureFeedback.copyImage(source) ? "贴图已复制" : "复制失败，请重试")
+        guard copyTask == nil else { return }
+        copyTask = Task {
+            defer { copyTask = nil }
+            let copied = await CaptureFeedback.copyImage(source)
+            if isVisible { guide.notice(copied ? "贴图已复制" : "未复制，请重试") }
+        }
+    }
+
+    override func close() {
+        copyTask?.cancel()
+        super.close()
     }
 }
 

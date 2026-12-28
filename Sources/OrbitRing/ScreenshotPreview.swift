@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -8,27 +9,37 @@ enum CaptureFeedback {
     case recent
     case preview(CGImage, String, Bool)
 
-    @MainActor static func copyImage(_ image: CGImage) -> Bool {
-        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return false }
-        return copyPNG(data)
+    // Encode immutable pixels with ImageIO away from AppKit. Plain captures already have PNG data.
+    static func encodePNG(_ image: CGImage) throws -> Data {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)
+        else { throw CocoaError(.fileWriteUnknown) }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
+        return data as Data
     }
 
-    @MainActor static func save(_ image: CGImage) throws -> URL? {
+    @MainActor static func copyImage(_ image: CGImage, board: NSPasteboard = .general) async -> Bool {
+        let previous = board.changeCount
+        let data = await Task.detached(priority: .userInitiated) { try? encodePNG(image) }.value
+        guard !Task.isCancelled, let data, previous == board.changeCount else { return false }
+        return copyPNG(data, board: board)
+    }
+
+    @MainActor static func save(_ image: CGImage) async throws -> URL? {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = "截图.png"
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        try data.write(to: url, options: .atomic)
+        try await Task.detached(priority: .userInitiated) {
+            try encodePNG(image).write(to: url, options: .atomic)
+        }.value
         return url
     }
 
-    @MainActor static func copyPNG(_ data: Data) -> Bool {
+    @MainActor static func copyPNG(_ data: Data, board: NSPasteboard = .general) -> Bool {
         let item = NSPasteboardItem()
         guard item.setData(data, forType: .png) else { return false }
-        let board = NSPasteboard.general
         board.clearContents()
         return board.writeObjects([item])
     }
@@ -114,11 +125,13 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
         case .recognize, .translate: recognize(image, translateImmediately: command == .translate)
         case .saveAs:
             NSApp.activate(ignoringOtherApps: true)
-            do {
-                if let url = try CaptureFeedback.save(image) { guide.notice("已保存 · " + url.lastPathComponent) }
-            } catch {
-                guide.notice("保存失败，已打开标注窗口，可重新保存")
-                edit(image)
+            Task {
+                do {
+                    if let url = try await CaptureFeedback.save(image) { guide.notice("已保存 · " + url.lastPathComponent) }
+                } catch {
+                    guide.notice("保存失败，已打开标注窗口，可重新保存")
+                    edit(image)
+                }
             }
         case .recent, .copy: break // Handled by ActionRunner before image processing.
         }

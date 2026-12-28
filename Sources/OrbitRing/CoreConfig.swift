@@ -7,10 +7,26 @@ enum CoreConfig {
     enum Operation: UInt32 {
         case importMac = 2, exportPortable, uniqueName, readPlugin, encodePlugin, planCommand
         case readScene = 8, encodeScene, sceneName
+        case matches = 11, deliver, failurePolicy, parallelEnd
     }
 
-    // Older ABI v4 archives do not implement scene operations. Probe once with
-    // known input, never fall back because an actual user document was rejected.
+    // Probe the workflow limits as well as the new decisions before reading user data.
+    static var supportsAutomation: Bool {
+        let state = OrbitWorkflow(count: 32, index: 3, phase: 0, waited_ms: 90_000)
+        let next = orbit_v1_workflow(state, 0, 3, 30_000)
+        return next.phase == 2 && next.waited_ms == 120_000 &&
+            (try? decision(.matches, [2, false, "", ""])) == 1 &&
+            (try? decision(.deliver, [1, 1])) == 0 &&
+            (try? decision(.failurePolicy, [3, 0])) == 2 &&
+            (try? decision(.parallelEnd, [2, false, 32])) == 31
+    }
+
+    static func decision(_ op: Operation, _ args: [Any]) throws -> Int {
+        let bytes = try transform(op, JSONSerialization.data(withJSONObject: args))
+        guard let n = Int(String(decoding: bytes, as: UTF8.self)) else { throw PluginManifest.Issue.step }
+        return n
+    }
+
     static let supportsScenes = GestureEngine.rust &&
         (try? transform(.sceneName, Data(#"["A","a"]"#.utf8))) == Data("A (2)".utf8)
 
@@ -19,6 +35,7 @@ enum CoreConfig {
         let plugin: Bool
         let capacity: Int
         switch operation {
+        case .matches, .deliver, .failurePolicy, .parallelEnd: capacity = 2; plugin = false
         case .uniqueName, .sceneName: capacity = 512; plugin = false
         case .readScene, .encodeScene: capacity = PluginManifest.limit; plugin = false
         case .importMac, .exportPortable: capacity = ProfileArchive.limit; plugin = false

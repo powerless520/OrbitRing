@@ -29,7 +29,11 @@ uint32_t orbit_abi_version(void);
 // -10 metadata, -11 command, -12 step, -13 duration, -14 unavailable.
 // Optional v4 extension: 8 read scene v1, 9 encode scene v1, 10 unique scene name.
 // -20 name, -21 text, -22 step count, -23 wait budget or trailing wait,
-// -31..-38 invalid step 1..8. Probe 10 with ["A","a"] before enabling 8..10.
+// -31..-62 invalid step 1..32. Workflow limits: 32 steps, 30000 ms each, 120000 total.
+// Local automation (JSON tuples in, ASCII decimal out):
+// 11 [condition,ok,output,pattern] -> run; 12 [successes,failures] -> allow delivery;
+// 13 [failure policy,retries left] -> effective policy; 14 [mode,prefill,count] -> parallel end.
+// Probe before using the library for any real settings. Older v4 libraries lack these operations.
 // Returns length (capacity 0 queries it), or -1 invalid, -2 unsupported,
 // -3 too large, -4 insufficient space. Failures never write partial data.
 int32_t orbit_v1_config(uint32_t op, const uint8_t *input, uint32_t len,

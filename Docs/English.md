@@ -164,7 +164,9 @@ The Mac 3.1 development build keeps the previous wheel settings locally. If the 
 
 Mac v2.5.3 and the 3.1 development build save settings separately. The older app reads a compatible snapshot, so later edits do not sync between versions. For unsupported triggers, the snapshot uses Option with listening paused.
 
-Windows keeps the previous settings in `%LOCALAPPDATA%\OrbitRing\settings.json.bak`. If the main file is missing or damaged, OrbitRing can offer to restore a backup at startup. If no backup works, you can reset damaged settings. Choose **否** to quit without modifying files. Recovery preserves unreadable files with a `.corrupt-` marker.
+When you upgrade, Mac stores wheels under v13 and Windows imports `settings.json` into `settings-v2.json`. Older builds keep a separate snapshot. If an early preview stored conditional actions in that snapshot, migration archives the original and removes incompatible actions from the old copy. Do not restore a preview archive into an older build.
+
+Windows keeps the previous settings in `%LOCALAPPDATA%\OrbitRing\settings-v2.json.bak`. If the main file is missing or damaged, OrbitRing can offer to restore a backup at startup. If no backup works, you can reset damaged settings. Choose **否** to quit without modifying files. Recovery preserves unreadable files with a `.corrupt-` marker.
 
 ## Privacy
 

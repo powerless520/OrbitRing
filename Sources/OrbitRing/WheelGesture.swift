@@ -7,7 +7,8 @@ enum GestureEngine {
     #if canImport(OrbitCore)
     static let rust = ProcessInfo.processInfo.environment["ORBITRING_ENGINE"] != "native" &&
         orbit_abi_version() == 4 && MemoryLayout<OrbitWorkflow>.stride == 16 &&
-        MemoryLayout<OrbitState>.stride == 56 && MemoryLayout<OrbitInput>.stride == 64
+        MemoryLayout<OrbitState>.stride == 56 && MemoryLayout<OrbitInput>.stride == 64 &&
+        CoreConfig.supportsAutomation
 
     static let empty = OrbitState(last_ms: 0, open_ms: -1, root: -1, branch: -1, leaf: -1, returned: 0,
                                   anchor_x: 0, anchor_y: 0, turned: 0)

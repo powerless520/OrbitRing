@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod automation;
 mod geometry;
 mod gesture;
 pub mod plugin;

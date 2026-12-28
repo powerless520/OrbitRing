@@ -95,8 +95,8 @@ namespace OrbitRing
 
         private bool Start()
         {
-            string path = Path.Combine(directory, "settings.json");
-            settings = SettingsWriter.LoadFile(path, message =>
+            string path = Path.Combine(directory, SettingsWriter.CurrentFile);
+            settings = SettingsWriter.Open(directory, message =>
                 MessageBox.Show(message, "OrbitRing · 恢复设置", MessageBoxButton.YesNo,
                     MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
             if (settings == null) return false;

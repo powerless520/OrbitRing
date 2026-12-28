@@ -544,6 +544,75 @@ internal static class Tests
         Invalid(scene.recipe.Validate);
     }
 
+    private static void CheckAutomationSafety()
+    {
+        var source = new PluginStep { kind = "script", node = Guid.NewGuid().ToString() };
+        using var fixture = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes("Shared/Fixtures/automation.json"));
+        foreach (var row in fixture.RootElement.EnumerateArray()) {
+            var step = new PluginStep { kind = "script", after = source.node,
+                condition = (StepCondition)row.GetProperty("condition").GetInt32(),
+                match = row.GetProperty("pattern").GetString() };
+            var graph = new StepGraph();
+            graph.Record(source, row.GetProperty("ok").GetBoolean(), row.GetProperty("output").GetString());
+            Check(graph.Allows(step, 1, out _) == row.GetProperty("run").GetBoolean(), "shared condition " + row);
+        }
+        foreach (var orphan in new[] { new PluginStep { condition = StepCondition.Failed },
+            new PluginStep { match = "missing" }, new PluginStep { passOutput = true } }) {
+            Invalid(() => StepGraph.Validate(new[] { orphan }));
+            Invalid(() => new StepGraph().Allows(orphan, 0, out _));
+        }
+        var result = new StepGraph();
+        Check(!result.CanDeliver, "empty run blocks delivery");
+        result.Record(source, true, "ok");
+        Check(result.CanDeliver, "successful actions permit delivery");
+        result.Record(source, false, "stale");
+        var onFailure = new PluginStep { after = source.node, condition = StepCondition.Failed, passOutput = true };
+        Check(result.Allows(onFailure, 1, out var input) && input == "", "no stale upstream data");
+        result.Record(onFailure, true, "");
+        Check(!result.CanDeliver, "recovery branch cannot overwrite clipboard");
+    }
+
+    private static void CheckSettingsMigration()
+    {
+        foreach (bool preview in new[] { false, true }) {
+            var directory = Path.Combine(Path.GetTempPath(), "orbit-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try {
+                string legacy = Path.Combine(directory, "settings.json");
+                string current = Path.Combine(directory, SettingsWriter.CurrentFile);
+                var settings = new Settings { size = 375 };
+                var scene = new Scene { recipe = SceneRecipe.Templates()[0] };
+                if (preview) scene.recipe.steps[1].disabled = true;
+                settings.scenes.Add(scene);
+                settings.Active.actions[0] = new Sector("scene", scene.recipe.name, scene.id);
+                if (preview) settings.Active.actions[1] = new Sector(LocalScript.Reference, "script", Guid.NewGuid().ToString());
+                var bytes = Json.Write(settings);
+                File.WriteAllBytes(legacy, bytes);
+                File.WriteAllBytes(legacy + ".bak", bytes);
+                var migrated = SettingsWriter.Open(directory, _ => throw new Exception("unexpected recovery"));
+                Check(migrated.scenes.Single().recipe.steps[1].disabled == preview, "preserve preview state");
+                migrated.scenes[0].recipe.steps[1].disabled = true;
+                migrated.size = 401;
+                SettingsWriter.SaveFile(current, migrated);
+                foreach (string path in new[] { legacy, legacy + ".bak" }) {
+                    if (!preview) Check(File.ReadAllBytes(path).SequenceEqual(bytes), "keep legacy settings unchanged");
+                    else {
+                        var safe = Settings.Load(File.ReadAllBytes(path));
+                        Check(safe.scenes.Count == 0 && safe.Active.actions.Take(2).All(s => s.kind == "unassigned"), "rollback safe");
+                        var saved = Directory.GetFiles(directory, Path.GetFileName(path) + ".pre-automation-*").Single();
+                        Check(File.ReadAllBytes(saved).SequenceEqual(bytes), "archive original preview before replacing");
+                    }
+                }
+                File.WriteAllText(legacy, "{");
+                var reload = SettingsWriter.Open(directory, _ => false);
+                Check(reload.size == 401 && reload.scenes[0].recipe.steps[1].disabled, "never reimport old settings");
+                File.WriteAllText(current, "{");
+                Check(SettingsWriter.Open(directory, _ => false) == null, "decline v2 recovery");
+                Check(SettingsWriter.Open(directory, _ => true).size == 375, "v2 backup takes priority");
+            } finally { Directory.Delete(directory, true); }
+        }
+    }
+
     public static int Main(string[] args)
     {
         string engine = RustCore.Enabled ? "rust" : "native";
@@ -583,6 +652,8 @@ internal static class Tests
         CheckLongPlans().GetAwaiter().GetResult();
         CheckStepRecovery().GetAwaiter().GetResult();
         CheckAutomation().GetAwaiter().GetResult();
+        CheckAutomationSafety();
+        CheckSettingsMigration();
         CheckLocalScripts().GetAwaiter().GetResult();
         SharedSceneTests.Run();
         CheckImports();

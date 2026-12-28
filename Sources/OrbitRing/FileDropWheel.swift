@@ -21,13 +21,32 @@ enum DropCommand: String, CaseIterable {
     // Validate the entire batch before touching anything. No overwrite, no moving a folder into itself.
     static func destinations(_ files: [URL], folder: URL) throws -> [URL] {
         let parent = folder.standardizedFileURL.resolvingSymlinksInPath()
+        let manager = FileManager.default
+        var directory: ObjCBool = false
+        guard manager.fileExists(atPath: parent.path, isDirectory: &directory), directory.boolValue else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let sources = try files.map { file -> URL in
+            guard file.isFileURL, manager.fileExists(atPath: file.path) else {
+                throw WorkflowFailure("找不到「\(file.lastPathComponent)」，请重新选择文件。")
+            }
+            return file.standardizedFileURL.resolvingSymlinksInPath()
+        }
+        let paths = Set(sources.map(\.path))
         var names = Set<String>()
-        return try files.map { file in
+        return try zip(files, sources).map { file, resolved in
             let source = file.standardizedFileURL
             let dest = parent.appendingPathComponent(source.lastPathComponent)
             guard source.path != "/", names.insert(source.lastPathComponent.lowercased()).inserted,
                   !FileManager.default.fileExists(atPath: dest.path) else { throw CocoaError(.fileWriteFileExists) }
-            let real = source.resolvingSymlinksInPath().path
+            var ancestor = resolved.deletingLastPathComponent()
+            while ancestor.path != "/" {
+                guard !paths.contains(ancestor.path) else {
+                    throw WorkflowFailure("同时选择了文件夹和其中的项目，请只选择外层文件夹。")
+                }
+                ancestor.deleteLastPathComponent()
+            }
+            let real = resolved.path
             guard parent.path != real, !parent.path.hasPrefix(real + "/") else {
                 throw CocoaError(.fileWriteInvalidFileName)
             }
@@ -90,7 +109,10 @@ enum DropCommand: String, CaseIterable {
                             done += 1
                         }
                         return "已完成 \(done) 项 · \(directory.lastPathComponent)"
-                    } catch { return "已完成 \(done)/\(files.count) 项，已停止。\(error.localizedDescription)" }
+                    } catch {
+                        let remaining = files.dropFirst(done).prefix(3).map(\.lastPathComponent).joined(separator: "、")
+                        return "已完成 \(done)/\(files.count) 项，未处理「\(remaining)」。\(error.localizedDescription)"
+                    }
                 }.value
                 notice(message)
             }
