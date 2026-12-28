@@ -77,7 +77,7 @@ namespace OrbitRing
 
         internal enum ConfigOp : uint {
             ImportWindows = 1, ExportPortable = 3, UniqueName = 4, ReadPlugin = 5, EncodePlugin = 6, PlanCommand = 7,
-            ReadScene = 8, EncodeScene = 9, SceneName = 10, SearchRank = 11
+            ReadScene = 8, EncodeScene = 9, SceneName = 10, SearchRank = 11, PlanScene = 12
         }
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
@@ -89,8 +89,8 @@ namespace OrbitRing
         {
             if (input == null || input.Length == 0) throw new InvalidDataException("方案内容为空。");
             bool plugin = op == ConfigOp.ReadPlugin || op == ConfigOp.EncodePlugin || op == ConfigOp.PlanCommand;
-            bool scene = op == ConfigOp.ReadScene || op == ConfigOp.EncodeScene || op == ConfigOp.SceneName;
-            int capacity = op == ConfigOp.UniqueName || op == ConfigOp.SceneName || op == ConfigOp.SearchRank ? 512 :
+            bool scene = op == ConfigOp.ReadScene || op == ConfigOp.EncodeScene || op == ConfigOp.SceneName || op == ConfigOp.PlanScene;
+            int capacity = op == ConfigOp.UniqueName || op == ConfigOp.SceneName || op == ConfigOp.SearchRank || op == ConfigOp.PlanScene ? 512 :
                 plugin || scene ? Plugin.Limit : Archive.Limit;
             var output = validateOnly ? Array.Empty<byte>() : new byte[capacity];
             int count = Transform(op, input, (uint)input.Length, output, (uint)output.Length);
@@ -135,6 +135,14 @@ namespace OrbitRing
         public static readonly bool Enabled = Probe();
         // Older v4 DLLs reject unknown operations. Decide once, before accepting user input.
         internal static readonly bool SupportsScenes = Enabled && ProbeScenes();
+
+        internal static readonly bool SupportsPlan = SupportsScenes && ProbePlan();
+
+        private static bool ProbePlan()
+        {
+            try { return Encoding.UTF8.GetString(Config(ConfigOp.PlanScene, Encoding.UTF8.GetBytes("[0,-1]"))) == "[-2]"; }
+            catch (InvalidDataException) { return false; }
+        }
 
         private static bool ProbeScenes()
         {

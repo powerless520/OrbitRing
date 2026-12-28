@@ -82,6 +82,7 @@ struct RingView: View {
     var crossing = false
     var previewHeld = false
     var highlight: WheelHighlight?
+    var projectName: String?
     var dragTarget: Int?
     var select: ((Int) -> Void)?
     @State private var hovered: Int?
@@ -105,6 +106,12 @@ struct RingView: View {
         }
     }
 
+    @State private var sessionHint: (String, String)?
+    private var sessionTarget: String? {
+        guard mode == .live, let item = pointedItem?.primaryAction ?? pointedItem, item.kind == .layoutRef, ProjectCommand.parse(item.target) != nil else { return nil }
+        return item.target
+    }
+
     private var instruction: String {
         guard let item = pointedItem else { return "取消" }
         if item.kind == .unassigned { return "待配置" }
@@ -113,6 +120,9 @@ struct RingView: View {
             return GestureEngine.rust && config.gestures.continuous ? "转弯或停留" : "悬停展开"
         }
         if mode == .preview { return previewHeld ? "松开体验" : "点击体验" }
+        if let target = sessionTarget {
+            return sessionHint?.0 == target ? sessionHint?.1 ?? "待确认" : "检查中"
+        }
         if item.kind == .textTools { return "松开预览" }
         return "松开执行"
     }
@@ -142,6 +152,11 @@ struct RingView: View {
                 .allowsHitTesting(false)
         }
         .frame(width: size, height: size)
+        .task(id: sessionTarget) {
+            sessionHint = nil
+            guard let target = sessionTarget, !Task.isCancelled else { return }
+            sessionHint = (target, ProjectWindows.shared.hint(target) ?? "待确认")
+        }
         .animation(reduceMotion ? nil : mode == .editor
                    ? .spring(response: min(config.look.duration + 0.05, 0.22), dampingFraction: 0.81)
                    : .easeOut(duration: 0.075), value: active)
@@ -261,6 +276,12 @@ struct RingView: View {
                         .lineLimit(1).minimumScaleFactor(0.55).frame(width: size * 0.25)
                         .font(.system(size: size * 0.026, weight: .bold, design: .rounded))
                         .foregroundStyle(paint.centerDetail)
+                } else if let projectName {
+                    Text(projectName).font(.system(size: max(11, size * 0.043), weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.72).truncationMode(.middle).frame(width: size * 0.255)
+                    Text(pointedItem?.displayName ?? "项目轮盘")
+                        .font(.system(size: max(10, size * 0.031), weight: .medium))
+                        .foregroundStyle(paint.centerDetail)
                 } else if crossing {
                     Text("滑向外圈")
                         .font(.system(size: max(11, size * 0.039), weight: .semibold))
@@ -271,7 +292,7 @@ struct RingView: View {
                     Text(primary.displayName)
                         .font(.system(size: max(11, size * 0.039), weight: .semibold))
                         .lineLimit(1).minimumScaleFactor(0.8).frame(width: size * 0.25)
-                    Text(!item.hasSubmenu ? "松开执行" : branch == nil ? "停留展开" : "滑向外圈")
+                    Text(sessionTarget != nil ? instruction : !item.hasSubmenu ? "松开执行" : branch == nil ? "停留展开" : "滑向外圈")
                         .font(.system(size: max(10, size * 0.031), weight: .medium))
                         .foregroundStyle(paint.centerDetail)
                 } else {

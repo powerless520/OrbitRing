@@ -199,6 +199,8 @@ namespace OrbitRing
             DockPanel.SetDock(share, Dock.Bottom); side.Children.Add(share);
             DockItem(side, Gap(Line(Button("粘贴并预览", PasteImport, false, 102),
                 Gap(Button("导入文件", Import, false, 100), 0, 8)), 10), Dock.Bottom);
+            DockItem(side, Gap(Line(Button("导入场景包", () => PackFile(false), false, 102),
+                Gap(Button("导出场景包", () => PackFile(true), false, 100), 0, 8)), 10), Dock.Bottom);
             if (imports.CanUndo) DockItem(side, Gap(Button("撤销上次导入", UndoImport, false, 210), 8), Dock.Bottom);
             var list = new StackPanel();
             foreach (var profile in model.profiles) {

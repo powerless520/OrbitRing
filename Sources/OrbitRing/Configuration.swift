@@ -108,6 +108,8 @@ struct Configuration: Codable, Equatable {
     }
 
     var quickFlick = false
+    // Absent on older installations. Never exported with a wheel.
+    var boundaryDegrees: Int?
     private var gestureSettings: GestureSettings?
     var gestures: GestureSettings {
         get { gestureSettings ?? GestureSettings() }
@@ -213,6 +215,7 @@ struct Configuration: Codable, Equatable {
         config.volume = min(1, max(0, config.volume))
         config.look.normalize()
         config.gestures.normalize()
+        if let value = config.boundaryDegrees, !GesturePractice.thresholds.contains(value) { config.boundaryDegrees = nil }
         return config
     }
 

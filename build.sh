@@ -29,6 +29,8 @@ cp Resources/Info.plist "$app/Contents/Info.plist"
 cp Resources/OrbitRing.icns Resources/OrbitRingMark.png \
     Resources/OrbitRingTemplate{,@2x}.png "$app/Contents/Resources/"
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
+mkdir -p "$app/Contents/Resources/Scenes"
+cp Windows/Examples/Scenes/*.json "$app/Contents/Resources/Scenes/"
 install -m 755 "$bin/OrbitRing" "$app/Contents/MacOS/OrbitRing"
 codesign --force --sign - --identifier com.cyrusidea.OrbitRing "$app"
 codesign --verify --strict --all-architectures "$app"

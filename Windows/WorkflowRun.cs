@@ -47,7 +47,7 @@ namespace OrbitRing
         }
 
         private async Task<string> ExecuteWorkflow(Window owner, WorkflowDraft draft, int? only,
-            string temporaryApp, bool checkOnly, Action<string> report, IntPtr original = default)
+            string temporaryApp, bool checkOnly, Action<string> report, IntPtr original = default, Action completed = null)
         {
             if (PluginRunning) throw new InvalidOperationException("已有工作流在运行。");
             var steps = draft.Current.steps;
@@ -118,8 +118,7 @@ namespace OrbitRing
                     }
                     bool active;
                     if (action.kind == "projectApp") {
-                        var argument = "\"" + project.TrimEnd('\\') + (project.EndsWith("\\") && project.Length == 3 ? "\\\\" : "") + "\"";
-                        active = await Native.Launch(Native.DesktopApp(action.target, argument), token);
+                        active = await Native.Launch(Native.ProjectEditor(action.target, project), token);
                     } else if (action.kind == "projectTerminal") {
                         active = await Native.Launch(Terminal.StartInfo(terminal, project, IntPtr.Zero), token, terminal: true);
                     } else if (action.kind == "projectFolder") {
@@ -159,6 +158,8 @@ namespace OrbitRing
                     throw new WorkflowIssue(Summary() + "\n\n" + ex.Message, new[] { position }, true);
                 }
                 if (steps[position].kind == "wait") states[position] = "已完成";
+                token.ThrowIfCancellationRequested();
+                if (!only.HasValue && recovery.Skipped.Count == 0 && graph.Omitted.Count == 0) completed?.Invoke();
                 return Summary() + "\n" + (only.HasValue ? "单步试运行结束。" : recovery.Skipped.Count == 0 ?
                     "工作流已完成。" : "工作流结束，第 " + string.Join("、", recovery.Skipped) + " 步失败，已跳过。") +
                     (output.Count == 0 ? "" : "\n\n" + string.Join("\n", output));

@@ -88,6 +88,8 @@ namespace OrbitRing
             bool pinned = Native.IsTopmost(original);
             var catalog = SearchEntry.Actions(settings, profile).Select(a =>
                 SearchEntry.ActionRow(a, pinned, () => run(a))).ToList();
+            foreach (var item in DesktopLayouts.Commands)
+                catalog.Add(new SearchEntry("actions", item.name, "组合布局", () => run(item)));
             foreach (var page in new[] { "偏好设置", "轮盘编辑", "轮盘方案", "场景", "脚本管理", "插件", "效率工具" })
                 catalog.Add(new SearchEntry("actions", page, "OrbitRing", () => navigate(page),
                     page == "脚本管理" ? "本机脚本 脚本库 script" : ""));

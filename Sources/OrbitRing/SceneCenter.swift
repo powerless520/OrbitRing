@@ -57,6 +57,7 @@ private struct SceneSteps: View {
             case .directory: Button("编辑目录") { fix?(problem) }
             case .terminal: Button("终端设置") { fix?(problem) }
             case .permission: Button("开启辅助功能…") { fix?(problem) }
+            case .script: Button("脚本管理") { fix?(problem) }
             case .excluded: Button("编辑场景") { fix?(problem) }
             case .browser: EmptyView()
             }
@@ -171,7 +172,12 @@ struct SceneCenter: View {
                 }
                 Menu("从模板开始") {
                     ForEach(SceneRecipe.templates, id: \.name) { recipe in
-                        Button(recipe.name) { newDraft(recipe) }
+                        Button(recipe.name) { reviewTemplate(recipe) }
+                    }
+                    Menu("更多场景") {
+                        ForEach(SceneTools.examples, id: \.name) { recipe in
+                            Button(recipe.name) { reviewTemplate(recipe) }
+                        }
                     }
                 }
                 if let status = library.sceneStatus, library.running == status.scene.id.uuidString,
@@ -197,7 +203,7 @@ struct SceneCenter: View {
                     Text("选择模板后可以先看步骤，再决定是否保存。").foregroundStyle(Color.secondaryInk)
                     ForEach(SceneRecipe.templates, id: \.name) { recipe in
                         Button {
-                            newDraft(recipe)
+                            reviewTemplate(recipe)
                         } label: {
                             HStack {
                                 Text(recipe.name).fontWeight(.medium)
@@ -206,6 +212,11 @@ struct SceneCenter: View {
                             }.frame(width: 400)
                         }.buttonStyle(StudioButton())
                     }
+                    Menu("浏览更多场景模板…") {
+                        ForEach(SceneTools.examples, id: \.name) { recipe in
+                            Button(recipe.name) { reviewTemplate(recipe) }
+                        }
+                    }.frame(width: 400)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -273,6 +284,7 @@ struct SceneCenter: View {
                         case .application(let slot): bind(slot, scene: scene)
                         case .directory, .excluded: model.sceneDraft = scene
                         case .permission: SelectionReader.requestPermission()
+                        case .script: model.page = .scripts
                         case .terminal: model.openSettings(.files)
                         case .browser: break
                         }
@@ -305,6 +317,16 @@ struct SceneCenter: View {
                              primaryButton: .default(Text("绑定")) { model.bindScene(target) },
                              secondaryButton: .cancel(Text("取消")))
             }
+    }
+
+    private func reviewTemplate(_ recipe: SceneRecipe) {
+        let alert = NSAlert()
+        alert.messageText = recipe.name
+        let steps = recipe.steps.enumerated().map { "\($0.offset + 1). \($0.element.title)  \($0.element.value)" }
+        alert.informativeText = steps.joined(separator: "\n") + "\n\n" + SceneTools.guidance(recipe)
+        alert.addButton(withTitle: "编辑副本")
+        alert.addButton(withTitle: "取消")
+        if alert.runModal() == .alertFirstButtonReturn { newDraft(recipe) }
     }
 
     private func newDraft(_ recipe: SceneRecipe) {

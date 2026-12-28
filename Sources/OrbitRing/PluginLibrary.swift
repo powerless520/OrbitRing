@@ -92,6 +92,10 @@ final class PluginLibrary: ObservableObject {
         if editor != nil && savedDraft?.id == manifest.id { deleteDraft() }
     }
 
+    func appendReviewedProjects(_ entries: [InstalledPlugin]) {
+        if !entries.isEmpty { installed.append(contentsOf: entries) }
+    }
+
     func remove(_ id: String) {
         cancel()
         installed.removeAll { $0.id == id }
@@ -196,7 +200,10 @@ final class PluginLibrary: ObservableObject {
             let result: Result<String, Error>
             do {
                 let report = try await WorkflowExecution.run(draft, only: only, app: app, check: check,
-                                                              runner: runner, progress: progress)
+                    open: { try await runner.open($0) }, onCompleted: {
+                        guard defaults != nil, reference != "trial" else { return }
+                        LayoutLibrary.shared.afterWorkspace(draft, reference: reference)
+                    }, progress: progress)
                 result = .success(report)
             } catch { result = .failure(error) }
             running = nil

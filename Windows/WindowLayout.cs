@@ -54,6 +54,12 @@ namespace OrbitRing
                 int width = Math.Min(area.Width, size.Width), height = Math.Min(area.Height, size.Height);
                 return new Rectangle(area.Left + (area.Width - width) / 2, area.Top + (area.Height - height) / 2, width, height);
             }
+            if (op == "leftThird" || op == "rightThird" || op == "leftTwoThirds" || op == "rightTwoThirds") {
+                bool left = op == "leftThird" || op == "leftTwoThirds";
+                int units = op == "leftThird" || op == "rightTwoThirds" ? 1 : 2;
+                int edge = area.Left + (int)Math.Round(area.Width * units / 3.0);
+                return Rectangle.FromLTRB(left ? area.Left : edge, area.Top, left ? edge : area.Right, area.Bottom);
+            }
             int i = Array.IndexOf(Grid, op);
             if (i < 0) throw new InvalidOperationException("请重新选择窗口布局。");
             int x = area.Left + area.Width / 2, y = area.Top + area.Height / 2;

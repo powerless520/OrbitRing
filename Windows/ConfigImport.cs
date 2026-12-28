@@ -172,22 +172,38 @@ namespace OrbitRing
             if (previous != null && !after.SequenceEqual(Json.Write(model))) { previous = null; after = null; }
         }
 
-        public void Commit(ImportDraft draft)
+        public void Commit(ImportDraft draft) =>
+            SaveCopy(draft.Wheel, draft.Scene == null ? new Scene[0] : new[] { draft.Scene }, null);
+
+        public void CommitPack(ScenePack.Draft draft, bool applyTheme)
+        {
+            if (!draft.Before.SequenceEqual(Json.Write(model)))
+                throw new InvalidDataException("设置已改变，请重新预览场景包。");
+            SaveCopy(draft.Wheel, draft.Scenes, applyTheme ? draft.Theme : null, draft.Workflows);
+        }
+
+        private void SaveCopy(Profile wheel, IEnumerable<Scene> scenes, ThemeSpec theme, List<InstalledPlugin> workflows = null)
         {
             var before = model.Snapshot();
             var next = model.Snapshot();
-            if (draft.Scene != null) next.scenes.Add(draft.Scene);
-            else {
-                next.profiles.Add(draft.Wheel);
+            next.scenes.AddRange(scenes);
+            if (workflows != null) next.plugins.AddRange(workflows);
+            if (wheel != null) {
+                next.profiles.Add(wheel);
                 next.current = next.profiles.Count - 1;
             }
+            if (theme != null) next.look = theme.Copy();
             var bytes = Json.Write(next);
-            Settings.Load(bytes);
+            var loaded = Settings.Load(bytes);
+            if (workflows != null && workflows.Any(p => !loaded.plugins.Any(q => q.manifest.id == p.manifest.id)))
+                throw new InvalidDataException("无法验证项目工作流，请重新预览。");
             persist(next);
             previous = before;
             after = bytes;
-            if (draft.Scene != null) model.scenes.Add(draft.Scene);
-            else { model.profiles.Add(draft.Wheel); model.current = next.current; }
+            model.scenes.AddRange(scenes);
+            if (workflows != null) model.plugins.AddRange(workflows);
+            if (wheel != null) { model.profiles.Add(wheel); model.current = next.current; }
+            if (theme != null) model.look = theme.Copy();
         }
 
         public bool CanUndo => previous != null && after.SequenceEqual(Json.Write(model));
@@ -197,8 +213,10 @@ namespace OrbitRing
             if (!CanUndo) throw new InvalidDataException("导入后设置已改变，无法直接撤销。");
             persist(previous);
             model.scenes = previous.scenes;
+            model.plugins = previous.plugins;
             model.profiles = previous.profiles;
             model.current = previous.current;
+            model.look = previous.look;
             previous = null;
             after = null;
         }

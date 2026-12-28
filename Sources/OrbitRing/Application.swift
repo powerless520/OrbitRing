@@ -2,40 +2,6 @@ import AppKit
 import OSLog
 import SwiftUI
 
-// The field editor keeps its own UndoManager and keyboard shortcuts.
-final class StudioWindow: NSWindow {
-    let layoutID = UUID()
-    weak var wheelModel: AppModel?
-
-    override func sendEvent(_ event: NSEvent) {
-        // Only the frontmost welcome window sees this local event. Never install an extra event tap.
-        if event.type == .flagsChanged, isKeyWindow, attachedSheet == nil,
-           let model = wheelModel, model.canPracticeLocally(with: event.modifierFlags) {
-            model.preview(holdingTrigger: true)
-            return
-        }
-        super.sendEvent(event)
-    }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard isKeyWindow, attachedSheet == nil, !(firstResponder is NSTextView),
-              let editor = wheelModel, editor.acceptsWheelShortcuts, event.type == .keyDown else {
-            return super.performKeyEquivalent(with: event)
-        }
-        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        let key = event.charactersIgnoringModifiers?.lowercased()
-        if key == "z", modifiers == .command || modifiers == [.command, .shift] {
-            editor.restoreEdit(redo: modifiers.contains(.shift))
-            return true
-        }
-        if key == "d", modifiers == .command {
-            if !event.isARepeat { editor.duplicateAction() }
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-}
-
 @main
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
@@ -47,6 +13,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var pauseItem: NSMenuItem?
     private var pluginStop: NSMenuItem?
     private var profilesItem: NSMenuItem?
+    private let projectMenu = NSMenuItem(title: "项目轮盘", action: nil, keyEquivalent: "")
     private var frontRules: NSMenuItem?
     private struct RuleCommand {
         let bundle: String
@@ -234,6 +201,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         profiles.submenu = NSMenu()
         profilesItem = profiles
         menu.addItem(profiles)
+        projectMenu.submenu = NSMenu()
+        menu.addItem(projectMenu)
         let appRules = NSMenuItem(title: "当前应用", action: nil, keyEquivalent: "")
         appRules.submenu = NSMenu()
         frontRules = appRules
@@ -292,6 +261,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         profilesItem?.title = "默认轮盘 · \(model.config.profiles[model.config.defaultIndex].name)"
         profilesItem?.submenu = profiles
+        updateProjectMenu()
         updateFrontRules()
         pluginStop?.isHidden = model.plugins.running == nil
         pluginStop?.title = model.plugins.running == model.plugins.sceneStatus?.scene.id.uuidString ? "停止场景" : "停止工作流"
@@ -303,6 +273,61 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .needsPermission: pauseItem?.title = "启用全局快捷键…"
         case .needsAccessibility: pauseItem?.title = "启用鼠标触发…"
         case .reconnecting: pauseItem?.title = "重新连接…"
+        }
+    }
+
+    private func updateProjectMenu() {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let selected = model.projectWheel.selected
+        let options = ProjectWheel.choices(model.plugins.installed)
+        let active = options.first { $0 == selected }
+        projectMenu.title = "项目轮盘" + (selected == nil ? "" : " · " + (active?.name ?? "请重新选择"))
+        let normal = entry("使用原轮盘", #selector(selectProject(_:)))
+        normal.state = selected == nil ? .on : .off
+        menu.addItem(normal)
+        menu.addItem(.separator())
+        for project in options {
+            let sameName = options.filter { $0.name == project.name }.count > 1
+            let title = sameName ? project.command + " · " + project.link.directory : project.name
+            let item = entry(title, #selector(selectProject(_:)))
+            item.representedObject = project
+            item.toolTip = project.link.directory + "\n" + project.command
+            item.state = active == project ? .on : .off
+            menu.addItem(item)
+        }
+        if options.isEmpty {
+            let empty = menu.addItem(withTitle: "请创建并启用项目工作区", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+        }
+        menu.addItem(.separator())
+        let edit = entry("设置当前项目文档…", #selector(editProjectDocument))
+        edit.isEnabled = active != nil
+        menu.addItem(edit)
+        menu.addItem(entry("管理项目工作区…", #selector(showPlugins)))
+        projectMenu.submenu = menu
+    }
+
+    @objc private func selectProject(_ sender: NSMenuItem) {
+        model.selectProject(sender.representedObject as? ProjectWheel)
+    }
+
+    @objc private func editProjectDocument() {
+        guard let project = model.projectWheel.selected, project.isCurrent(model.plugins.installed) else { return }
+        let alert = NSAlert()
+        alert.messageText = "项目文档 · " + project.name
+        alert.informativeText = project.link.directory + "\n地址仅存本机。清空后，文档方向保留为「待配置」。"
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 420, height: 26))
+        field.placeholderString = "https://…"
+        field.stringValue = model.projectWheel.document(project)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "保存")
+        alert.addButton(withTitle: "取消")
+        alert.window.initialFirstResponder = field
+        NSApp.activate(ignoringOtherApps: true)
+        while alert.runModal() == .alertFirstButtonReturn {
+            do { try model.projectWheel.save(field.stringValue, for: project); break }
+            catch { alert.informativeText = error.localizedDescription }
         }
     }
 
@@ -382,9 +407,13 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard let self, studio?.attachedSheet == nil, model.canOpenSearch else { return }
             let front = NSWorkspace.shared.frontmostApplication
             let studioID = (NSApp.keyWindow as? StudioWindow)?.layoutID
-            let catalog = SearchItem.catalog(profile: model.config.profile(for: front?.bundleIdentifier),
+            var catalog = SearchItem.catalog(profile: model.config.profile(for: front?.bundleIdentifier),
                                              scenes: model.config.scenes, plugins: model.plugins.installed,
                                              favorites: model.tools.favorites.urls)
+            catalog += LayoutLibrary.shared.commands.map { action in
+                SearchItem("layoutGroup:" + action.target, action.name, detail: "组合布局", icon: action.displaySymbol,
+                           destination: .action(action))
+            }
             model.beginSearch()
             let panel = ToolPanel(point: NSEvent.mouseLocation, title: "超级搜索",
                                   size: CGSize(width: 620, height: 490), closed: { [weak self] in

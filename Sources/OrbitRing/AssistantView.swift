@@ -67,12 +67,19 @@ struct AssistantView: View {
                 .padding(26).frame(width: 480).frame(maxHeight: .infinity).background(Color.faint)
             Color.line.frame(width: 1)
             VStack(alignment: .leading, spacing: 15) {
-                Text("预览 AI 返回的配置").font(.system(size: 19, weight: .bold))
-                Text("把提示词粘贴到常用的 AI 对话。入门练习直接看回答即可，生成的 JSON 或导入链接可以在这里预览。")
+                Text("本地草稿与导入预览").font(.system(size: 19, weight: .bold))
+                Text("输入中文步骤，例如「\(SceneTools.example)」。也可粘贴 AI 返回的 JSON 或导入链接。")
                     .foregroundStyle(Color.secondaryInk).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                 TextEditor(text: $source).font(.system(size: 12, design: .monospaced)).padding(8)
                     .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.line))
-                    .accessibilityLabel("场景、轮盘 JSON 或链接")
+                    .accessibilityLabel("中文步骤、场景、轮盘 JSON 或链接")
+                Button("从中文步骤生成场景 · 仅本机") {
+                    do {
+                        let recipe = try SceneTools.draft(source)
+                        model.pendingImport = try PortableImport.preview(String(decoding: recipe.encoded(), as: UTF8.self), config: model.config)
+                        message = ""
+                    } catch { problem = error.localizedDescription }
+                }.buttonStyle(.link).disabled(source.isEmpty)
                 HStack {
                     Button("粘贴并预览") {
                         preview(NSPasteboard.general.string(forType: .string) ?? "")

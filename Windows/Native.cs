@@ -106,6 +106,11 @@ namespace OrbitRing
         {
             uint pid;
             if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out pid) == 0 || pid == 0) return null;
+            return ExecutableForProcess(pid);
+        }
+
+        private static string ExecutableForProcess(uint pid)
+        {
             const uint QueryLimitedInformation = 0x1000;
             IntPtr process = OpenProcess(QueryLimitedInformation, false, pid);
             if (process == IntPtr.Zero) return null;
@@ -171,6 +176,12 @@ namespace OrbitRing
             throw new InvalidOperationException("没有找到默认浏览器。请在 Windows 中设置默认浏览器，或改用「打开应用」。");
         }
 
+
+        internal static ProcessStartInfo ProjectEditor(string path, string project)
+        {
+            var argument = "\"" + project.TrimEnd('\\') + (project.EndsWith("\\") && project.Length == 3 ? "\\\\" : "") + "\"";
+            return DesktopApp(path, argument);
+        }
 
         internal static ProcessStartInfo DesktopApp(string path, string arguments = "")
         {
@@ -401,6 +412,9 @@ namespace OrbitRing
         private readonly Stopwatch watch = new Stopwatch();
         private Overlay overlay;
         private Profile heldProfile;
+        internal ProjectWheelSelection Projects;
+        internal Action<ProjectWheelSelection.Press, Sector, IntPtr> ProjectFinished;
+        private ProjectWheelSelection.Press heldProject;
         private Point origin;
         private Rectangle work;
         private double scale, clearance, factor;
@@ -434,6 +448,8 @@ namespace OrbitRing
         private readonly Stopwatch probeWatch = new Stopwatch();
         private string probeProblem;
         internal bool Diagnosing => probe != null;
+        internal string ListenerStatus => settings.paused || !timer.IsEnabled ? "已暂停" :
+            TriggerBinding.IsMouse(configured) && buttonHook == IntPtr.Zero ? "鼠标监听未连接" : "正在监听";
 
         internal void Diagnose(Action<string> result)
         {
@@ -579,7 +595,7 @@ namespace OrbitRing
                 ReleaseButton();
                 timer.Stop();
                 ReleaseHooks();
-                held = false; heldProfile = null;
+                held = false; heldProfile = null; heldProject = null;
                 var active = overlay;
                 overlay = null;
                 active?.Complete(false);
@@ -611,23 +627,32 @@ namespace OrbitRing
             scale = Native.Scale(origin.X, origin.Y);
             clearance = Math.Min(Math.Min(origin.X - work.Left, work.Right - origin.X),
                                  Math.Min(origin.Y - work.Top, work.Bottom - origin.Y)) / scale;
-            factor = WheelMotion.SpanFactor(heldProfile.actions.Any(a => a.kind == "group" || WheelMenus.BuiltIn(a,settings.tools)));
+            factor = WheelMotion.SpanFactor(heldProject == null && heldProfile.actions.Any(a => a.kind == "group" || WheelMenus.BuiltIn(a,settings.tools)));
         }
 
         private bool IsFlick(Point p) => fast && WheelMotion.Flick(watch.ElapsedMilliseconds,
             (p.X - origin.X) / scale, (p.Y - origin.Y) / scale, settings.size, factor, clearance, work.Contains(p));
 
+        internal readonly GestureTiming Timing = new GestureTiming();
+        private Stopwatch releaseTime;
+
         private void ReleaseFlick(Point p)
         {
+            if (Timing.Enabled) Timing.Add(0, watch.Elapsed.TotalMilliseconds);
             // No transient window, animation or hover sound when release beats the next draw.
             var aim = new Aim();
-            var presented = WheelMenus.Present(heldProfile.actions, settings.tools, Forms.Screen.AllScreens.Length > 1);
+            var presented = heldProject?.Profile.actions ?? WheelMenus.Present(heldProfile.actions, settings.tools, Forms.Screen.AllScreens.Length > 1);
             aim.Track(presented, (p.X - origin.X) / (scale * settings.size),
                       (p.Y - origin.Y) / (scale * settings.size), double.MaxValue, false, watch.ElapsedMilliseconds, settings.size);
             var choice = aim.Selected(presented);
             if (choice == null && aim.Index < 0) choice = presented[Aim.Direction(p.X-origin.X,p.Y-origin.Y,heldProfile.actions.Count)].Primary;
+            if (settings.boundaryDegrees > 0 && GesturePractice.Blocks(settings.boundaryDegrees,
+                GesturePractice.Margin(p.X - origin.X, p.Y - origin.Y, presented.Count))) choice = null;
             audio.Play(choice == null ? SoundSlot.Cancel : SoundSlot.Confirm);
-            if (choice != null) finished(choice, foreground);
+            if (choice == null) return;
+            if (releaseTime != null) Timing.Add(2, releaseTime.Elapsed.TotalMilliseconds);
+            if (heldProject != null) ProjectFinished(heldProject, choice, foreground);
+            else finished(choice, foreground);
         }
 
         private void Tick(object sender, EventArgs args)
@@ -656,7 +681,8 @@ namespace OrbitRing
                     (mouseMode && foreground != buttonWindow);
                 if (!interrupted) {
                     string path = settings.rules.Count == 0 ? null : Native.ExecutableFor(foreground);
-                    heldProfile = settings.Resolve(path);
+                    heldProject = Projects?.Arm(settings, path);
+                    heldProfile = heldProject?.Profile ?? settings.Resolve(path);
                     interrupted = heldProfile == null;
                 }
                 if (!interrupted) {
@@ -672,6 +698,7 @@ namespace OrbitRing
                 interrupted = true;
 
             if (interrupted || !down) {
+                releaseTime = Timing.Enabled && !interrupted ? Stopwatch.StartNew() : null;
                 ReleaseHooks();
                 var active = overlay;
                 overlay = null;
@@ -679,16 +706,34 @@ namespace OrbitRing
                     var p = Forms.Cursor.Position;
                     if (IsFlick(p)) ReleaseFlick(p);
                 }
-                if (!down) { held = false; heldProfile = null; Refresh(); }
+                if (!down) { held = false; heldProfile = null; heldProject = null; Refresh(); }
                 active?.Complete(!interrupted && !down);
                 return;
             }
             if (overlay != null) { overlay.Track(); return; }
             bool flick = fast && IsFlick(Forms.Cursor.Position);
             if (!flick && watch.ElapsedMilliseconds < settings.delay) return;
+            var project = heldProject;
+            if (project != null && !project.Project.Current(settings)) {
+                interrupted = true;
+                DesktopTools.Notify("工作区已更改，请在托盘重新选择项目。");
+                return;
+            }
+            var front = foreground;
+            var renderTime = Timing.Enabled ? Stopwatch.StartNew() : null;
+            if (renderTime != null) Timing.Add(0, watch.Elapsed.TotalMilliseconds);
             overlay = new Overlay(heldProfile.actions, settings, false, audio, item => {
-                if (item != null) finished(item, foreground);
-            }, flick ? (Point?)origin : null, foreground);
+                if (item == null) return;
+                if (releaseTime != null) Timing.Add(2, releaseTime.Elapsed.TotalMilliseconds);
+                if (project != null) ProjectFinished(project, item, front);
+                else finished(item, front);
+            }, flick ? (Point?)origin : null, front, project?.Project.Name);
+            if (renderTime != null) overlay.ContentRendered += (senderWindow, argsWindow) => {
+                if (ReferenceEquals(senderWindow, overlay) && renderTime.IsRunning) {
+                    renderTime.Stop();
+                    Timing.Add(1, renderTime.Elapsed.TotalMilliseconds);
+                }
+            };
             overlay.Show();
         }
 

@@ -103,7 +103,7 @@ struct ProfileArchive: Codable {
         } else if archive.platform != nil || archive.portable != nil { throw Issue.unsupported }
         try validate(original, sharedFormat: sharedFormat)
         let items = original.actions + original.actions.flatMap { $0.children ?? [] }
-        if items.contains(where: { $0.kind == .scriptRef }) { throw Issue.unsupported }
+        if items.contains(where: { $0.kind == .scriptRef || $0.kind == .layoutRef }) { throw Issue.unsupported }
         if archive.version < 7 && items.contains(where: { $0.kind == .unassigned || $0.kind == .search }) { throw Issue.unsupported }
         if archive.version < 6 && original.hasWindowPlacement { throw Issue.unsupported }
         if archive.version < 5 && items.contains(where: { $0.kind == .textTools }) { throw Issue.unsupported }
@@ -221,7 +221,7 @@ struct ProfileArchive: Codable {
     }
 
     private static func normalized(_ item: RingAction, home: String) -> RingAction {
-        if item.kind == .plugin || item.kind == .scene || item.kind == .scriptRef {
+        if item.kind == .plugin || item.kind == .scene || item.kind == .scriptRef || item.kind == .layoutRef {
             return RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol)
         }
         var result = item

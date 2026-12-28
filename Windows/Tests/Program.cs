@@ -47,8 +47,331 @@ internal static class Tests
             "no direction modal for same or disabled layout");
     }
 
+    private static void CheckProjectWheel()
+    {
+        var rows = Json.Read<string[][]>(File.ReadAllBytes("Shared/Fixtures/ProjectWheel.json"), 8192);
+        string dir = Path.Combine(Path.GetTempPath(), "OrbitRing-wheel-" + Guid.NewGuid().ToString("N"));
+        try {
+            var settings = new Settings { terminalPath = @"C:\Tools\Terminal.exe" };
+            foreach (string folder in new[] { "demo-a", "demo-b" }) {
+                var draft = WorkflowDraft.Workspace(Path.Combine(dir, folder), @"C:\Apps\Code.exe");
+                var entry = new InstalledPlugin { manifest = draft.File, project = draft.Project, bindings = draft.Bindings, enabled = true };
+                settings.plugins.Add(entry);
+            }
+            var options = ProjectWheel.Choices(settings.plugins).ToList();
+            Check(options.Count == 2, "one option per workspace, no isolated actions");
+            var selection = new ProjectWheelSelection(dir);
+            Check(selection.Arm(settings, null) == null, "normal wheel by default");
+            selection.Select(options[0]);
+            selection.Save(options[0], "https://example.org/a");
+            var a = selection.Arm(settings, null);
+            Check(a.Profile.actions[1].target == "https://example.org/a", "project-specific address");
+            selection.Select(options[1]);
+            Check(!selection.Valid(a, settings, null), "mid-gesture switch cancels previous target");
+            var b = selection.Arm(settings, null);
+            Check(b.Profile.actions[1].kind == "unassigned" && b.Profile.actions[1].target == "", "missing docs stay empty");
+            selection.Save(options[1], "https://example.org/b");
+            Check(!selection.Valid(b, settings, null), "stale doc cannot execute");
+            var shot = selection.Arm(settings, null);
+            var items = shot.Profile.actions;
+            Check(selection.Valid(shot, settings, null) && items.Count == rows.Length, "valid project selection");
+            for (int i = 0; i < rows.Length; ++i) {
+                var angle = Math.PI * 2 * i / rows.Length - Math.PI / 2;
+                var aim = new Aim();
+                aim.Track(items, .33 * Math.Cos(angle), .33 * Math.Sin(angle), 110, false, 0);
+                Check(aim.Selected(items) == items[i] && items[i].kind == rows[i][0] && items[i].Label == rows[i][1],
+                    "consistent direction " + i);
+            }
+            Check(items[0].target == settings.plugins[1].project && items[0].terminalOverride == settings.terminalPath &&
+                items[3].target == items[0].target && items[2].target == options[1].Link.reference &&
+                items[4].target == options[1].Link.editor, "targets follow B");
+            Check(!Encoding.UTF8.GetString(Json.Write(settings)).Contains("example.org"), "documents remain separate");
+            const string app = @"C:\Apps\Other.exe";
+            settings.Bind(app, settings.DefaultProfile.id);
+            Check(selection.Arm(settings, app) == null, "keep per-app wheel");
+            settings.Bind(app, null);
+            Check(selection.Arm(settings, app) == null && !selection.Valid(shot, settings, app), "respect disabled app");
+            selection.Save(options[1], "");
+            var restored = new ProjectWheelSelection(dir);
+            Check(restored.Selected == null && restored.Address(options[1]) == "" &&
+                restored.Address(options[0]) == "https://example.org/a", "restart restores links but not selection");
+            foreach (var value in new[] { "file:///tmp", "https://me:pw@example.org", "https://example.org/a b" })
+                Invalid(() => selection.Save(options[1], value));
+            settings.plugins[0].enabled = false;
+            settings.plugins[1].project = "elsewhere";
+            Check(ProjectWheel.Choices(settings.plugins).Count() == 1 && !options[1].Current(settings), "changed projects expire");
+        } finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    private static void CheckLocalTools()
+    {
+        foreach (var row in Json.Read<string[][]>(File.ReadAllBytes("Shared/Fixtures/LocalDrafts.json"), 8192)) {
+            if (row[1] == "") Invalid(() => SceneTools.Draft(row[0]));
+            else {
+                var recipe = SceneTools.Draft(row[0]);
+                Check(string.Join(",", recipe.steps.Select(s => s.kind + "=" + s.value)) == row[1] && recipe.text == "", "Draft");
+            }
+        }
+        var examples = SceneTools.Examples().ToList();
+        Check(examples.Count == 10, "Template count");
+        foreach (var example in SceneRecipe.Templates().Concat(examples))
+            Check(SceneTools.Guidance(example).Contains("不会执行") && SceneRecipe.Parse(example.Export()).name == example.name, "Template");
+        for (int n = 3; n <= 8; n++) for (int i = 0; i < n; i++) {
+            double angle = i * 2 * Math.PI / n, edge = angle + Math.PI / n;
+            Check(Math.Abs(GesturePractice.Margin(Math.Sin(angle), -Math.Cos(angle), n) - 180d/n) < .00001, "Center");
+            Check(GesturePractice.Margin(Math.Sin(edge), -Math.Cos(edge), n) < .00001, "Boundary");
+        }
+        Check(!GesturePractice.Blocks(0, 0) && !GesturePractice.Blocks(99, 0), "Disabled boundary");
+        var timing = new GestureTiming();
+        timing.Add(0, 10);
+        Check(timing.Summary == "", "Timing off by default");
+        timing.Enabled = true;
+        for (int i = 1; i <= 300; i++) timing.Add(0, i);
+        Check(timing.Summary.Contains("256 次 · P50 172.00 / P95 288.00"), "Timing percentiles");
+        timing.Clear();
+        Check(timing.Summary == "", "Clear timing");
+        var practice = new GesturePractice();
+        practice.Record(true, 3); practice.Record(false, 1); practice.Record(false, 5);
+        Check(practice.Saved.SequenceEqual(new[] {0,1,1,2}) && practice.Lost.SequenceEqual(new[] {0,0,1,1}), "Guard comparison");
+        var target = new Settings { boundaryDegrees = 4 };
+        var before = Json.Write(target);
+        Check(Settings.Load(before).boundaryDegrees == 4, "Boundary setting");
+        var file = WorkflowDraft.Workspace("演示", @"C:\secret-app.exe").File;
+        var plugin = new InstalledPlugin { manifest = file, enabled = true, project = @"C:\secret-path\演示",
+            bindings = { ["editor"] = @"C:\secret-app.exe" } };
+        var profile = new Profile("项目", file.commands.Select(c => new Sector("plugin", c.name, file.id + "/" + c.id)).ToList());
+        var data = ScenePack.Export(profile, new Settings { plugins = { plugin } });
+        Check(!Encoding.UTF8.GetString(data).Contains("secret-") && !Encoding.UTF8.GetString(data).Contains(file.id), "Private project");
+        ScenePack.Draft Verify(byte[] bytes)
+        {
+            var draft = ScenePack.Preview(bytes, target);
+            var entry = draft.Workflows.Single();
+            Check(!entry.enabled && entry.project == null && entry.bindings.Count == 0, "Disabled and detached");
+            Check(entry.manifest.commands.SelectMany(c => c.steps).Select(s => s.kind).SequenceEqual(
+                new[] { "projectApp", "projectTerminal", "projectApp", "projectTerminal" }), "Project steps");
+            Check(draft.Wheel.actions.Select(i => i.target).SequenceEqual(entry.manifest.commands.Select(c => entry.manifest.id + "/" + c.id)), "Routes");
+            var history = new ImportHistory(target, _ => {});
+            history.CommitPack(draft, false);
+            Check(target.plugins.Single() == entry && history.CanUndo, "Project commit");
+            history.Undo();
+            Check(before.SequenceEqual(Json.Write(target)), "Project undo");
+            return draft;
+        }
+        Verify(data);
+        var pack = Json.Read<ScenePack>(data, ScenePack.Limit);
+        pack.projects[0].steps.Add(new PluginStep { kind = "script", value = "unsafe" });
+        Invalid(() => ScenePack.Preview(Json.Write(pack), target));
+        string dir = Environment.GetEnvironmentVariable("ORBITRING_PACK_TEST_DIR");
+        if (!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, "project-mac.json"))) {
+            var mac = Verify(File.ReadAllBytes(Path.Combine(dir, "project-mac.json")));
+            mac.Workflows.Single().enabled = true;
+            File.WriteAllBytes(Path.Combine(dir, "project-win.json"), ScenePack.Export(mac.Wheel, new Settings { plugins = mac.Workflows }));
+            Console.WriteLine("Validated project-mac.json and re-exported project-win.json");
+        }
+    }
+
+    private static void CheckScenePack()
+    {
+        var scene = new Scene {
+            recipe = new SceneRecipe { name = "开发 🛠️", text = "secret-template", steps = new List<PluginStep> {
+                new PluginStep { kind = "application", value = "editor" },
+                new PluginStep { kind = "website", value = "https://example.org/" }
+            } },
+            bindings = { ["editor"] = @"C:\secret-app.exe" }
+        };
+        var model = new Settings { scenes = { scene } };
+        model.look.tint = "blue";
+        var child = new Sector("scene", "启动", scene.id);
+        model.Active.actions = new List<Sector> {
+            new Sector("scene", "工程 👩‍💻", scene.id),
+            new Sector("group", "工具") { primaryId = child.id, children = new List<Sector> {
+                new Sector("terminal", "终端"), child, new Sector("browser", "浏览器")
+            } },
+            new Sector("website", "隐私", "https://example.org/?secret-token"),
+            new Sector("folder", "目录", @"C:\secret-path"),
+            new Sector("browser", "网页")
+        };
+        var bytes = ScenePack.Export(model.Active, model);
+        string json = Encoding.UTF8.GetString(bytes);
+        Check(!json.Contains("secret-") && !json.Contains(scene.id), "Private pack data");
+        void Verify(ScenePack.Draft draft)
+        {
+            var saved = draft.Scenes.Single();
+            Check(saved.bindings.Count == 0 && saved.recipe.text == "" && saved.recipe.Slots.SequenceEqual(new[] { "editor" }) &&
+                saved.recipe.steps.Select(s => s.value).SequenceEqual(new[] { "editor", "https://example.org/" }), "Recipe order");
+            var items = draft.Wheel.actions;
+            Check(items.Select(s => s.kind).SequenceEqual(new[] { "scene", "group", "unassigned", "unassigned", "browser" }),
+                "Pack directions");
+            Check(items[0].name == "工程 👩‍💻" && items[0].target == saved.id && items[1].Primary?.target == saved.id &&
+                items[1].children.Select(c => c.name).SequenceEqual(new[] { "终端", "启动", "浏览器" }), "Nested primary");
+            Check(draft.Theme.tint == "blue", "Portable theme");
+        }
+        var plugin = new InstalledPlugin { manifest = new Plugin { id = "org.work", commands = new List<PluginCommand> {
+            new PluginCommand { id = "open", name = "查资料", steps = new List<PluginStep> { new PluginStep { kind = "browser", value = "" } } },
+            new PluginCommand { id = "local", name = "脚本", steps = new List<PluginStep> { new PluginStep { kind = "script", value = "secret-body" } } },
+            new PluginCommand { id = "private", name = "内网", steps = new List<PluginStep> { new PluginStep { kind = "website", value = "https://example.org/#secret" } } }
+        } } };
+        string id = Guid.NewGuid().ToString();
+        var workflow = new Profile("办公", new List<Sector> {
+            new Sector("plugin", "资料", "org.work/open"), new Sector("plugin", "本机", "org.work/local"),
+            new Sector("plugin", "内网", "org.work/private"), new Sector(LocalScript.Reference, "脚本", id)
+        });
+        foreach (bool enabled in new[] { false, true }) {
+            plugin.enabled = enabled;
+            var exported = ScenePack.Export(workflow, new Settings { plugins = { plugin } });
+            var text = Encoding.UTF8.GetString(exported);
+            Check(!text.Contains("secret") && !text.Contains("org.work") && !text.Contains(id), "Local command leaked");
+            var preview = ScenePack.Preview(exported, new Settings());
+            Check(preview.Wheel.PendingCount == (enabled ? 3 : 4) &&
+                preview.Scenes.SingleOrDefault()?.recipe.name == (enabled ? "查资料" : null), "Portable command conversion");
+        }
+        var copy = ScenePack.Preview(bytes, model);
+        Verify(copy);
+        Check(copy.Wheel.name != model.Active.name && copy.Wheel.id != model.Active.id &&
+              copy.Scenes.Single().recipe.name != scene.recipe.name, "Scene pack copy");
+        void Reject(Action<ScenePack> change)
+        {
+            var pack = Json.Read<ScenePack>(bytes, ScenePack.Limit);
+            change(pack);
+            Invalid(() => ScenePack.Preview(Json.Write(pack), model));
+        }
+        Reject(p => p.minReader = 2);
+        Reject(p => p.roles[0][0] = "other");
+        Reject(p => p.routes[1][2] = 4);
+        Reject(p => p.primary[1] = 3);
+        Reject(p => p.routes[4][0] = 0);
+        Invalid(() => ScenePack.Preview(new byte[ScenePack.Limit + 1], model));
+        var target = new Settings();
+        var before = Json.Write(target);
+        var draft = ScenePack.Preview(bytes, target);
+        var history = new ImportHistory(target, _ => {});
+        Invalid(() => new ImportHistory(target, _ => throw new InvalidDataException()).CommitPack(draft, true));
+        Check(before.SequenceEqual(Json.Write(target)), "Persistence failure mutated settings");
+        foreach (bool apply in new[] { false, true }) {
+            history.CommitPack(draft, apply);
+            Check(target.Active == draft.Wheel && target.DefaultProfile != draft.Wheel && target.scenes.Count == 1 &&
+                (target.look.tint == "blue") == apply && history.CanUndo, "Pack import");
+            Invalid(() => history.CommitPack(draft, apply));
+            history.Undo();
+            Check(before.SequenceEqual(Json.Write(target)), "Undo pack");
+        }
+        string dir = Environment.GetEnvironmentVariable("ORBITRING_PACK_TEST_DIR");
+        if (!string.IsNullOrEmpty(dir)) {
+            File.WriteAllBytes(Path.Combine(dir, "win-origin.json"), bytes);
+            var file = Path.Combine(dir, "mac.json");
+            if (File.Exists(file)) {
+                var mac = ScenePack.Preview(File.ReadAllBytes(file), target);
+                Verify(mac);
+                var restored = new Settings { scenes = mac.Scenes, look = mac.Theme };
+                File.WriteAllBytes(Path.Combine(dir, "windows.json"), ScenePack.Export(mac.Wheel, restored));
+                Console.WriteLine("Validated mac.json and re-exported windows.json");
+            }
+        }
+    }
+
+    private static void CheckProjectWindows()
+    {
+        CheckProjectWheel();
+        var rows = Json.Read<string[][]>(File.ReadAllBytes("Shared/Fixtures/ProjectWindows.json"), 8192);
+        string id = Guid.NewGuid().ToString();
+        var items = new List<Sector>();
+        foreach (var command in ProjectCommand.All) {
+            foreach (var row in rows) {
+                var state = Enum.Parse<ProjectCommand.State>(row[0]);
+                Check(command.Decide(state).ToString() == row[command.Fill ? 2 : 1], command.Key + row[0]);
+            }
+            string target = command.Target(id);
+            Check(ProjectCommand.Parse(target, out var decoded) == command && decoded == id, "project action id");
+            var item = new Sector("layoutRef", command.Title, target);
+            Check(item.InvalidReason == null, "valid session action");
+            items.Add(item);
+        }
+        Check(ProjectCommand.Observed(true, true, false) == ProjectCommand.State.ready, "bound identity");
+        Check(ProjectCommand.Observed(true, false, true) == ProjectCommand.State.uncertain, "title or identity changed");
+        Check(ProjectCommand.Observed(false, false, false) == ProjectCommand.State.uncertain, "unknown replacement");
+        Check(ProjectCommand.Observed(false, false, true) == ProjectCommand.State.closed, "confirmed missing");
+        foreach (var bad in new[] { "backEditor", "fillTerminal:invalid", "launch:" + id, items[0].target + ":x" })
+            Check(new Sector("layoutRef", "", bad).InvalidReason != null, "bad project action rejected");
+        var profile = new Profile("项目窗口", items);
+        var local = Json.Read<Profile>(Json.Write(profile), Settings.MaxBytes);
+        Check(local.actions.Select(a => a.target).SequenceEqual(items.Select(a => a.target)), "local references survive");
+        var data = Archive.Export(profile);
+        Check(!Encoding.UTF8.GetString(data).Contains(id) && Archive.Import(data).actions.All(a => a.kind == "unassigned"),
+            "session references removed from export");
+    }
+
+    private static void CheckLayoutGroups()
+    {
+        CheckProjectWindows();
+        CheckScenePack();
+        CheckLocalTools();
+        Console.WriteLine("Shared preflight enabled: " + RustCore.SupportsPlan);
+        Check(SceneCheck.Order(new[] {0,-2,500,0}).SequenceEqual(new[] {1,3,4}), "Preflight order");
+        Check(SceneCheck.Order(new[] {-1,0,-2,-1}).SequenceEqual(new[] {-1,-4}), "Preflight issues");
+        Invalid(() => SceneCheck.Order(new[] {-2}));
+        Invalid(() => SceneCheck.Order(new[] {30001}));
+        var titles = Json.Read<string[][]>(File.ReadAllBytes("Shared/Fixtures/LayoutTitles.json"), 8192);
+        foreach (var row in titles) Check(LayoutTitle.Matches(row[0], row[1]) == (row[2] == "1"), "layout title " + row[0]);
+        Check(LayoutTitle.Matches("任意窗口", null), "unfiltered window");
+        var draft = WorkflowDraft.Workspace("/tmp/demo-b", @"C:\Apps\Code.exe");
+        var link = LayoutWorkspace.From(draft);
+        var linked = new LayoutGroup { name = "开发", workspace = link, slots = new List<LayoutSlot> {
+            new LayoutSlot { path = link.editor, titleRule = link.ProjectName }
+        } };
+        linked.Validate();
+        Check(link.Same(linked.Copy().workspace) && linked.Copy().slots[0].titleRule == "demo-b", "workspace persistence");
+        linked.slots[0].titleRule = null;
+        Invalid(() => linked.Validate());
+        linked.slots[0].titleRule = " ";
+        Invalid(() => linked.Validate());
+        draft.Select(1);
+        Check(!link.Same(LayoutWorkspace.From(draft)), "single action must not trigger layout");
+        draft.Select(0);
+        draft.Project = "/tmp/demo-a";
+        Check(!link.Same(LayoutWorkspace.From(draft)), "workspace directory changed");
+        draft.Project = link.directory;
+        draft.Bindings["editor"] = @"C:\Apps\Cursor.exe";
+        Check(!link.Same(LayoutWorkspace.From(draft)), "workspace editor changed");
+        var rows = Json.Read<int[][]>(File.ReadAllBytes("Shared/Fixtures/LayoutRegions.json"), 8192);
+        var slot = new LayoutSlot { path = @"C:\Apps\Editor.exe", screen = "A" };
+        foreach (var row in rows) {
+            var area = new System.Drawing.Rectangle(row[0], row[1], row[2], row[3]);
+            var frame = new System.Drawing.Rectangle(row[8], row[9], row[10], row[11]);
+            slot.Record(frame, area, "A");
+            Check(slot.Valid && slot.x == row[4] && slot.y == row[5] && slot.width == row[6] && slot.height == row[7],
+                "layout capture percentages");
+            Check(slot.Target(area) == frame, "layout custom screen coordinates");
+            foreach (var left in new[] { "leftThird", "leftTwoThirds" }) {
+                var first = WindowLayout.Tile(left, area, area.Size);
+                var second = WindowLayout.Tile(left == "leftThird" ? "rightTwoThirds" : "rightThird", area, area.Size);
+                Check(first.Right == second.Left && first.Width + second.Width == area.Width, "gapless thirds");
+            }
+        }
+        var group = new LayoutGroup { name = "开发", automatic = true, launch = true, slots = new List<LayoutSlot> { slot } };
+        group.Validate();
+        var copy = group.Copy();
+        Check(copy.automatic && copy.launch && copy.slots[0].screen == "A", "local group persisted");
+        copy.slots.Add(slot);
+        Invalid(() => copy.Validate());
+        slot.x = int.MaxValue;
+        Invalid(() => group.Validate());
+        slot.x = 0;
+        slot.width = 0;
+        Invalid(() => group.Validate());
+        var ratios = new[] { "leftThird", "rightThird", "leftTwoThirds", "rightTwoThirds" };
+        var items = ratios.Select(s => new Sector("window") { placement = s }).ToList();
+        items.Add(new Sector("layoutRef", group.name, group.id));
+        items.Add(new Sector("layoutRef", "还原", "undo"));
+        var data = Archive.Export(new Profile("桌面", items));
+        var imported = Archive.Import(data);
+        Check(!Encoding.UTF8.GetString(data).Contains(group.id) &&
+            imported.actions.Skip(4).All(s => s.kind == "unassigned") &&
+            imported.actions.Take(4).Select(s => s.placement).SequenceEqual(ratios), "share ratios without local layouts");
+    }
+
     private static void CheckWindowLayout()
     {
+        CheckLayoutGroups();
         foreach (var viewport in new[] { (980, 650), (720, 900), (1440, 860), (420, 300), (1200, 400) }) {
             var canvas = WindowLayout.StudioCanvas(viewport.Item1, viewport.Item2);
             Check(canvas.Width >= 980 && canvas.Height >= 650, "studio control bounds");

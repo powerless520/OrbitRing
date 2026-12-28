@@ -230,6 +230,7 @@ final class TriggerMonitor: NSObject {
     var contextChanged: () -> Void = {}
     private(set) var suspended = false
     var diameter: CGFloat = 330
+    var onArm: (NSRunningApplication?) -> Void = { _ in }
     var layoutDiameter: (String?) -> CGFloat? = { _ in 330 }
     private var wheelSpan: CGFloat = 330
     private var flick: Flick?
@@ -470,6 +471,7 @@ final class TriggerMonitor: NSObject {
         case .arm:
             interruptDelivery()
             let app = NSWorkspace.shared.frontmostApplication
+            onArm(app)
             guard let span = layoutDiameter(app?.bundleIdentifier) else { lostHold(); return }
             wheelSpan = span
             frontPID = app?.processIdentifier

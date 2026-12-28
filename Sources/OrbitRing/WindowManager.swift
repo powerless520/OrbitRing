@@ -108,7 +108,7 @@ struct WindowAnimationPolicy {
 }
 
 @MainActor
-private final class FocusedWindow: LayoutWindow {
+final class FocusedWindow: LayoutWindow {
     struct Identity: Equatable {
         let pid: pid_t
         let element: AXUIElement
@@ -129,12 +129,51 @@ private final class FocusedWindow: LayoutWindow {
         return result as! AXUIElement
     }
 
-    init(_ app: NSRunningApplication?) throws {
+    // Recheck uniqueness with the user's explicit title rule before each write.
+    private let groupApp: NSRunningApplication?
+    private let titleRule: String?
+    var currentTitle: String? { attribute(kAXTitleAttribute) as? String }
+
+    static func standardWindows(_ pid: pid_t, rule: String? = nil) throws -> [AXUIElement] {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.08)
+        var result: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &result) == .success,
+              let windows = result as? [AXUIElement] else { throw LayoutIssue.noWindow }
+        let candidates = try windows.filter { window in
+            var role: CFTypeRef?
+            AXUIElementSetMessagingTimeout(window, 0.08)
+            guard AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &role) == .success,
+                  let subrole = role as? String else { throw LayoutIssue.noWindow }
+            if subrole == kAXDialogSubrole as String || subrole == kAXSystemDialogSubrole as String {
+                throw LayoutFailure("请先关闭对话框。")
+            }
+            guard subrole == kAXStandardWindowSubrole as String else { return false }
+            guard let rule, !rule.isEmpty else { return true }
+            var title: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title) == .success,
+                  let title = title as? String else { throw LayoutIssue.noWindow }
+            return LayoutTitle.matches(title, rule)
+        }
+        return candidates
+    }
+
+    private static func single(_ pid: pid_t, rule: String?) throws -> AXUIElement {
+        let candidates = try standardWindows(pid, rule: rule)
+        if candidates.count > 1 { throw LayoutFailure("匹配到多个窗口，请细化标题或只保留一个。") }
+        guard let window = candidates.first else { throw LayoutIssue.noWindow }
+        return window
+    }
+
+    init(_ app: NSRunningApplication?, forGroup: Bool = false, titleRule: String? = nil) throws {
         guard let app, app.processIdentifier > 0, !app.isTerminated else { throw LayoutIssue.noWindow }
         let pid = app.processIdentifier
         guard pid != ProcessInfo.processInfo.processIdentifier else { throw LayoutIssue.ownWindow }
         guard AXIsProcessTrusted() else { throw LayoutIssue.permission }
-        let window = try Self.focused(pid)
+        if forGroup && app.isHidden { throw LayoutFailure("请先取消隐藏应用。") }
+        self.titleRule = titleRule
+        groupApp = forGroup ? app : nil
+        let window = try forGroup ? Self.single(pid, rule: titleRule) : Self.focused(pid)
         key = Identity(pid: pid, element: window)
         AXUIElementSetMessagingTimeout(window, 0.08)
         try checkState()
@@ -161,6 +200,11 @@ private final class FocusedWindow: LayoutWindow {
 
     func checkFocus() throws {
         guard AXIsProcessTrusted() else { throw LayoutIssue.permission }
+        if let groupApp {
+            guard !groupApp.isTerminated, !groupApp.isHidden,
+                  CFEqual(try Self.single(key.pid, rule: titleRule), element) else { throw LayoutIssue.focusChanged }
+            return try checkState()
+        }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == key.pid,
               let active = try? Self.focused(key.pid), CFEqual(active, element) else { throw LayoutIssue.focusChanged }
         try checkState()

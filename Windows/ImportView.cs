@@ -13,6 +13,65 @@ namespace OrbitRing
         internal Action ImportSaved;
         private string previousSceneID;
 
+        private void PackFile(bool exporting)
+        {
+            bool previous = modal;
+            modal = true;
+            try {
+                const string filter = "OrbitRing 场景包 (*.json)|*.json";
+                byte[] data;
+                if (exporting) data = ScenePack.Export(model.Active, model);
+                else {
+                    var open = new Microsoft.Win32.OpenFileDialog { Filter = filter, Title = "预览场景包" };
+                    if (open.ShowDialog(this) != true) return;
+                    using (var file = File.OpenRead(open.FileName))
+                    using (var reader = new BinaryReader(file)) {
+                        if (file.Length > ScenePack.Limit) throw new InvalidDataException("场景包不能超过 2 MB。");
+                        data = reader.ReadBytes(ScenePack.Limit + 1);
+                    }
+                }
+                var empty = new Settings();
+                empty.profiles.Clear();
+                var draft = ScenePack.Preview(data, exporting ? empty : model);
+                var dialog = new Window {
+                    Owner = this, Title = exporting ? "导出场景包" : "导入场景包 · 新建独立副本",
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    Width = 560, Height = 530, MinWidth = 400, MinHeight = 300
+                };
+                var panel = new DockPanel { Margin = new Thickness(20) };
+                var hint = Label(exporting ?
+                    "请检查名称和内网网址。排除本机脚本、绑定、文本模板和含查询或片段的网址，相关分区可能变为待配置。" :
+                    "不会自动运行或替换默认轮盘。请在「我的场景」绑定应用，项目工作流需在「插件管理」重新绑定并启用。导入后可整体撤销。", 14, Paint.Dark);
+                hint.TextWrapping = TextWrapping.Wrap;
+                DockItem(panel, hint, Dock.Top);
+                var cancel = Button("取消", () => dialog.DialogResult = false);
+                cancel.IsCancel = true;
+                var buttons = Line(cancel, Gap(Button(exporting ? "选择保存位置…" : "导入副本",
+                    () => dialog.DialogResult = true, true), 0, 8));
+                buttons.HorizontalAlignment = HorizontalAlignment.Right;
+                DockItem(panel, Gap(buttons, 12), Dock.Bottom);
+                var theme = new CheckBox { Content = "同时应用包内主题到全部轮盘", IsChecked = false };
+                if (!exporting) DockItem(panel, Gap(theme, 12), Dock.Bottom);
+                panel.Children.Add(new TextBox { Text = draft.Summary, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(8),
+                    Margin = new Thickness(0, 12, 0, 0) });
+                dialog.Content = panel;
+                if (dialog.ShowDialog() != true || Exiting) return;
+                if (exporting) {
+                    var save = new Microsoft.Win32.SaveFileDialog { Filter = filter, FileName = "OrbitRing-pack.json" };
+                    if (save.ShowDialog(this) != true) return;
+                    File.WriteAllBytes(save.FileName, data);
+                    Note("场景包已导出。");
+                } else {
+                    if (PluginRunning) { Note("请先停止工作流，再导入场景包。"); return; }
+                    imports.CommitPack(draft, theme.IsChecked == true);
+                    Imported(false);
+                }
+            } catch (InvalidDataException e) { Note(e.Message); }
+              catch (Exception) { Note("无法处理场景包，请检查文件格式、大小和读写权限。"); }
+              finally { modal = previous; }
+        }
+
         private void PasteImport()
         {
             try {

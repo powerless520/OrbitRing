@@ -315,6 +315,7 @@ namespace OrbitRing
                 },314),10));
             }
             else if (item.kind == "scene") SceneChoice(right, item);
+            else if (item.kind == "layoutRef") LayoutChoice(right, item);
             else if (item.kind == LocalScript.Reference) ScriptChoice(right, item);
             else if (item.kind == "plugin") PluginChoice(right, item);
             else if (item.NeedsPath) {

@@ -112,6 +112,10 @@ fn placement(value: Option<&str>) -> bool {
                 | "restore"
                 | "minimize"
                 | "toggleTopmost"
+                | "leftThird"
+                | "rightThird"
+                | "leftTwoThirds"
+                | "rightTwoThirds"
         )
     )
 }
@@ -143,8 +147,12 @@ fn level<T>(items: &mut [Item<T>]) -> Result<(), Error> {
         }
         let keep = match item.kind.as_str() {
             "search" => {
-                if !item.target.is_empty() || !matches!(item.search_scope.as_deref(),
-                    None | Some("all" | "apps" | "actions" | "files" | "favorites" | "clips")) {
+                if !item.target.is_empty()
+                    || !matches!(
+                        item.search_scope.as_deref(),
+                        None | Some("all" | "apps" | "actions" | "files" | "favorites" | "clips")
+                    )
+                {
                     return Err(Invalid);
                 }
                 true

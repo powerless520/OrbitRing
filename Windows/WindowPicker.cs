@@ -101,7 +101,8 @@ namespace OrbitRing
 
             var grid = new UniformGrid { Columns = 3, Width = 321, HorizontalAlignment = HorizontalAlignment.Left };
             foreach (var op in WindowLayout.Grid) grid.Children.Add(Gap(Tile(op), 6));
-            foreach (var op in new[] { "previousDisplay", "center", "nextDisplay", "restore", "minimize", "toggleTopmost" }) grid.Children.Add(Gap(Tile(op), 6));
+            foreach (var op in new[] { "previousDisplay", "center", "nextDisplay", "restore", "minimize", "toggleTopmost",
+                "leftThird", "rightThird", "leftTwoThirds", "rightTwoThirds" }) grid.Children.Add(Gap(Tile(op), 6));
             panel.Children.Add(grid);
             if (item.placement == "maximize") {
                 var toggle = new CheckBox { Content = "再次划选还原", IsChecked = item.toggleZoom,

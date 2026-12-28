@@ -48,7 +48,7 @@
         "kind": { "enum": ["screenshot", "captureClipboard", "trash", "browser", "website", "folder", "terminal", "window", "search", "group", "unassigned"] },
         "target": { "type": "string", "maxLength": 8192 },
         "searchScope": { "enum": ["all", "actions", "apps", "favorites", "files", "clips"] },
-        "placement": { "enum": ["left", "right", "top", "bottom", "topLeft", "topRight", "bottomLeft", "bottomRight", "maximize", "center", "previousDisplay", "nextDisplay", "restore", "minimize", "toggleTopmost"] },
+        "placement": { "enum": ["left", "right", "top", "bottom", "topLeft", "topRight", "bottomLeft", "bottomRight", "maximize", "center", "previousDisplay", "nextDisplay", "restore", "minimize", "toggleTopmost", "leftThird", "rightThird", "leftTwoThirds", "rightTwoThirds"] },
         "children": {
           "type": "array", "minItems": 3, "maxItems": 8,
           "items": { "$ref": "#/$defs/action", "type": "object", "properties": { "kind": { "not": { "const": "group" } } } }

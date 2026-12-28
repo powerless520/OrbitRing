@@ -114,6 +114,7 @@ struct PreferencesEditor: View {
             }
             card("前台应用") { ContextSettings(model: model) }
         case .windows:
+            card("组合布局") { LayoutPreferences(plugins: model.plugins) }
             card("布局与预览") {
                 SettingsToggle("划选时预览窗口位置", isOn: $windowPreview)
                 Text("关闭后仍会在松键时调整窗口。试用轮盘时始终保留预览。")
@@ -250,6 +251,47 @@ struct PreferencesEditor: View {
                 } else {
                     Text("连续划选需要 Rust 版本。当前使用停留展开。").font(.caption).foregroundStyle(Color.secondaryInk)
                 }
+            }
+            practiceControls
+        }
+    }
+
+    private var practiceControls: some View {
+        Group {
+            card("方向练习与边界保护") {
+                Picker("一级分区边界保护", selection: Binding(get: { model.config.boundaryDegrees ?? 0 },
+                    set: { model.config.boundaryDegrees = $0 == 0 ? nil : $0 })) {
+                    ForEach(GesturePractice.thresholds, id: \.self) { n in
+                        Text(n == 0 ? "关闭" : "\(n)°").tag(n)
+                    }
+                }.pickerStyle(.segmented)
+                Text("在一级分区交界两侧指定角度内松开会取消，快速划选也适用。练习使用原始方向，不改变轮盘位置。")
+                    .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("练习八个方向") { model.practiceBoundaries() }.disabled(model.diagnosing)
+                    Button("关闭并清除练习") { model.practice = GesturePractice(); model.config.boundaryDegrees = nil }
+                }
+                if model.practice.total > 0 { Text(model.practice.summary).font(.caption).fixedSize(horizontal: false, vertical: true) }
+            }
+            card("本机诊断") {
+                SettingsToggle("本次会话统计划选耗时", isOn: $model.timingEnabled)
+                Text(model.diagnosticReport).font(.callout).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button(model.diagnosing ? "取消试按" : "试按触发键") { model.diagnoseTrigger() }
+                    Button("应用规则") { model.page = .profiles }
+                    if model.access == .needsPermission { Button("输入监控") { model.openPrivacy() } }
+                    if model.access == .needsAccessibility { Button("辅助功能") { KeySender.openPrivacySettings() } }
+                }
+                HStack {
+                    Button("复制诊断摘要") {
+                        NSPasteboard.general.clearContents()
+                        if NSPasteboard.general.setString(model.diagnosticReport, forType: .string) { model.showToast("已复制诊断摘要") }
+                    }
+                    Button("刷新") { model.refreshDiagnostics() }
+                    Button("清除记录") { model.clearDiagnostics() }.disabled(model.diagnosing)
+                }
+                Text("仅保留本次试按、练习计数及每段最近 256 次耗时。直接快划无窗口更新。点击刷新查看，不记录按键、轨迹或路径。")
+                    .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
             }
         }
     }

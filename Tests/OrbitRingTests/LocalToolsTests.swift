@@ -1,0 +1,109 @@
+import XCTest
+@testable import OrbitRing
+
+final class LocalToolsTests: XCTestCase {
+    func testPreflightOrder() throws {
+        XCTAssertEqual(try SceneCheck.order(for: [0,-2,500,0]), [1,3,4])
+        XCTAssertEqual(try SceneCheck.order(for: [-1,0,-2,-1]), [-1,-4])
+        for bad in [[-2], [-3], [30001], [30000,30000,30000,30000,1,0]] {
+            XCTAssertThrowsError(try SceneCheck.order(for: bad))
+        }
+        #if canImport(OrbitCore)
+        print("Shared preflight enabled", CoreConfig.supportsPlan)
+        #endif
+    }
+
+    func testDraftsAndExamples() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Shared/Fixtures/LocalDrafts.json")
+        for row in try JSONDecoder().decode([[String]].self, from: Data(contentsOf: url)) {
+            if row[1].isEmpty { XCTAssertThrowsError(try SceneTools.draft(row[0])); continue }
+            let recipe = try SceneTools.draft(row[0])
+            XCTAssertEqual(recipe.steps.map { $0.kind.rawValue + "=" + $0.value }.joined(separator: ","), row[1])
+            XCTAssertEqual(recipe.text, "")
+        }
+        XCTAssertEqual(SceneTools.examples.count, 10)
+        for example in SceneRecipe.templates + SceneTools.examples {
+            XCTAssertTrue(SceneTools.guidance(example).contains("不会执行"))
+            XCTAssertEqual(try SceneRecipe.decode(example.encoded()), example)
+        }
+    }
+
+    func testTimingIsOptInAndBounded() {
+        let timing = GestureTiming()
+        timing.add(0, 30)
+        XCTAssertTrue(timing.summary.isEmpty)
+        timing.enabled = true
+        for i in 1...300 { timing.add(0, Double(i)) }
+        XCTAssertTrue(timing.summary.contains("256 次 · P50 172.00 / P95 288.00"))
+        timing.clear()
+        XCTAssertTrue(timing.summary.isEmpty)
+    }
+
+    func testBoundaryPractice() throws {
+        for n in 3...8 {
+            for i in 0..<n {
+                let angle = 2 * Double.pi * Double(i) / Double(n)
+                let edge = angle + .pi / Double(n)
+                XCTAssertEqual(GesturePractice.margin(dx: sin(angle), dy: -cos(angle), count: n), 180 / Double(n), accuracy: 0.00001)
+                XCTAssertEqual(GesturePractice.margin(dx: sin(edge), dy: -cos(edge), count: n), 0, accuracy: 0.00001)
+            }
+        }
+        XCTAssertFalse(GesturePractice.blocks(0, margin: 0))
+        XCTAssertFalse(GesturePractice.blocks(99, margin: 0))
+        var practice = GesturePractice()
+        practice.record(hit: true, margin: 3)
+        practice.record(hit: false, margin: 1)
+        practice.record(hit: false, margin: 5)
+        XCTAssertEqual(practice.saved, [0,1,1,2])
+        XCTAssertEqual(practice.lost, [0,0,1,1])
+        var config = Configuration()
+        config.boundaryDegrees = 4
+        XCTAssertEqual(try JSONDecoder().decode(Configuration.self, from: JSONEncoder().encode(config)).boundaryDegrees, 4)
+        XCTAssertFalse(String(decoding: try ProfileArchive.encode(config.profiles[0], crossPlatform: true), as: UTF8.self).contains("boundaryDegrees"))
+    }
+
+    @MainActor
+    func testWorkspacePack() throws {
+        var plugin = WorkflowDraft.workspace(directory: URL(fileURLWithPath: "/private/secret-path/演示"), app: "/private/secret-editor.app").entry
+        plugin.enabled = true
+        let actions = plugin.manifest.commands.map { RingAction(kind: .plugin, name: $0.name, target: plugin.id + "/" + $0.id) }
+        let source = WheelProfile(name: "项目", actions: actions)
+        let data = try ScenePack.export(source, config: Configuration(), plugins: [plugin])
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertFalse(text.contains("secret-") || text.contains(plugin.id))
+        let model = AppModel(config: Configuration(), persists: false)
+        let before = model.config
+        func verify(_ bytes: Data) throws {
+            let draft = try ScenePack.preview(bytes, config: before)
+            let entry = try XCTUnwrap(draft.workflows.first)
+            XCTAssertEqual(draft.workflows.count, 1)
+            XCTAssertEqual(entry.manifest.commands.map(\.steps), plugin.manifest.commands.map(\.steps))
+            XCTAssertFalse(entry.enabled)
+            XCTAssertTrue(entry.bindings.isEmpty)
+            XCTAssertNil(entry.project)
+            XCTAssertEqual(draft.wheel.actions.map(\.target), entry.manifest.commands.map { entry.id + "/" + $0.id })
+            try model.importPack(draft, before: before, applyTheme: false)
+            XCTAssertEqual(model.plugins.installed, [entry])
+            try model.undoImport(XCTUnwrap(model.recentImport))
+            XCTAssertEqual(model.config, before)
+            XCTAssertTrue(model.plugins.installed.isEmpty)
+        }
+        try verify(data)
+        var pack = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var commands = try XCTUnwrap(pack["projects"] as? [[String: Any]])
+        commands[0]["steps"] = [["kind": "projectApp", "value": "editor"], ["kind": "script", "value": "unsafe"]]
+        pack["projects"] = commands
+        let unsafe = try JSONSerialization.data(withJSONObject: pack)
+        XCTAssertThrowsError(try ScenePack.preview(unsafe, config: before))
+        if let path = ProcessInfo.processInfo.environment["ORBITRING_PACK_TEST_DIR"] {
+            let dir = URL(fileURLWithPath: path)
+            try data.write(to: dir.appendingPathComponent("project-mac.json"))
+            let returned = dir.appendingPathComponent("project-win.json")
+            if FileManager.default.fileExists(atPath: returned.path) {
+                try verify(Data(contentsOf: returned))
+                print("Validated project-win.json")
+            }
+        }
+    }
+}

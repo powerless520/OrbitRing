@@ -130,7 +130,7 @@ struct SearchItem: Identifiable {
         var items: [Self] = []
         var covered = Set<String>()
         func append(_ action: RingAction, _ detail: String, _ key: String) {
-            guard action.kind != .search, action.kind != .scriptRef, action.kind != .unassigned,
+            guard action.kind != .layoutRef, action.kind != .search, action.kind != .scriptRef, action.kind != .unassigned,
                   action.kind != .group, action.validationMessage == nil else { return }
             if action.kind == .scene || action.kind == .plugin { return } // Listed by current name below.
             let identifier = action.kind.rawValue + (action.placement?.rawValue ?? "")

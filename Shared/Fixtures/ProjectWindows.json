@@ -1,0 +1,7 @@
+[
+  ["ready", "focus", "keep"],
+  ["closed", "confirm", "launch"],
+  ["uncertain", "confirm", "confirm"],
+  ["requested", "confirm", "confirm"],
+  ["unbound", "confirm", "confirm"]
+]

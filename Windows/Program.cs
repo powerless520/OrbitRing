@@ -19,7 +19,7 @@ using Forms = System.Windows.Forms;
 
 namespace OrbitRing
 {
-    internal sealed class Program : Application
+    internal sealed partial class Program : Application
     {
         private Settings settings;
         private Studio studio;
@@ -148,13 +148,18 @@ namespace OrbitRing
                 monitor.Diagnose(result => {
                     sceneKeys.Diagnosing = false;
                     sceneKeys.Refresh();
+                    studio.RecordProbe(result);
                     studio.Note(result);
                     tray.ShowBalloonTip(5000, "OrbitRing · 试按结果", result, Forms.ToolTipIcon.Info);
                 });
             });
+            projectWheel = new ProjectWheelSelection(directory);
+            var projects = new Forms.ToolStripMenuItem("项目轮盘");
             var profiles = new Forms.ToolStripMenuItem("默认轮盘");
             menu.Items.Add(profiles);
+            menu.Items.Add(projects);
             menu.Opening += (s, e) => {
+                UpdateProjectMenu(projects);
                 diagnose.Text = monitor.Diagnosing ? "取消试按" : "试按触发键…";
                 pause.Text = settings.paused ? "恢复监听" : "暂停监听";
                 profiles.DropDownItems.Clear();
@@ -187,10 +192,19 @@ namespace OrbitRing
                 Visible = true
             };
             tray.DoubleClick += (s, e) => ShowEditor();
-            monitor = new Monitor(settings, audio, () => studio.Busy || Snip.Active || DesktopTools.SearchActive, DispatchAction);
+            monitor = new Monitor(settings, audio, () => studio.Busy || Snip.Active || DesktopTools.SearchActive, DispatchAction) {
+                Projects = projectWheel, ProjectFinished = DispatchProject
+            };
+            studio.Timing = monitor.Timing;
+            studio.StartProbe = () => diagnose.PerformClick();
+            studio.Probing = () => monitor.Diagnosing;
+            studio.ListenerStatus = () => monitor.ListenerStatus;
             ShowEditor();
             DesktopTools.Save = Save;
             DesktopTools.Notify = message => tray.ShowBalloonTip(2500,"OrbitRing",message,Forms.ToolTipIcon.Info);
+            ProjectWindows.Start(settings, () => !studio.PluginRunning && !studio.Exiting);
+            DesktopLayouts.Start(directory, () => !settings.paused && !studio.PluginRunning && !studio.Exiting && !studio.SceneBlocked && !Snip.Active);
+            Exit += (_, e) => DesktopLayouts.Cancel();
             DesktopTools.Init(studio,settings.tools);
             sceneKeys.Attach();
             if (needsUpgrade) Save();
@@ -213,6 +227,7 @@ namespace OrbitRing
             Dispatcher.BeginInvoke(new Action(async () => {
                 try {
                     if (item.kind == "search") OpenSearch(original, item.searchScope);
+                    else if (item.kind == "layoutRef") DesktopLayouts.Run(item.target);
                     else if (item.kind == "plugin") studio.RunPlugin(item.target, original);
                     else if (item.kind == LocalScript.Reference) studio.RunScript(item.target, original: original);
                     else if (item.kind == "scene") studio.RunScene(item.target, original);
@@ -603,13 +618,27 @@ namespace OrbitRing
             if (config.scenes.Count != 3 || config.scenes[2].recipe.name != config.scenes[1].recipe.name + " (2)")
                 throw new InvalidDataException("Link import did not save a separate copy");
             ClickEditorButton(test, "从模板开始");
-            Edit("使用模板", dialog => {
+            // Answer only the native prompt. Keep the real preview button and WPF editor in the test.
+            var template = SceneRecipe.Templates()[0];
+            int previews = 0;
+            test.ShowTemplatePreview = (owner, text, title, buttons) => {
+                if (owner != test || title != template.name || buttons != MessageBoxButton.OKCancel ||
+                    !text.Contains(SceneTools.Guidance(template)) || template.steps.Any(step => !text.Contains(step.Summary)))
+                    throw new InvalidDataException("Incomplete scene template preview");
+                return ++previews == 1 ? MessageBoxResult.Cancel : MessageBoxResult.OK;
+            };
+            ClickEditorButton(test, "预览模板");
+            if (previews != 1 || config.scenes.Count != 3)
+                throw new InvalidDataException("Cancelling template preview changed the model");
+            Edit("预览模板", dialog => {
                 ClickEditorButton(dialog, "＋ 添加步骤");
                 ClickEditorButton(dialog, "取消");
             });
-            Edit("使用模板", dialog => ClickEditorButton(dialog, "保存场景"));
+            if (previews != 2 || config.scenes.Count != 3)
+                throw new InvalidDataException("Cancelling template editing changed the model");
+            Edit("预览模板", dialog => ClickEditorButton(dialog, "保存场景"));
             var dev = config.scenes.Last();
-            if (dev.recipe.name != "开始开发 (2)" || dev.recipe.steps.Count != 3)
+            if (previews != 3 || config.scenes.Count != 4 || dev.recipe.name != "开始开发 (2)" || dev.recipe.steps.Count != 3)
                 throw new InvalidDataException("Cancelled draft leaked or duplicate template was rejected");
             config.scenes[0].shortcut = 1;
             Edit("编辑", dialog => {
