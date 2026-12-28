@@ -53,7 +53,8 @@ namespace OrbitRing
             {"left","左半屏"}, {"right","右半屏"}, {"top","上半屏"}, {"bottom","下半屏"},
             {"topLeft","左上角"}, {"topRight","右上角"}, {"bottomLeft","左下角"}, {"bottomRight","右下角"},
             {"maximize","最大化"}, {"center","居中"}, {"previousDisplay","上一屏"},
-            {"nextDisplay","下一屏"}, {"restore","还原窗口"}
+            {"nextDisplay","下一屏"}, {"restore","还原窗口"},
+            {"minimize","最小化"}, {"toggleTopmost","置顶"}
         };
 
         public Sector(string type, string label = "", string path = "")

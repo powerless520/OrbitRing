@@ -15,7 +15,12 @@ namespace OrbitRing
             var drawing = new DrawingGroup();
             using (var dc = drawing.Open()) {
                 var pen = new Pen(ink, 1.4);
-                if (op == "restore") {
+                if (op == "toggleTopmost") {
+                    dc.DrawGeometry(null, pen, Geometry.Parse("M5,2 H15 M7,2 V7 L4,10 H16 L13,7 V2 M10,10 V15"));
+                } else if (op == "minimize") {
+                    dc.DrawRoundedRectangle(null, pen, new Rect(1, 1, 18, 14), 2, 2);
+                    dc.DrawLine(new Pen(ink, 2), new Point(5, 11), new Point(15, 11));
+                } else if (op == "restore") {
                     dc.DrawRoundedRectangle(null, pen, new Rect(5, 1, 14, 10), 1.5, 1.5);
                     dc.DrawRoundedRectangle(null, pen, new Rect(1, 5, 14, 10), 1.5, 1.5);
                 } else {
@@ -89,22 +94,22 @@ namespace OrbitRing
                 var icon = new Image { Source = LayoutDiagram.Icon(op, ink), Width = 20, Height = 16 };
                 button.Content = Line(icon, Gap(Label(title, 12, ink, selectedLayout), 0, 6));
                 AutomationProperties.SetName(button, title);
-                button.ToolTip = op == "restore" ? "还原到首次调整前的位置和大小" : title;
+                button.ToolTip = op == "restore" ? "还原到首次调整前的位置和大小" :
+                    op == "toggleTopmost" ? "置顶当前窗口，再次使用取消置顶" :
+                    op == "minimize" ? "将当前窗口最小化到任务栏" : title;
                 return button;
             }
 
             var grid = new UniformGrid { Columns = 3, Width = 321, HorizontalAlignment = HorizontalAlignment.Left };
             foreach (var op in WindowLayout.Grid) grid.Children.Add(Gap(Tile(op), 6));
-            foreach (var op in new[] { "previousDisplay", "center", "nextDisplay" }) grid.Children.Add(Gap(Tile(op), 6));
+            foreach (var op in new[] { "previousDisplay", "center", "nextDisplay", "restore", "minimize", "toggleTopmost" }) grid.Children.Add(Gap(Tile(op), 6));
             panel.Children.Add(grid);
-            var row = Line(Tile("restore"));
             if (item.placement == "maximize") {
                 var toggle = new CheckBox { Content = "再次划选还原", IsChecked = item.toggleZoom,
                     VerticalAlignment = VerticalAlignment.Center };
                 toggle.Click += (s, e) => { RecordEdit(); item.toggleZoom = toggle.IsChecked == true; Changed(); };
-                row.Children.Add(Gap(toggle, 0, 14));
+                panel.Children.Add(Gap(toggle, 10));
             }
-            panel.Children.Add(Gap(row, 6));
         }
 
         private WindowGuide sampleGuide;

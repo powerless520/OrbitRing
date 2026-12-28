@@ -260,6 +260,40 @@ namespace OrbitRing
             SetWindowPos(handle, wheel == IntPtr.Zero ? new IntPtr(-1) : wheel,
                 frame.Left, frame.Top, frame.Width, frame.Height, 0x10);
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hwnd, StringBuilder buffer, int length);
+
+        internal static bool IsTopmost(IntPtr hwnd) => (GetWindowLong(hwnd, -20) & 0x8) != 0; // WS_EX_TOPMOST
+
+        private static uint CheckWindow(IntPtr hwnd)
+        {
+            var name = new StringBuilder(128);
+            if (hwnd == IntPtr.Zero || hwnd != GetForegroundWindow() || hwnd == GetShellWindow() ||
+                IsIconic(hwnd) || !IsWindowVisible(hwnd) || GetWindowThreadProcessId(hwnd, out var pid) == 0 ||
+                pid == Process.GetCurrentProcess().Id || GetClassName(hwnd, name, name.Capacity) == 0 ||
+                name.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+                throw new InvalidOperationException("请先选中要整理的窗口，再唤出轮盘。");
+            return pid;
+        }
+
+        // Window state changes never restore a zoomed window or overwrite its layout history.
+        private static void ChangeWindowState(IntPtr hwnd, string op)
+        {
+            CheckWindow(hwnd);
+            if (op == "minimize") {
+                const int SW_MINIMIZE = 6;
+                if (hwnd != GetForegroundWindow() || !ShowWindowAsync(hwnd, SW_MINIMIZE))
+                    throw new InvalidOperationException("无法最小化该窗口，或焦点已切换。");
+                return;
+            }
+            bool pinned = IsTopmost(hwnd);
+            var order = new IntPtr(pinned ? -2 : -1); // HWND_NOTOPMOST / HWND_TOPMOST
+            const uint preserveFrameAndFocus = 0x1 | 0x2 | 0x10 | 0x200; // NOSIZE, NOMOVE, NOACTIVATE, NOOWNERZORDER
+            if (hwnd != GetForegroundWindow() || !SetWindowPos(hwnd, order, 0, 0, 0, 0, preserveFrameAndFocus) ||
+                IsTopmost(hwnd) == pinned)
+                throw new InvalidOperationException("该窗口不支持更改置顶状态，或焦点已切换。");
+        }
+
         // Preview must never restore a maximized window just to measure it.
         private static Rectangle WindowTarget(IntPtr hwnd, ref string op, bool toggle, Point? demo,
                                              out Rectangle before, out uint pid)
@@ -274,9 +308,8 @@ namespace OrbitRing
                 saved.Offset(-(int)(area.Width * .11), (int)(area.Height * .09));
                 previous = saved;
             } else {
-                if (hwnd == IntPtr.Zero || hwnd != GetForegroundWindow() || hwnd == GetShellWindow() ||
-                    GetWindowThreadProcessId(hwnd, out pid) == 0 || pid == Process.GetCurrentProcess().Id ||
-                    !GetWindowRect(hwnd, out var rect))
+                pid = CheckWindow(hwnd);
+                if (!GetWindowRect(hwnd, out var rect))
                     throw new InvalidOperationException("请先选中要整理的窗口，再唤出轮盘。");
                 if (history.TryGetValue(hwnd, out var record) && record.Item1 == pid) previous = record.Item2;
                 if (toggle && op == "maximize" && CanRestore(hwnd)) op = "restore";
@@ -304,6 +337,10 @@ namespace OrbitRing
 
         private static void Arrange(IntPtr hwnd, string op, bool toggle)
         {
+            if (op == "minimize" || op == "toggleTopmost") {
+                ChangeWindowState(hwnd, op);
+                return;
+            }
             var target = WindowTarget(hwnd, ref op, toggle, null, out var before, out var pid);
             if (hwnd != GetForegroundWindow()) throw new InvalidOperationException("窗口已切换，已取消此次操作。");
             if (IsZoomed(hwnd)) ShowWindow(hwnd, 9);

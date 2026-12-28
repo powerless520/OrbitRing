@@ -2,7 +2,7 @@ import Foundation
 
 enum WindowPlacement: String, CaseIterable, Codable, Identifiable {
     case topLeft, top, topRight, left, maximize, right, bottomLeft, bottom, bottomRight
-    case previousDisplay, center, nextDisplay, restore
+    case previousDisplay, center, nextDisplay, restore, minimize, toggleTopmost
 
     var id: String { rawValue }
     var title: String {
@@ -20,6 +20,8 @@ enum WindowPlacement: String, CaseIterable, Codable, Identifiable {
         case .center: return "居中"
         case .nextDisplay: return "下一屏"
         case .restore: return "还原窗口"
+        case .minimize: return "最小化"
+        case .toggleTopmost: return "置顶"
         }
     }
 
@@ -38,27 +40,36 @@ enum WindowPlacement: String, CaseIterable, Codable, Identifiable {
         case .center: return "rectangle.center.inset.filled"
         case .nextDisplay: return "arrow.right.to.line"
         case .restore: return "arrow.uturn.backward"
+        case .minimize: return "minus.rectangle"
+        case .toggleTopmost: return "pin"
         }
     }
 
     var isHalf: Bool { self == .left || self == .right || self == .top || self == .bottom }
 
+    var changesState: Bool { self == .minimize || self == .toggleTopmost }
     var changesDisplay: Bool { self == .previousDisplay || self == .nextDisplay }
 
     static func preset() -> [RingAction] {
         func item(_ placement: Self) -> RingAction { RingAction(kind: .window, placement: placement) }
-        var more = RingAction(kind: .group, name: "更多", symbol: "ellipsis.circle")
-        // The child ring's first item points down because this group is at six o'clock.
-        more.children = [item(.restore), item(.previousDisplay), item(.center), item(.nextDisplay)]
-        return [item(.maximize), item(.topRight), item(.right), item(.bottomRight),
+        var zoom = item(.maximize)
+        zoom.togglesMaximize = true
+        let minimize = item(.minimize)
+        var more = RingAction(kind: .group, name: "最小化", symbol: "minus.rectangle")
+        more.children = [minimize, item(.previousDisplay), item(.center), item(.restore),
+                         item(.nextDisplay), item(.toggleTopmost)]
+        more.primaryID = minimize.id
+        return [zoom, item(.topRight), item(.right), item(.bottomRight),
                 more, item(.bottomLeft), item(.left), item(.topLeft)]
     }
 }
 
 enum LayoutIssue: Error, Equatable {
     case permission, ownWindow, noWindow, fullScreen, unsupported, oneDisplay, noHistory, focusChanged, failed
+    case noPinCommand
     var message: String {
         switch self {
+        case .noPinCommand: return "当前应用没有可用的窗口置顶菜单命令。"
         case .permission: return "窗口管理需要辅助功能权限。请在系统设置中允许 OrbitRing。"
         case .ownWindow: return "请在要整理的应用中唤出轮盘。"
         case .noWindow: return "没有可整理的前台窗口。"
@@ -116,6 +127,7 @@ struct WindowDesktop: Equatable {
     }
 
     func destination(_ placement: WindowPlacement, window: CGRect, original: CGRect? = nil) throws -> CGRect {
+        guard !placement.changesState else { throw LayoutIssue.unsupported }
         let index = try screenIndex(for: window)
         let area = screens[index].visible
         if placement == .restore {

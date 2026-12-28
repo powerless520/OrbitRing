@@ -205,7 +205,7 @@ namespace OrbitRing
             if (studio.SceneBlocked || studio.PluginRunning || Snip.Active || sceneKeys.Diagnosing || studio.Exiting) return;
             var profile = settings.Resolve(Native.ExecutableFor(original));
             DesktopTools.Guard(() => DesktopTools.Search(settings, profile, scope ?? "all", item => DispatchAction(item, original),
-                page => { ShowEditor(); studio.SearchPage(page); }));
+                page => { ShowEditor(); studio.SearchPage(page); }, original));
         }
 
         private void DispatchAction(Sector item, IntPtr original)
@@ -516,6 +516,13 @@ namespace OrbitRing
             guide.UpdateLayout();
             if (!guide.IsVisible || guide.ShowActivated || guide.IsHitTestVisible || Native.GetForegroundWindow() != foreground)
                 throw new InvalidDataException("Layout preview captured focus");
+            foreach (var state in new[] { "minimize", "toggleTopmost" }) {
+                var option = config.Active.actions[4].children.Single(c => c.placement == state);
+                guide.Update(option);
+                guide.UpdateLayout();
+                if (!guide.IsVisible || guide.ActualHeight > 100 || Native.GetForegroundWindow() != foreground)
+                    throw new InvalidDataException("State preview should only show a passive caption");
+            }
             guide.Update(config.Active.actions[2]);
             guide.UpdateLayout();
             if (guide.ActualWidth < 100 || guide.ActualHeight < 100) throw new InvalidDataException("Empty window guide");

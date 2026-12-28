@@ -44,6 +44,11 @@ final class WindowGuide {
             hide()
             return
         }
+        if placement.changesState {
+            let label = placement == .minimize ? "最小化到 Dock" : "切换窗口置顶（需应用支持）"
+            notice((demo ? "试用 · " : "松开") + label, temporary: false)
+            return
+        }
         do {
             let frame = try plan.previewFrame(placement)
             let label = (demo ? "试用 · " : "") + placement.title

@@ -110,6 +110,8 @@ fn placement(value: Option<&str>) -> bool {
                 | "previousDisplay"
                 | "nextDisplay"
                 | "restore"
+                | "minimize"
+                | "toggleTopmost"
         )
     )
 }

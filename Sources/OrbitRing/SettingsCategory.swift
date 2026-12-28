@@ -49,7 +49,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .gestures: return "触发键 option alt ⌥ 鼠标 侧键 快速划选 连续划选 二级 分组停留 最小转角 转向距离 按住时长 试用轮盘 手势引擎 rust swift gesture"
         case .appearance: return "轮盘直径 颜色 高亮 外观动效 透明度 音量 音色 声音 触控板触觉反馈 自定义音效 震动 theme sound"
         case .rules: return "绑定 方案 停用 前台 专属快捷键 应用专属快捷操作 应用操作 app rules"
-        case .windows: return "分屏 左半屏 右半屏 上半屏 下半屏 划选时预览窗口位置 居中 下一屏 显示器 还原 辅助功能 window"
+        case .windows: return "分屏 左半屏 右半屏 上半屏 下半屏 划选时预览窗口位置 最小化 置顶 取消置顶 居中 下一屏 显示器 还原 辅助功能 window"
         case .screenshots: return "相机 截屏 识字 ocr 翻译 保存 马赛克 框选 屏幕录制 历史 消失 缩略图停留时间 保留最近截图 screenshot"
         case .clipboard: return "剪切板 记录剪贴板历史 排除应用 图片 复制 粘贴 文字 置顶 取色 hex rgb clipboard paste"
         case .files: return "默认终端 工作目录 跟随访达当前目录 打开主目录 文件夹 拖动 文件拖拽轮盘 访达选中项菜单 授权 自动化 finder terminal ghostty iterm vscode"

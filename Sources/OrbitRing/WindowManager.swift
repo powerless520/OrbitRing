@@ -191,6 +191,49 @@ private final class FocusedWindow: LayoutWindow {
         return try policy.perform(write)
     }
 
+    func minimize() throws {
+        try checkFocus()
+        guard writable(kAXMinimizedAttribute),
+              AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success
+        else { throw LayoutIssue.failed }
+    }
+
+    // Use only the app's explicit window-level command. Raising a window once would not pin it.
+    func toggleTopmost() throws {
+        try checkFocus()
+        let app = AXUIElementCreateApplication(key.pid)
+        AXUIElementSetMessagingTimeout(app, 0.08)
+        func read(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success else { return nil }
+            return value
+        }
+        func children(_ node: AXUIElement) -> [AXUIElement] {
+            read(node, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        }
+        guard let bar = read(app, kAXMenuBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID()
+        else { throw LayoutIssue.noPinCommand }
+        let menus = ["Window", "View", "Video", "窗口", "视图", "显示", "视频", "視窗", "檢視", "影片"]
+        let commands = ["Always on Top", "Keep on Top", "Float on Top", "Stay on Top", "Always in Front",
+                        "始终置顶", "取消置顶", "窗口置顶", "总在最前", "始终在最前面", "保持置顶",
+                        "永遠置頂", "取消置頂", "視窗置頂", "保持置頂"]
+        for root in children(bar as! AXUIElement) {
+            guard let name = read(root, kAXTitleAttribute) as? String, menus.contains(name),
+                  let menu = children(root).first else { continue }
+            for entry in children(menu).prefix(60) {
+                guard let title = read(entry, kAXTitleAttribute) as? String,
+                      commands.contains(where: { $0.caseInsensitiveCompare(title) == .orderedSame }),
+                      read(entry, kAXRoleAttribute) as? String == kAXMenuItemRole as String,
+                      read(entry, kAXEnabledAttribute) as? Bool == true, children(entry).isEmpty else { continue }
+                try checkFocus()
+                guard AXUIElementPerformAction(entry, kAXPressAction as CFString) == .success
+                else { throw LayoutIssue.failed }
+                return
+            }
+        }
+        throw LayoutIssue.noPinCommand
+    }
+
     func permitsResize() -> Bool { writable(kAXSizeAttribute) }
 
     func frame() throws -> CGRect {
@@ -297,6 +340,8 @@ final class WindowManager {
             do {
                 guard let target, let snapshot else { throw problem ?? LayoutIssue.noWindow }
                 guard snapshot.desktop == WindowDesktop.current() else { throw LayoutIssue.focusChanged }
+                if placement == .minimize { try target.minimize(); return }
+                if placement == .toggleTopmost { try target.toggleTopmost(); return }
                 let destination = try snapshot.destination(placement)
                 let screen = try snapshot.desktop.screenIndex(for: destination)
                 let area = snapshot.desktop.screens[screen].visible

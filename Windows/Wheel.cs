@@ -201,8 +201,10 @@ namespace OrbitRing
                 var icon = s < 210 ? center : new Point(center.X, center.Y - s * .027);
                 double iconSize = s * (s < 210 ? .098 : outer ? .059 : .070);
                 var ink = style.Foreground(hot, true);
-                if (entry.kind == "window" && string.IsNullOrEmpty(entry.symbol)) {
-                    dc.DrawImage(LayoutDiagram.Icon(entry.placement, ink), new Rect(icon.X - iconSize * .5,
+                bool minimizeGroup = entry.kind == "group" && entry.symbol == "minus.rectangle" &&
+                    entry.Primary?.placement == "minimize";
+                if (minimizeGroup || (entry.kind == "window" && string.IsNullOrEmpty(entry.symbol))) {
+                    dc.DrawImage(LayoutDiagram.Icon(minimizeGroup ? "minimize" : entry.placement, ink), new Rect(icon.X - iconSize * .5,
                         icon.Y - iconSize * .4, iconSize, iconSize * .8));
                 } else Text(dc, Paint.Glyph(entry), icon, iconSize, ink, s * .15, true);
                 if (s < 210) continue;
@@ -274,9 +276,11 @@ namespace OrbitRing
             items = WheelMenus.Present(items, settings.tools, Forms.Screen.AllScreens.Length > 1);
             if (!preview && original != IntPtr.Zero) {
                 DesktopTools.Context(items, settings, original);
-                if (Native.CanRestore(original)) {
-                    foreach (var item in items.Concat(items.Where(i => i.children != null).SelectMany(i => i.children))) {
-                        if (item.kind != "window" || item.placement != "maximize" || !item.toggleZoom) continue;
+                bool restore = Native.CanRestore(original), pinned = Native.IsTopmost(original);
+                foreach (var item in items.Concat(items.Where(i => i.children != null).SelectMany(i => i.children))) {
+                    if (item.kind != "window") continue;
+                    if (pinned && item.placement == "toggleTopmost") item.name = "取消置顶";
+                    if (restore && item.placement == "maximize" && item.toggleZoom) {
                         item.placement = "restore";
                         item.name = "";
                     }

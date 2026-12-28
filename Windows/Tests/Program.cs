@@ -55,8 +55,24 @@ internal static class Tests
             "maximize", "topRight", "right", "bottomRight", "group", "bottomLeft", "left", "topLeft"
         }), "window preset directions");
         Check(profile.actions[4].children.Select(a => a.placement).SequenceEqual(new[] {
-            "restore", "previousDisplay", "center", "nextDisplay"
-        }) && profile.actions[4].Primary == null, "window preset more group");
+            "minimize", "previousDisplay", "center", "restore", "nextDisplay", "toggleTopmost"
+        }) && profile.actions[4].Primary?.placement == "minimize" && profile.actions[0].toggleZoom, "window state actions");
+        var shown = WheelMenus.Present(profile.actions, new ToolOptions(), false);
+        Check(shown[4].children.Count == 4 && shown[4].children.Last().placement == "toggleTopmost",
+            "pin remains available on a single screen");
+        var aim = new Aim();
+        aim.Track(shown, 0, .32, 105, false, 0);
+        Check(aim.Selected(shown)?.placement == "minimize", "downward release minimizes");
+        var actions = SearchEntry.Actions(new Settings(), profile).Where(a => a.kind == "window").ToList();
+        var rows = actions.Select(a => SearchEntry.ActionRow(a, false, null)).ToList();
+        Check(SearchEntry.Results(rows, "actions", "zxh").First().Title == "最小化" &&
+            SearchEntry.Results(rows, "actions", "zd").First().Title == "置顶", "search window state by initials");
+        var pin = actions.Single(a => a.placement == "toggleTopmost");
+        var pinned = actions.Select(a => SearchEntry.ActionRow(a, true, null)).ToList();
+        Check(SearchEntry.Results(pinned, "actions", "zd").First().Title == "取消置顶" &&
+            SearchEntry.Results(pinned, "actions", "qxzd").First().Title == "取消置顶", "find unpin by both initials");
+        Check(SearchEntry.ActionRow(pin, true, null).Title == "取消置顶" && pin.Label == "置顶",
+            "topmost title follows window without changing config");
         Check(!profile.All.Select(a => a.id).Intersect(second.All.Select(a => a.id)).Any(), "independent preset IDs");
         var copy = Archive.Import(Archive.Export(profile));
         Check(copy.PendingCount == 0 && copy.All.Select(a => a.placement).SequenceEqual(profile.All.Select(a => a.placement)),

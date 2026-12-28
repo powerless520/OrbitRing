@@ -18,17 +18,16 @@ struct WindowPicker: View {
                 }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 3), spacing: 7) {
-                ForEach(WindowPlacement.allCases.filter { $0 != .restore }) { placement in
+                ForEach(WindowPlacement.allCases) { placement in
                     button(placement)
                 }
             }
-            HStack {
-                button(.restore)
-                if action.placement == .maximize {
-                    Toggle("再次划选还原", isOn: Binding(get: { action.togglesMaximize == true }, set: {
-                        action.togglesMaximize = $0 ? true : nil
-                    })).controlSize(.small)
-                }
+            if action.placement == .maximize {
+                Toggle("再次划选还原", isOn: Binding(get: { action.togglesMaximize == true }, set: {
+                    action.togglesMaximize = $0 ? true : nil
+                })).controlSize(.small)
+            } else if action.placement == .toggleTopmost {
+                Text("仅适用于菜单中提供窗口置顶命令的应用。").font(.caption).foregroundStyle(Color.secondaryInk)
             }
         }
         .onAppear { trusted = AXIsProcessTrusted() }
@@ -41,7 +40,7 @@ struct WindowPicker: View {
         let chosen = action.placement == placement
         return Button { action.placement = placement } label: {
             HStack(spacing: 6) {
-                if placement.changesDisplay || placement == .restore {
+                if placement.changesDisplay || placement.changesState || placement == .restore {
                     Image(systemName: placement.symbol).frame(width: 20)
                 } else {
                     WindowDiagram(placement: placement, selected: chosen)

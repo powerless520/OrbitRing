@@ -33,6 +33,8 @@ final class QuickSearchTests: XCTestCase {
         XCTAssertEqual(actions.compactMap(\.captureCommand), CaptureCommand.allCases)
         XCTAssertEqual(actions.filter { $0.placement == .left }.count, 1)
         XCTAssertEqual(SettingsCategory.matches("超级搜索"), [.shortcuts])
+        XCTAssertEqual(SearchItem.results(entries, query: "zd", scope: .actions).first?.title, "置顶")
+        XCTAssertEqual(SearchItem.results(entries, query: "zxh", scope: .actions).first?.title, "最小化")
     }
 
     func testScriptLibraryEntryOnlyOpensTheEditor() {
