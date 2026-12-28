@@ -7,6 +7,41 @@ final class CrossPlatformTests: XCTestCase {
             .deletingLastPathComponent().appendingPathComponent("Shared")
     }
 
+    func testSharedPresetMenu() throws {
+        let data = try Data(contentsOf: samples.appendingPathComponent("Fixtures/Presets.json"))
+        XCTAssertEqual(Preset.allCases.map(\.rawValue), try JSONDecoder().decode([String].self, from: data))
+        let current = WheelProfile.original(actions: RingAction.dailyDefaults)
+        for preset in Preset.allCases {
+            let items = preset.items(copying: current)
+            XCTAssertTrue(Set(items.map(\.id)).isDisjoint(with: current.actions.map(\.id)))
+            XCTAssertTrue(WheelProfile(name: preset.rawValue, actions: items).isValid)
+        }
+    }
+
+    func testDailyProfilePortableFieldsAndWindowStates() throws {
+        var profile = WheelProfile.original(actions: RingAction.dailyDefaults)
+        profile.actions[2].browserCommand = .newWindow
+        profile.actions[5].submenuDisabled = true
+        let data = try ProfileArchive.encode(profile, crossPlatform: true)
+        let archive = try JSONDecoder().decode(ProfileArchive.self, from: data)
+        let actions = archive.profile.actions
+        XCTAssertNil(actions[2].browserCommand)
+        XCTAssertEqual(actions[3].kind, .search)
+        XCTAssertNil(actions[5].primaryID)
+        XCTAssertNil(actions[5].submenuDisabled)
+        XCTAssertNil(actions[5].children?.first?.togglesMaximize)
+        XCTAssertEqual(actions[5].children?.compactMap(\.placement), RingAction.dailyWindows)
+        XCTAssertEqual(profile.actions[2].browserCommand, .newWindow)
+        if let path = ProcessInfo.processInfo.environment["ORBIT_DAILY_INPUT"] {
+            let returned = try ProfileArchive.read(from: URL(fileURLWithPath: path), existing: [])
+            XCTAssertEqual(returned.actions.map(\.kind), actions.map(\.kind))
+            XCTAssertEqual(returned.actions[5].children?.compactMap(\.placement), RingAction.dailyWindows)
+        }
+        if let path = ProcessInfo.processInfo.environment["ORBIT_DAILY_OUTPUT"] {
+            try data.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
     func testSharedSearchScopes() throws {
         let file = samples.appendingPathComponent("Fixtures/Search.orbitring.json")
         let imported = try ProfileArchive.read(from: file, existing: [])

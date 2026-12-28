@@ -287,7 +287,7 @@ namespace OrbitRing
             if (item.kind == "browser") {
                 var modes = new[] {"tab","switch","new"};
                 right.Children.Add(Gap(Choice(new[]{"新建标签页","切换到浏览器","新建窗口"},
-                    Math.Max(0,Array.IndexOf(modes,item.browserMode)), i=>{
+                    Math.Max(0,Array.IndexOf(modes,item.browserMode ?? (group == null ? "tab" : "switch"))), i=>{
                         RecordEdit();item.browserMode=modes[i];Changed();
                     },314),8));
             }
@@ -589,14 +589,6 @@ namespace OrbitRing
                 previewing = false; Note(picked == null ? "已取消试用" : "试用「" + picked.Label + "」，未执行动作");
             });
             pop.Show();
-        }
-
-        private void NewProfile()
-        {
-            int number = model.profiles.Count + 1;
-            while (model.profiles.Any(p => p.name == "新轮盘 " + number)) number++;
-            var fresh = Profile.Default(); WheelMenus.Upgrade(fresh); fresh.actions.Insert(3, new Sector("search")); fresh.name = "新轮盘 " + number;
-            model.profiles.Add(fresh); model.current = model.profiles.Count - 1; Reset();
         }
 
         private void Rename()

@@ -88,7 +88,8 @@ struct SearchItem: Identifiable {
 
     private func score(_ term: Substring) -> Int? {
         if name == term { return 0 }
-        if name.hasPrefix(term) { return 1 }
+        // Explicit shortcuts take precedence over incidental initials (置顶 and 终端 both match zd).
+        if name.hasPrefix(term) || (initials == term && aliases.split(whereSeparator: \.isWhitespace).contains(term)) { return 1 }
         if name.contains(term) || initials == term { return 2 }
         if spelling.hasPrefix(term) || initials.hasPrefix(term) { return 3 }
         if aliases.contains(term) { return 4 }

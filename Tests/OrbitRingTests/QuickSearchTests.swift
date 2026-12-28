@@ -33,7 +33,10 @@ final class QuickSearchTests: XCTestCase {
         XCTAssertEqual(actions.compactMap(\.captureCommand), CaptureCommand.allCases)
         XCTAssertEqual(actions.filter { $0.placement == .left }.count, 1)
         XCTAssertEqual(SettingsCategory.matches("超级搜索"), [.shortcuts])
-        XCTAssertEqual(SearchItem.results(entries, query: "zd", scope: .actions).first?.title, "置顶")
+        let matches = SearchItem.results(entries, query: "zd", scope: .actions).map(\.title)
+        XCTAssertEqual(matches.first, "置顶")
+        XCTAssertTrue(matches.contains("终端"))
+        XCTAssertEqual(SearchItem.results(entries, query: "zhongduan", scope: .actions).first?.title, "终端")
         XCTAssertEqual(SearchItem.results(entries, query: "zxh", scope: .actions).first?.title, "最小化")
     }
 

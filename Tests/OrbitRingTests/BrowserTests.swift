@@ -8,6 +8,20 @@ final class BrowserTests: XCTestCase {
                                              url: URL(fileURLWithPath: "/Applications/Example Browser.app"))
     private let web = URL(string: "https://example.org/docs?a=1&b=2#test")!
 
+    func testBrowserReleaseChoiceSurvivesEditingWithoutReorderingTheFan() throws {
+        var root = RingAction(kind: .browser, browserID: safari.id)
+        XCTAssertEqual(root.forPresentation(plan: nil, displays: 1).primaryAction?.browserCommand, .newTab)
+        for command in BrowserWheel.Command.allCases {
+            root.browserCommand = command
+            let saved = try JSONDecoder().decode(RingAction.self, from: JSONEncoder().encode(root))
+            for menu in [saved.forPresentation(plan: nil, displays: 1), saved.addingMenu()] {
+                XCTAssertEqual(menu.children?.compactMap(\.browserCommand), BrowserWheel.Command.allCases)
+                XCTAssertEqual(menu.primaryAction?.browserCommand, command)
+                XCTAssertEqual(menu.primaryAction?.browserID, safari.id)
+            }
+        }
+    }
+
     func testSystemAndExplicitBrowserRouting() throws {
         let chromeDefault = BrowserCatalog(candidates: [safari], system: thirdParty)
         let safariDefault = BrowserCatalog(candidates: [thirdParty], system: safari)

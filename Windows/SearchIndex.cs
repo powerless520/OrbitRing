@@ -27,7 +27,9 @@ namespace OrbitRing
         private int Score(string term)
         {
             if (fields[0] == term) return 0;
-            if (fields[0].StartsWith(term, StringComparison.Ordinal)) return 1;
+            // An explicit shortcut wins over incidental initials (置顶 and 终端 both match zd).
+            if (fields[0].StartsWith(term, StringComparison.Ordinal) ||
+                (fields[2] == term && fields[3].Split((char[])null, StringSplitOptions.RemoveEmptyEntries).Contains(term))) return 1;
             if (fields[0].Contains(term) || fields[2] == term) return 2;
             if (fields[1].StartsWith(term, StringComparison.Ordinal) || fields[2].StartsWith(term, StringComparison.Ordinal)) return 3;
             if (fields[3].Contains(term)) return 4;

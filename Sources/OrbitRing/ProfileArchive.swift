@@ -206,6 +206,11 @@ struct ProfileArchive: Codable {
         }
         var copy = item
         // Portable v7 accepts the symbol, but no Mac display mode or local thumbnail reference.
+        // Match the v7 fields emitted by the Rust and Windows exporters.
+        copy.primaryID = nil
+        copy.submenuDisabled = nil
+        copy.togglesMaximize = nil
+        copy.browserCommand = nil
         copy.iconMode = nil
         copy.customIconID = nil
         if copy.kind == .website {

@@ -5,7 +5,7 @@ const Ajv = require('ajv/dist/2020');
 const schema = require('../Docs/OrbitRingProfile.schema.json');
 const validate = new Ajv({strict: true}).compile(schema);
 const files = ['Shared/Five.orbitring.json', 'Shared/Example.orbitring.json',
-    'Shared/FromWindows.orbitring.json', ...process.argv.slice(2)];
+    'Shared/FromWindows.orbitring.json', 'Shared/Fixtures/Search.orbitring.json', ...process.argv.slice(2)];
 
 for (const path of files) {
     const value = JSON.parse(fs.readFileSync(path, 'utf8'));
@@ -17,6 +17,7 @@ const sample = JSON.parse(fs.readFileSync('Shared/Example.orbitring.json', 'utf8
 for (const patch of [
     {kind: 'folder', target: '/private'}, {kind: 'website', target: 'https://user:pass@example.org'},
     {kind: 'group', children: []}, {kind: 'window'}, {kind: 'plugin'}, {browserID: 'private'},
+    {kind: 'search', searchScope: 'unknown'}, {kind: 'search', target: 'private'}, {kind: 'terminal', searchScope: 'apps'},
     {chord: {code: 1}}, {placement: 'left'}, {target: 'private'}
 ]) {
     const value = structuredClone(sample);

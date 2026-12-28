@@ -288,6 +288,9 @@ namespace OrbitRing
                     (RustCore.InPlace ? "ref" : "value") != expectedStep)
                     throw new InvalidDataException("Unexpected gesture ABI path");
                 var config = new Settings();
+                WheelMenus.UpgradeDaily(config);
+                if (config.Active.actions.Count != 6 || config.Active.actions[3].kind != "search")
+                    throw new InvalidDataException("Missing daily search sector");
                 var sample = Profile.Default();
                 sample.name = "开发 👩‍💻";
                 sample.actions[0] = new Sector("application", "本机", @"C:\Program Files\Example.exe");
@@ -307,12 +310,12 @@ namespace OrbitRing
                         Snapshot(test, "windows-preview.png");
                         var original = config.Active.actions[0];
                         ClickEditorButton(test, "复制分区");
-                        if (config.Active.actions.Count != 6 || config.Active.actions[1].id == original.id ||
+                        if (config.Active.actions.Count != 7 || config.Active.actions[1].id == original.id ||
                             config.Active.actions[1].kind != original.kind)
                             throw new InvalidDataException("Editor duplication failed");
                         var copyID = config.Active.actions[1].id;
                         ClickEditorButton(test, "撤销");
-                        if (config.Active.actions.Count != 5) throw new InvalidDataException("Editor undo failed");
+                        if (config.Active.actions.Count != 6) throw new InvalidDataException("Editor undo failed");
                         ClickEditorButton(test, "重做");
                         if (config.Active.actions[1].id != copyID) throw new InvalidDataException("Editor redo failed");
                         test.UpdateLayout();
