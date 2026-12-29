@@ -2,21 +2,32 @@ import AppKit
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
     case captureClipboard, screenshot, search, window, clipboardHistory, recentFiles, favorites, textTools
+    case color, colorHex, colorRGB, colorHSL, recentColors, clipboard, pastePlain, pasteSmart
     case folder, terminal, application, browser, website, keyPress, shortcut, scene, scriptRef, layoutRef, plugin, trash, group, unassigned
 
     var id: String { rawValue }
+    var isPaste: Bool { self == .pastePlain || self == .pasteSmart }
+    var isColor: Bool { [.color, .colorHex, .colorRGB, .colorHSL, .recentColors].contains(self) }
     var usesBrowser: Bool { self == .browser || self == .website }
     var tool: ToolSection? {
         switch self {
         case .favorites: return .favorites
         case .recentFiles: return .recent
-        case .clipboardHistory: return .clipboard
+        case .clipboardHistory, .clipboard: return .clipboard
         default: return nil
         }
     }
 
     var title: String {
         switch self {
+        case .color: return "屏幕取色"
+        case .colorHex: return "取色 HEX"
+        case .colorRGB: return "取色 RGB"
+        case .colorHSL: return "取色 HSL"
+        case .recentColors: return "最近颜色"
+        case .clipboard: return "剪贴板"
+        case .pastePlain: return "纯文本粘贴"
+        case .pasteSmart: return "智能粘贴"
         case .search: return SearchScope.all.wheelTitle
         case .screenshot: return "截图存桌面"
         case .captureClipboard: return "截图到剪贴板"
@@ -44,6 +55,13 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .color, .colorHex: return "eyedropper"
+        case .colorRGB: return "paintpalette"
+        case .colorHSL: return "slider.horizontal.3"
+        case .recentColors: return "swatchpalette"
+        case .clipboard: return "list.clipboard"
+        case .pastePlain: return "text.alignleft"
+        case .pasteSmart: return "doc.on.clipboard"
         case .search: return SearchScope.all.symbol
         case .screenshot: return "square.and.arrow.down"
         case .captureClipboard: return "camera.viewfinder"
@@ -72,6 +90,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     var needsTarget: Bool {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
+             .color, .colorHex, .colorRGB, .colorHSL, .recentColors, .clipboard, .pastePlain, .pasteSmart,
              .favorites, .recentFiles, .clipboardHistory, .textTools, .search, .window, .unassigned: return false
         case .folder, .terminal, .application, .website, .shortcut, .plugin, .scene, .scriptRef, .layoutRef: return true
         }
@@ -80,6 +99,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     var placeholder: String {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
+             .color, .colorHex, .colorRGB, .colorHSL, .recentColors, .clipboard, .pastePlain, .pasteSmart,
              .favorites, .recentFiles, .clipboardHistory, .textTools, .search, .window, .unassigned: return ""
         case .folder: return "~/Downloads"
         case .terminal: return "留空时可跟随访达当前目录"
@@ -283,6 +303,7 @@ struct RingAction: Codable, Identifiable, Equatable {
 
     // Keep validation cheap while editing. Only access the actual file on execution.
     var validationMessage: String? {
+        if (kind.isColor || kind == .clipboard || kind.isPaste) && !target.isEmpty { return "该工具不接受外部参数。" }
         if searchScope != nil && kind != .search || kind == .search && !target.isEmpty { return "搜索范围与动作类型不匹配。" }
         if captureCommand != nil && kind != .captureClipboard { return "截图操作与动作类型不匹配。" }
         if kind == .unassigned && !target.isEmpty { return "待配置分区不能包含操作目标。" }
@@ -398,6 +419,7 @@ final class ActionRunner {
         case .trash:
             try await workspace.open(URL.trashDirectory, configuration: config)
         case .screenshot, .captureClipboard, .shortcut, .group, .keyPress, .plugin, .scene, .scriptRef, .layoutRef,
+             .color, .colorHex, .colorRGB, .colorHSL, .recentColors, .clipboard, .pastePlain, .pasteSmart,
              .favorites, .recentFiles, .clipboardHistory, .textTools, .search, .window, .unassigned:
             break
         }

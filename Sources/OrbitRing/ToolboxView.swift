@@ -56,7 +56,7 @@ struct ToolboxView: View {
                 Spacer()
                 Color.line.frame(height: 1)
                 ClipboardRecordingToggle(history: history)
-                Button("图片记录、排除应用与轮盘…") { options = true }
+                Button("图片记录、排除应用与取色…") { options = true }
                     .buttonStyle(.link).popover(isPresented: $options) { ClipboardOptions(history: history) }
                 Text("仅保留本次会话的记录。关闭即清空，不影响系统剪贴板。")
                     .font(.system(size: 12)).lineSpacing(3).foregroundStyle(Color.secondaryInk)

@@ -113,9 +113,17 @@ namespace OrbitRing
                 Row(Btn("打开划词工具", () => TextPanel()));
             }
             if (section == null || section == "剪贴板") {
-                Heading("终端外圈与剪贴板");
-                Toggle("停留在终端上时展开效率工具", !Options.hideTools, x => Options.hideTools = !x);
-                Toggle("自定义屏幕取色动作使用 RGB（默认 HEX）", Options.rgb, x => Options.rgb = x);
+                Heading("剪贴板与取色");
+                var format = new ComboBox { ItemsSource = ColorTools.Formats, SelectedItem = Options.DefaultColor,
+                    Margin = new Thickness(6), Width = 100 };
+                format.SelectionChanged += (s, e) => {
+                    Options.colorFormat = (string)format.SelectedItem;
+                    Options.rgb = Options.colorFormat == "RGB";
+                    Save();
+                };
+                Row(new TextBlock { Text = "默认取色格式", VerticalAlignment = VerticalAlignment.Center }, format);
+                Row(Btn("最近颜色", ShowColors), Btn("清空最近颜色", ClearColors));
+                body.Children.Add(new TextBlock { Text = "最近 12 种颜色仅保存在本次运行的内存中。", Margin = new Thickness(5), Foreground = Paint.Muted });
                 CheckBox images = null;
                 Toggle("记录剪贴板历史（仅内存，最多 20 条）", Options.clipboard, x =>
                 {
@@ -143,7 +151,7 @@ namespace OrbitRing
                 duration.SelectionChanged += (s, e) => { Options.previewSeconds = (int)duration.SelectedItem; Save(); };
                 Row(new TextBlock { Text = "截图预览停留时间（秒）", VerticalAlignment = VerticalAlignment.Center }, duration);
                 Toggle("记录最近截图（仅内存，最多 6 张，合计 64 MiB）", Options.shots, x => { Options.shots = x; history?.Close(); });
-                Row(Btn("最近截图", () => ShowHistory(true)), Btn("直接标注", () => new Snip("edit").Show()), Btn("屏幕取色 HEX", () => PickColor(false)), Btn("取色 RGB", () => PickColor(true)));
+                Row(Btn("最近截图", () => ShowHistory(true)), Btn("直接标注", () => new Snip("edit").Show()), Btn("屏幕取色 HEX", () => PickColor("HEX")), Btn("取色 RGB", () => PickColor("RGB")));
             }
             if (section == null || section == "文件与资源管理器") {
                 Heading(section == null ? "资源管理器与应用 · 可拖入文件或目录收藏" : "资源管理器与应用");

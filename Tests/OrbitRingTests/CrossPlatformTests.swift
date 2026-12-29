@@ -18,6 +18,43 @@ final class CrossPlatformTests: XCTestCase {
         }
     }
 
+    func testEightSectorToolsAndCustomizedCapture() throws {
+        let config = Configuration.fresh
+        let original = config.actions
+        XCTAssertEqual(original.map(\.kind), [.terminal, .captureClipboard, .browser, .color, .search, .group, .clipboard, .group])
+        XCTAssertTrue(config.profiles[0].needsPasteTarget)
+        let items = original.map { $0.forPresentation(plan: nil, displays: 2) }
+        XCTAssertFalse(items[0].hasSubmenu)
+        XCTAssertEqual(items[3].primaryAction, original[3])
+        XCTAssertEqual(items[3].children?.map(\.kind), [.colorHex, .colorRGB, .colorHSL, .recentColors])
+        XCTAssertEqual(items[6].children?.map(\.kind), [.pastePlain, .clipboardHistory, .pasteSmart])
+        XCTAssertEqual(items[6].primaryAction?.kind, .clipboardHistory)
+        XCTAssertEqual(original[3].addingMenu().duplicate().primaryAction?.kind, .color)
+        let group = original[1].addingMenu(includeColor: true)
+        XCTAssertEqual(group.children?.count, 8)
+        XCTAssertEqual(group.primaryAction?.captureCommand, .copy)
+        XCTAssertEqual(group.children?.last?.kind, .color)
+        XCTAssertFalse(group.children!.last!.hasSubmenu)
+        XCTAssertEqual(original[1].addingMenu().children?.count, 7)
+        var profile = config.profiles[0]
+        profile.actions[1] = group
+        let bytes = try ProfileArchive.encode(profile, crossPlatform: true)
+        let copy = try ProfileArchive.decode(bytes, existing: [])
+        XCTAssertEqual(copy.actions.map(\.kind), profile.actions.map(\.kind))
+        XCTAssertEqual(copy.actions[1].children?.last?.kind, .color)
+        if let path = ProcessInfo.processInfo.environment["ORBITRING_PACK_TEST_DIR"] {
+            try bytes.write(to: URL(fileURLWithPath: path).appendingPathComponent("tools-mac.json"))
+            let file = URL(fileURLWithPath: path).appendingPathComponent("tools-win.json")
+            if FileManager.default.fileExists(atPath: file.path) {
+                let received = try ProfileArchive.read(from: file, existing: [])
+                XCTAssertEqual(received.actions.map(\.kind), profile.actions.map(\.kind))
+                XCTAssertEqual(received.actions[1].children?.last?.kind, .color)
+            }
+        }
+        profile.actions[3].target = "unexpected"
+        XCTAssertThrowsError(try ProfileArchive.encode(profile, crossPlatform: true))
+    }
+
     func testDailyProfilePortableFieldsAndWindowStates() throws {
         var profile = WheelProfile.original(actions: RingAction.dailyDefaults)
         profile.actions[2].browserCommand = .newWindow

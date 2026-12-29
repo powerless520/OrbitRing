@@ -3,6 +3,21 @@ import XCTest
 @testable import OrbitRing
 
 final class SearchWheelTests: XCTestCase {
+    func testEightSectorReleaseAndFlick() throws {
+        let items = RingAction.eightDefaults.map { $0.forPresentation(plan: nil, displays: 1) }
+        let center = CGPoint(x: 600, y: 480)
+        let bounds = CGRect(x: 0, y: 0, width: 1200, height: 960)
+        let expected: [ActionKind] = [.terminal, .captureClipboard, .browser, .color, .search, .folder, .clipboardHistory, .window]
+        for i in items.indices {
+            let angle = Double(i) * .pi / 4
+            let point = CGPoint(x: center.x + 120 * sin(angle), y: center.y + 120 * cos(angle))
+            var wheel = WheelGesture(items: items, size: 330, origin: center, frame: bounds, preview: false)
+            XCTAssertEqual(wheel.directSelection(at: point)?.kind, expected[i])
+            wheel.trackOnScreen(point, time: 0)
+            XCTAssertEqual(wheel.selection?.kind, expected[i])
+        }
+    }
+
     @MainActor
     func testDownwardReleaseFlickAndFiveFanTargets() throws {
         let model = AppModel(config: Configuration(), persists: false)

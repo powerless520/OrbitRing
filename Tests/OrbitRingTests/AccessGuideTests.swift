@@ -7,13 +7,13 @@ final class AccessGuideTests: XCTestCase {
         let suite = "OrbitRingGuide." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let model = AppModel(config: Configuration(), persists: false)
+        let model = AppModel(config: .fresh, persists: false)
         model.offerFirstPractice(in: defaults)
         XCTAssertTrue(model.showsAccess)
         XCTAssertEqual(model.guideStep, .practice)
         XCTAssertFalse(model.acceptsWheelShortcuts)
         XCTAssertFalse(ConfigurationStore(defaults: defaults).hasSavedSettings)
-        let reopened = AppModel(config: Configuration(), persists: false)
+        let reopened = AppModel(config: .fresh, persists: false)
         reopened.offerFirstPractice(in: defaults)
         XCTAssertFalse(reopened.showsAccess)
     }
@@ -25,7 +25,7 @@ final class AccessGuideTests: XCTestCase {
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
             defaults.set(try JSONEncoder().encode(Configuration()), forKey: key)
-            let model = AppModel(config: Configuration(), persists: false)
+            let model = AppModel(config: .fresh, persists: false)
             model.offerFirstPractice(in: defaults)
             XCTAssertFalse(model.showsAccess, key)
         }
@@ -33,7 +33,7 @@ final class AccessGuideTests: XCTestCase {
             let suite = "OrbitRingGuide." + UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
-            let model = AppModel(config: Configuration(), persists: false)
+            let model = AppModel(config: .fresh, persists: false)
             model.access = access
             model.offerFirstPractice(in: defaults)
             XCTAssertFalse(model.showsAccess)
@@ -61,7 +61,7 @@ final class AccessGuideTests: XCTestCase {
 
     @MainActor
     func testOnlyOptionAloneCanStartLocalPracticeOnWelcomeScreen() {
-        let model = AppModel(config: Configuration(), persists: false)
+        let model = AppModel(config: .fresh, persists: false)
         XCTAssertFalse(model.canPracticeLocally(with: .option))
         model.showsAccess = true
         XCTAssertFalse(model.canPracticeLocally(with: .option))

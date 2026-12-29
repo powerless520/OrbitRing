@@ -192,6 +192,7 @@ final class ClipboardHistory: NSObject, ObservableObject {
 
     @objc private func suspend(_ note: Notification) {
         suspended = true
+        ClipboardWheel.clearColors()
         resetSession()
     }
 

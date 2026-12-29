@@ -38,7 +38,7 @@ namespace OrbitRing
         [DataMember(EmitDefaultValue = false)] public string placement;
         [DataMember(EmitDefaultValue = false)] public List<Sector> children;
         [DataMember(EmitDefaultValue = false)] public string primaryId, terminalOverride, browserMode, searchScope;
-        // Only for a displayed search fan. Editable groups use a real child as primary.
+        // Only for displayed search and color fans. Editable groups use a real child as primary.
         internal Sector release;
         [DataMember(EmitDefaultValue = false)] public bool noDwell, toggleZoom;
         internal string[] selection = null;
@@ -46,6 +46,8 @@ namespace OrbitRing
 
         public static readonly Dictionary<string, string> Titles = new Dictionary<string, string> {
             {"captureClipboard","截图到剪贴板"}, {"screenshot","截图存桌面"}, {"folder","打开文件夹"},
+            {"color","屏幕取色"}, {"colorHex","取色 HEX"}, {"colorRGB","取色 RGB"}, {"colorHSL","取色 HSL"},
+            {"recentColors","最近颜色"}, {"clipboard","剪贴板"},
             {"search","超级搜索"}, {"terminal","打开终端"}, {"application","打开应用"}, {"browser","打开浏览器"},
             {"website","打开网址"}, {"window","窗口管理"}, {"trash","回收站"},
             {"scene","启动场景"}, {LocalScript.Reference,"运行脚本"}, {"layoutRef","组合布局"}, {"plugin","插件动作"}, {"group","二级轮盘"}, {"shortcut","快捷键"},{"utility","效率工具"}, {"unassigned","待配置"}
@@ -138,6 +140,7 @@ namespace OrbitRing
 
         public string InvalidReason {
             get {
+                if (ColorTools.IsTool(kind) && target != "") return "该工具不接受外部参数。";
                 if (kind == "search" && (!SearchScopes.Valid(searchScope) || target != "")) return "搜索范围无效。";
                 if (kind == "shortcut" && !Chord.Valid(target)) return "请录制有效的组合键。";
                 if (kind == "unassigned") return "请重新选择此分区的动作。";
@@ -310,6 +313,7 @@ namespace OrbitRing
                     throw new InvalidDataException("分区内容无效。");
                 if (item.kind == "group" && !nested) ValidateItems(item.children, true, imported);
                 else if (item.kind == "group" || item.children != null) throw new InvalidDataException("只支持两层轮盘。");
+                if (ColorTools.IsTool(item.kind) && item.InvalidReason != null) throw new InvalidDataException(item.InvalidReason);
                 if (item.kind == "search" && item.InvalidReason != null) throw new InvalidDataException("搜索分区无效。");
                 if (!imported && (!Sector.Titles.ContainsKey(item.kind) ||
                     (item.kind == "window" && (item.placement == null || !Sector.Placements.ContainsKey(item.placement)))))
@@ -477,6 +481,12 @@ namespace OrbitRing
         public Profile DefaultProfile => profiles.FirstOrDefault(p => p.id == defaultID) ?? profiles[0];
 
         public Settings() { defaultID = profiles[0].id; }
+        internal static Settings Fresh()
+        {
+            var settings = new Settings();
+            settings.profiles[0].actions = WheelMenus.Preset("八项通用工具", null).actions;
+            return settings;
+        }
 
         internal Settings Snapshot()
         {

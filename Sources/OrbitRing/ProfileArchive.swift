@@ -59,7 +59,7 @@ struct ProfileArchive: Codable {
         }
         let items = portable.actions + portable.actions.flatMap { $0.children ?? [] }
         let needsBrowserSupport = items.contains { $0.kind == .browser || $0.browserID != nil }
-        let version = crossPlatform || items.contains(where: { $0.kind == .unassigned || $0.kind == .search }) ? 7 :
+        let version = crossPlatform || items.contains(where: { $0.kind == .unassigned || $0.kind == .search || $0.kind.isColor || $0.kind.isPaste || $0.kind == .clipboard }) ? 7 :
             portable.hasWindowPlacement ? 6 :
             items.contains { $0.kind == .textTools } ? 5 :
             items.contains { $0.kind.tool != nil } ? 4 :
@@ -104,7 +104,7 @@ struct ProfileArchive: Codable {
         try validate(original, sharedFormat: sharedFormat)
         let items = original.actions + original.actions.flatMap { $0.children ?? [] }
         if items.contains(where: { $0.kind == .scriptRef || $0.kind == .layoutRef }) { throw Issue.unsupported }
-        if archive.version < 7 && items.contains(where: { $0.kind == .unassigned || $0.kind == .search }) { throw Issue.unsupported }
+        if archive.version < 7 && items.contains(where: { $0.kind == .unassigned || $0.kind == .search || $0.kind.isColor || $0.kind.isPaste || $0.kind == .clipboard }) { throw Issue.unsupported }
         if archive.version < 6 && original.hasWindowPlacement { throw Issue.unsupported }
         if archive.version < 5 && items.contains(where: { $0.kind == .textTools }) { throw Issue.unsupported }
         if archive.version < 4 && items.contains(where: { $0.kind.tool != nil }) { throw Issue.unsupported }
@@ -193,7 +193,8 @@ struct ProfileArchive: Codable {
         let locations = ["~", "~/Desktop", "~/Downloads", "~/Documents"]
         let transferable: Bool
         switch item.kind {
-        case .search, .screenshot, .captureClipboard, .window, .trash, .group, .unassigned:
+        case .color, .colorHex, .colorRGB, .colorHSL, .recentColors, .clipboard,
+             .search, .screenshot, .captureClipboard, .window, .trash, .group, .unassigned:
             transferable = true
         case .browser, .website: transferable = item.browserID == nil
         case .folder: transferable = locations.contains(item.target)

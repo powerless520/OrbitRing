@@ -317,8 +317,9 @@ namespace OrbitRing
                 right.Children.Add(Line(key, Button("清除", () => { RecordEdit(); item.target = ""; Changed(); Render(); })));
             }
             else if (item.kind == "utility") {
-                var keys=WheelMenus.Tools.Keys.ToList();
-                right.Children.Add(Gap(Choice(WheelMenus.Tools.Values,keys.IndexOf(item.target),i=>{
+                // Existing profiles keep their old utility identifiers. New colors have dedicated action types.
+                var keys = WheelMenus.Tools.Keys.Where(k => k == item.target || (k != "hex" && k != "rgb" && k != "color")).ToList();
+                right.Children.Add(Gap(Choice(keys.Select(k => WheelMenus.Tools[k]),keys.IndexOf(item.target),i=>{
                     RecordEdit();item.target=keys[i];item.name="";Changed();Render();
                 },314),10));
             }
@@ -359,6 +360,8 @@ namespace OrbitRing
             } else if (!item.UsesBrowser) {
                 string help = item.kind == "screenshot" ? "拖动选择屏幕区域，截图将保存到桌面。" :
                     item.kind == "captureClipboard" ? "框选后按 Ctrl+V 粘贴，桌面不留文件。" :
+                    item.kind == "color" && group == null ? "松键按偏好格式复制颜色，停留可选 HEX、RGB、HSL 或最近颜色。" :
+                    item.kind == "clipboard" && group == null ? "松键打开历史，停留可选纯文本粘贴或智能粘贴。" :
                     item.kind == "group" ? "先指向分区，待外圈出现后向外移动。" :
                     item.kind == "unassigned" ? "此动作已停用，请从上方列表重新绑定。" : "松开触发键时运行当前动作。";
                 right.Children.Add(Gap(Label(help, 12, Paint.Muted), 11));
@@ -389,6 +392,10 @@ namespace OrbitRing
                 right.Children.Add(Gap(Button(WheelMenus.BuiltIn(item,model.tools)?"自定义二级菜单":"添加二级菜单",()=>{
                     RecordEdit();Items[selected]=WheelMenus.WithMenu(item);Changed();Render();
                 }),10));
+                if (item.kind == "captureClipboard")
+                    right.Children.Add(Gap(Button("将屏幕取色加入截图菜单", () => {
+                        RecordEdit(); Items[selected] = WheelMenus.WithMenu(item, true); Changed(); Render();
+                    }), 6));
             }
             void ChangeIcon(string mode, string id = null, string symbol = "")
             {
