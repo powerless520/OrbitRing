@@ -2,7 +2,7 @@
 
 **跨平台规则优先在 Rust 实现，系统操作由原生客户端执行。** 统一后的目标是让用户在 Mac 上制作轮盘和场景，换到 Windows 并重新绑定本机目标后，仍能使用相同的方向、步骤顺序和取消操作。两端各自处理系统权限、快捷键、图标与窗口交互。
 
-- [orbit-core](../Core/crates/orbit-core/src/lib.rs) 已实现几何、手势状态、可移植轮盘、场景 v1、插件校验及工作流状态。新增共用规则优先放在这里，输入使用可重放的数据，输出为决定或待执行的操作。
+- [orbit-core](../Core/crates/orbit-core/src/lib.rs) 已实现几何、手势状态、可移植轮盘、场景 v1 与预检顺序、搜索排序、插件校验和工作流判断。新增共用规则优先放在这里，输入使用可重放的数据，输出为决定或待执行的操作。
 - [orbit-ffi](../Core/crates/orbit-ffi/src/lib.rs) 负责 C ABI、数据布局、边界检查与错误转换。接口约定见 [FFI](FFI.md)。
 - macOS 与 Windows 负责采集输入、接收用户确认、调用系统 API 并报告结果。原生 UI 直接使用本地状态渲染，后台不新增常驻的核心服务。
 
@@ -21,6 +21,8 @@
 | 方案交换 | Archive、ProfileText | ProfileArchive | Rust 处理共享 v7、历史方案转移、NFC 长度和重名。平台负责本地 ID、应用绑定及导入确认 |
 | 轮盘编辑 | Studio、WheelHistory、WheelMotion | ActionEditor、AppModel、WheelCanvas | 平台端保留最近 32 次分区编辑及选中位置，使用同一套方向计算。历史不进入方案或持久化设置 |
 | 场景与导入 | Scenes、ConfigImport | SceneRecipe、PortableImport | Rust 统一场景 v1 的读取、校验、重名和导出。客户端处理链接、预览与本机绑定 |
+| 搜索 | SearchIndex、QuickSearch | QuickSearch、SearchFiles | 操作 11 排序候选。平台负责数据来源、候选缓存和启动动作，实时文件与剪贴板保留各自的筛选方式 |
+| 项目窗口 | LayoutGroup、ProjectWindows | ProjectWindows | 当前共享测试样例。拟对照[返回与补开](RustMigration.md#项目窗口判断)，身份核对和实际操作留在平台端 |
 | 保存与恢复 | SettingsWriter | ConfigurationStore、ConfigurationSaver | 本地持久化继续独立，保留恢复提示与旧数据 |
 | 插件清单 | Plugin、InstalledPlugin | PluginManifest、InstalledPlugin | Rust 校验 v1 清单和选定动作。平台在第一步前解析全部本机绑定 |
 | 工作流 | PluginFlow、Native.Run | PluginLibrary、ActionRunner | Rust 推进步骤及等待、失败、取消状态。平台负责授权、计时、取消信号和实际执行 |
@@ -30,8 +32,10 @@
 | 任务 | Rust 负责 | 原生客户端负责 |
 | --- | --- | --- |
 | 导入场景（已接入） | 格式和版本、字段与步骤校验、重复名称、导出内容 | 接收文件和链接，列出待绑定角色并显示预览，确认后保存或撤销 |
-| 执行前检查（计划） | 根据各步骤检查结果汇总问题，存在阻塞项时不生成可执行计划 | 在本机核实应用、目录、权限和能力，向用户提供修复入口 |
-| 运行场景（计划） | 决定下一步、超时、取消和终止条件，忽略过期回调 | 打开应用、定位窗口、确认焦点，按本机授权决定是否复制或预填 |
+| 执行前检查（已接入） | [操作 12](FFI.md#场景预检)接收每行的检查结果，返回失败行或完整顺序 | 核实应用、目录、权限和能力，交叉核对返回行号并提供修复入口 |
+| 运行场景（部分接入） | [串行状态机](../Core/crates/orbit-core/src/workflow.rs)和[操作 20～23](../Core/crates/orbit-core/src/automation.rs)处理条件、文本交付资格、失败策略与并行范围 | 安排并行和混合任务，执行计时、停止、确认与重试，核对焦点和本机授权后才复制或预填 |
+
+以上指具备对应能力的可选 Rust 构建。正式包当前使用原生实现。启动时缺少可选能力可按约定回退，运行时校验失败不得换另一套规则继续执行。
 
 例如，用户选中项目 B，两端都把“编辑器未绑定”和“目录不存在”作为带步骤编号的结果交给核心。核心一次返回两项问题。修复绑定后，由用户再次触发，平台复查目标再执行。导入文件不能授予剪贴板或输入框写入权限。
 

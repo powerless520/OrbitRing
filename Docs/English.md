@@ -184,7 +184,7 @@ On a fresh Mac install, hold Option, point down and left to **文件** (Files) a
 
 Failed scenes leave automatic copy and prefill off. The search panel reuses the active category’s catalog while it is open. Clipboard and file results remain live. [Settings migration](#background-activity-and-autosave) preserves existing custom wheels.
 
-The SwiftUI/AppKit and WPF interfaces stay native. The optional Rust engine shares gesture handling, search ranking, portable profiles, scene validation and workflow state. [Architecture](Architecture.md) · [Development notes](OrbitRing-3.1.md) · [Platform checks](Parity.md)
+The SwiftUI/AppKit and WPF interfaces stay native. The optional Rust engine shares gesture handling, search ranking, portable profiles, scene validation and workflow state. [Roadmap in Chinese](Roadmap.md#下一阶段建议) · [Architecture](Architecture.md) · [Development notes](OrbitRing-3.1.md) · [Platform checks](Parity.md)
 
 ## Build and run
 

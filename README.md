@@ -106,7 +106,7 @@ Mac 版还支持[发送快捷键](Docs/Guide.md#把快捷键放进轮盘)、[划
 
 ## 开发与验证
 
-正式包沿用 Mac 的 SwiftUI 和 AppKit、Windows 的 WPF 以及两端的原生引擎。启用可选的 Rust 构建后，两端共享手势判断、搜索排序、轮盘交换、场景校验和工作流状态处理。[架构说明](Docs/Architecture.md) · [3.1 发布记录](Docs/Releases/v3.1.0.md) · [双端功能检查](Docs/Parity.md)
+正式包沿用 Mac 的 SwiftUI 和 AppKit、Windows 的 WPF 以及两端的原生引擎。启用可选的 Rust 构建后，两端共享手势判断、搜索排序、轮盘交换、场景校验和工作流状态处理。[迭代计划](Docs/Roadmap.md#下一阶段建议) · [架构说明](Docs/Architecture.md) · [3.1 发布记录](Docs/Releases/v3.1.0.md) · [双端功能检查](Docs/Parity.md)
 
 ## 隐私
 
