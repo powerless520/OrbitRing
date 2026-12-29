@@ -1,20 +1,52 @@
 import SwiftUI
 import Vision
+import VisionKit
 
-private enum ScreenshotOCR {
-    static func recognize(_ image: CGImage) async throws -> String {
+enum ScreenshotOCR {
+    private static let languages = ["zh-Hans", "en-US", "zh-Hant"]
+
+    static func recognize(_ image: CGImage,
+                          liveText: (CGImage) async throws -> String? = readLiveText,
+                          vision: (CGImage) throws -> String = readVision) async throws -> String {
+        try Task.checkCancellation()
+        let result: String?
+        do {
+            result = try await liveText(image)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            result = nil
+        }
+        // An empty transcript is a successful scan. Only unsupported or failed
+        // requests should pay the cost of loading a second recognition model.
+        try Task.checkCancellation()
+        let text = try result ?? vision(image)
+        try Task.checkCancellation()
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func readLiveText(_ image: CGImage) async throws -> String? {
+        guard ImageAnalyzer.isSupported else { return nil }
+        var configuration = ImageAnalyzer.Configuration([.text])
+        let supported = ImageAnalyzer.supportedTextRecognitionLanguages
+        configuration.locales = languages.filter { supported.contains($0) }
+        let analysis = try await ImageAnalyzer().analyze(image, orientation: .up, configuration: configuration)
+        return analysis.transcript
+    }
+
+    private static func readVision(_ image: CGImage) throws -> String {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = false
         request.automaticallyDetectsLanguage = true
         let supported = try request.supportedRecognitionLanguages()
-        let preferred = ["zh-Hans", "en-US", "zh-Hant"].filter { supported.contains($0) }
+        let preferred = languages.filter { supported.contains($0) }
         if !preferred.isEmpty { request.recognitionLanguages = preferred }
         try Task.checkCancellation()
         try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
         try Task.checkCancellation()
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-            .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            .joined(separator: "\n")
     }
 }
 

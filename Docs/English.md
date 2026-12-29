@@ -207,6 +207,7 @@ On a fresh Mac install, hold Option, point down and left to **文件** (Files) a
 
 - **Search** opens with a downward gesture, or with ⌘K or Ctrl+K in the editor. Type `zbp` to find the left-half window layout.
 - **Color picker** copies HEX by default. Dwell for RGB, HSL, or the last 12 colors kept in memory. Screenshots still copy directly to the clipboard. You can edit annotations after cropping.
+- **Text recognition on Mac** runs on your device. Click **识字** on the screenshot thumbnail, or choose **截图识字** from the camera submenu. Review the text and select **复制并关闭** to copy it. Vekori uses Live Text when available and falls back to Vision if needed.
 - **Project wheels** let you return to the editor and terminal for the selected project. A saved layout can arrange several windows together.
 - **Workflows** support local scripts, conditions and failure policies. [Scene packs](Guide.md#跨平台场景包) carry portable scenes, the wheel and its theme. Rebind local apps and project paths on the destination device. Scripts stay local.
 
