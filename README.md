@@ -1,4 +1,4 @@
-<p align="center"><img src="Docs/Icon.png" width="88" alt="OrbitRing 图标" /></p>
+<p align="center"><img src="Docs/Icon.png" width="96" alt="OrbitRing 图标" /></p>
 <h1 align="center">OrbitRing</h1>
 <p align="center"><strong>按住一个键，轮盘就在鼠标旁展开。划向目标，松开执行。</strong></p>
 <p align="center">macOS 和 Windows 的开源快捷轮盘 · <a href="Docs/English.md">English</a> · <a href="LICENSE">MIT</a></p>
@@ -9,11 +9,11 @@
   <a href="https://github.com/powerless520/OrbitRing/releases/tag/v2.5.3">v2.5.3 发布说明与校验文件</a>
 </p>
 
-![按住 Option 唤出轮盘，向左上方划到「下载」，松开后打开下载文件夹](Docs/OrbitRing.gif)
+![v2.5.3 五分区示例，按住 Option 唤出轮盘，向左上方划到「下载」，松开后打开下载文件夹](Docs/OrbitRing.gif)
 
-Mac 按住 <kbd>⌥ Option</kbd>，Windows 按住 <kbd>左 Alt</kbd>。左上打开下载文件夹，右上截图，正上方打开终端。
+Mac 按住 <kbd>⌥ Option</kbd>，Windows 按住 <kbd>左 Alt</kbd>。上图演示的是 **v2.5.3 的五分区轮盘**。从源码构建的 [3.1 开发版](#31-开发版) 使用新图标，首次启动默认提供八个方向。
 
-[安装](#安装) · [第一次划选](#快捷操作) · [自定义轮盘](#自定义轮盘) · [工作流](#插件与工作流) · [常见问题](#常见问题) · [完整指南](Docs/Guide.md) · [3.1 开发版](#31-开发版) · [贡献者](#贡献者)
+[安装](#安装) · [第一次划选](#快捷操作) · [自定义轮盘](#自定义轮盘) · [工作流](#插件与工作流) · [常见问题](#常见问题) · [完整指南](Docs/Guide.md) · [3.1 开发版](#31-开发版)
 
 ## 安装
 
@@ -28,11 +28,11 @@ Mac 版使用临时签名，未经 Apple 公证。Windows 版未做 Authenticode
 
 ## 快捷操作
 
+以下按上方下载的 **v2.5.3** 说明。使用开发版时，可以直接看[八项轮盘](#31-开发版)。
+
 1. **先练习**　点「试用轮盘」，移动鼠标并点选「下载」。练习时不会执行动作，按 <kbd>Esc</kbd> 可退出。
 2. **看右上角**　显示「监听中」就可以用了。Mac 首次使用时，点「启用全局快捷键」，在「系统设置 → 隐私与安全性 → 输入监控」里允许 OrbitRing。
 3. **打开下载文件夹**　切到其他应用，按住触发键约 220 毫秒。轮盘出现后，指向左上方的「下载」并松键。想取消就移回圆心再松键。
-
-默认轮盘的五个方向按顺时针排列。
 
 | ↑ 上 | ↗ 右上 | ↘ 右下 | ↙ 左下 | ↖ 左上 |
 | :---: | :---: | :---: | :---: | :---: |
@@ -51,7 +51,7 @@ Mac 版使用临时签名，未经 Apple 公证。Windows 版未做 Authenticode
 | 把桌面、文稿和下载放在一个方向 | 选择「二级轮盘」，点「编辑二级轮盘」。使用时在父分区停留片刻，再往外划。[二级轮盘](Docs/Guide.md#二级轮盘与快捷指令) |
 | 写代码时用开发轮盘，玩游戏时停用 | 在「轮盘方案」里为[不同应用指定方案](Docs/Guide.md#应用专属轮盘)，或选择「在此应用中停用」。 |
 | 用指定浏览器打开工作网站 | 选择「打开网址」，填入链接，再为这个分区[选择浏览器](Docs/Guide.md#指定浏览器)。 |
-| 把窗口移到左半屏或另一台显示器 | 选择「窗口管理」，从 [13 种布局](Docs/Guide.md#窗口管理)中选一个。 |
+| 把窗口移到左半屏或另一台显示器 | 选择「窗口管理」，挑选[窗口布局](Docs/Guide.md#窗口管理)或跨屏移动。 |
 
 <details>
 <summary>查看 Mac 和 Windows 编辑器</summary>
@@ -64,7 +64,7 @@ Mac 版使用临时签名，未经 Apple 公证。Windows 版未做 Authenticode
 
 还可以开启[快速划选](Docs/Guide.md#快速划选与取消)、[自定义音效](Docs/Guide.md#外观动效与自定义音效)，或在「外观动效」里导入[极夜](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/PolarNight.theme.json)和[玫瑰玻璃](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/RoseGlass.theme.json)主题。
 
-Mac 还支持[发送快捷键](Docs/Guide.md#把快捷键放进轮盘)、[划词翻译与搜索](Docs/Guide.md#划词工具)、[收藏夹和剪贴板历史](Docs/Guide.md#效率工具)。[查看平台差异](Docs/Guide.md#平台差异)
+v2.5.3 的 Mac 版还支持[发送快捷键](Docs/Guide.md#把快捷键放进轮盘)、[划词翻译与搜索](Docs/Guide.md#划词工具)、[收藏夹和剪贴板历史](Docs/Guide.md#效率工具)。[查看平台差异](Docs/Guide.md#平台差异)
 
 ## 插件与工作流
 
@@ -88,34 +88,30 @@ Mac 还支持[发送快捷键](Docs/Guide.md#把快捷键放进轮盘)、[划词
 
 ## 3.1 开发版
 
-上方下载的是 **v2.5.3**。要体验下列功能，请[从 `master` 构建开发版](CONTRIBUTING.md#本地开发)。
+[从 `master` 构建](CONTRIBUTING.md#本地开发)后，首次启动会看到[新图标](Docs/IconDesign.md)和下方的八项轮盘。已有方案不会自动插入取色或剪贴板。想保留原布局，可以在「轮盘方案 → 新建」选择「八项通用工具」，试用后再决定是否设为默认。
 
-- **项目工作区**　选好项目目录和编辑器（VS Code 或 Cursor），一次打开项目和对应的终端。工作流会列出失效的目标，失败后可只重试出错的一步。[工作区设置](Docs/Plugins.md#31-预览版--用同一个目录开始开发)
-- **方向练习**　切换轮盘前先看哪些方向变了，切换后只练变化的方向。还可以在目标应用中「试按触发键」，不执行轮盘动作。[操作说明](Docs/OrbitRing-3.1.md#试按和方向练习)
-- **场景分享**　从文件或链接预览场景，确认后再保存。换电脑后重新绑定本机应用。本机项目和脚本步骤无法随场景分享。[10 个场景示例](Windows/Examples/Scenes/) · [脚本确认规则](Docs/Plugins.md#本机脚本的边界)
-- **Mac 图标模式**　跟随应用显示原生图标，保留极简符号，或拖入图片自定义。[查看效果](Docs/Guide.md#mac-图标模式)
+| ↖ 窗口管理 | ↑ 终端 | ↗ 选区截图 |
+| :---: | :---: | :---: |
+| **← 剪贴板** | 回到圆心取消 | **浏览器 →** |
+| **↙ 文件** | **↓ 超级搜索** | **↘ 屏幕取色** |
 
-Mac 使用 SwiftUI 和 AppKit，Windows 使用 WPF。常规构建默认使用原生引擎。启用 Rust 后，两端共用手势判断、轮盘交换、场景校验和工作流状态处理。[架构说明](Docs/Architecture.md) · [开发进度](Docs/OrbitRing-3.1.md) · [需求与迭代计划](Docs/Requirements.md)
+![Mac 3.1 开发版的八项轮盘，选中右下方的屏幕取色](Docs/Editor-3.1.png)
+
+**第一次用开发版？** 在 Mac 新手练习中，按住 Option，向左下方的「文件」划动后松开。练习不需要授权，也不会打开文件夹。两端都可在偏好设置里[练习八个方向](Docs/Guide.md#方向练习与本机诊断)。
+
+- **找应用或动作**　向下划开[超级搜索](Docs/Guide.md#超级搜索双端开发版)，试着输入 `zbp` 找「左半屏」。在编辑器里也能按 ⌘K 或 Ctrl+K 打开。
+- **取色和截图**　右下取色默认复制 HEX，停留可选 RGB、HSL 或最近 12 种颜色。右上截图仍然直接复制，裁剪后可继续[调整标注](Docs/Guide.md#截图后去哪里找图片)。
+- **切换项目**　从菜单栏或托盘选择[项目轮盘](Docs/Guide.md#项目轮盘)，返回编辑器和终端，或用[组合布局](Docs/Guide.md#组合布局)一起排列多个窗口。
+- **复用工作流**　在[脚本库和流程图](Docs/Plugins.md#脚本库和流程图)里设置条件与失败处理。用[场景包](Docs/Guide.md#跨平台场景包)带走轮盘、可移植的场景和主题。脚本与本机绑定留在原设备，导入后先核对再启用。
+
+Mac 使用 SwiftUI 和 AppKit，Windows 使用 WPF。常规构建使用原生引擎，启用 Rust 后两端共享手势判断、搜索排序、轮盘交换、场景校验和工作流状态处理。[架构说明](Docs/Architecture.md) · [开发进度](Docs/OrbitRing-3.1.md) · [双端功能检查](Docs/Parity.md)
 
 ## 隐私
 
 轮盘配置保存在本机。全局监听不记录键入的文字，自动划词和剪贴板历史默认关闭。网页翻译和搜索会把原文放进网址，分享前请检查链接、模板文字和路径。[权限与数据说明](Docs/Guide.md#隐私)
 
-## 贡献者
-
-<table>
-  <tr>
-    <th align="center" width="50%"><a href="https://github.com/powerless520"><img src="https://avatars.githubusercontent.com/u/42666787?s=112&amp;v=4" width="56" height="56" alt="" /><br />@powerless520</a></th>
-    <th align="center" width="50%"><a href="https://github.com/hind3ight"><img src="https://avatars.githubusercontent.com/u/83194637?s=112&amp;v=4" width="56" height="56" alt="" /><br />@hind3ight</a></th>
-  </tr>
-  <tr>
-    <td valign="top">发起并维护 OrbitRing，开发了 <a href="https://github.com/powerless520/OrbitRing/commit/e12207c75fa2b3b7490c96d62ab747e4ade6d157">Mac 轮盘</a>、<a href="https://github.com/powerless520/OrbitRing/commit/e2c6fc0de800ec5f2fc8019bb5676e7f930123ee">新手练习</a>和<a href="https://github.com/powerless520/OrbitRing/commit/d9c862b7a9733e02e1881ec0142c89696d233944">两端共用的 Rust 场景模块</a>。</td>
-    <td valign="top">贡献了 <a href="https://github.com/powerless520/OrbitRing/pull/1">Windows 设置恢复</a>、<a href="https://github.com/powerless520/OrbitRing/pull/2">字符计数与空闲优化</a>、<a href="https://github.com/powerless520/OrbitRing/pull/3">Rust 手势与工作流集成</a>，以及<a href="https://github.com/powerless520/OrbitRing/pull/5">应用图标和自动构建</a>。</td>
-  </tr>
-</table>
-
-[所有贡献者](https://github.com/powerless520/OrbitRing/graphs/contributors) · [贡献指南](CONTRIBUTING.md) · [报告问题或提出建议](https://github.com/powerless520/OrbitRing/issues/new/choose)
-
 ## 许可证
 
 OrbitRing 采用 [MIT 许可证](LICENSE)。允许商用、修改和分发，请保留版权与许可声明。
+
+[开发指南](CONTRIBUTING.md) · [报告问题或提出建议](https://github.com/powerless520/OrbitRing/issues/new/choose)

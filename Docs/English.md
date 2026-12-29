@@ -1,4 +1,4 @@
-<p align="center"><img src="Icon.png" width="88" alt="OrbitRing icon"></p>
+<p align="center"><img src="Icon.png" width="96" alt="OrbitRing icon"></p>
 <h1 align="center">OrbitRing</h1>
 <p align="center"><strong>Hold a key, point to an action, and release.</strong></p>
 <p align="center">An open-source radial launcher for macOS and Windows · <a href="../README.md">简体中文</a> · <a href="../LICENSE">MIT</a></p>
@@ -11,9 +11,9 @@
 
 ![Hold Option to open the wheel at the pointer, point toward Downloads and release to open the folder](OrbitRing.gif)
 
-Hold <kbd>⌥ Option</kbd> on Mac or <kbd>Left Alt</kbd> on Windows. Move up and left to open Downloads, up and right to capture a screenshot, or straight up to launch a terminal. Both apps use Simplified Chinese, so this guide includes the labels you’ll see on screen.
+Hold <kbd>⌥ Option</kbd> on Mac or <kbd>Left Alt</kbd> on Windows. The animation shows the **five-sector wheel in v2.5.3**. A fresh install of the [3.1 development build](#31-development-preview) starts with eight actions. The interface uses Simplified Chinese, so this guide includes the labels shown in the app.
 
-[Install](#install) · [First gesture](#first-gesture) · [Customize](#customize-the-wheel) · [Workflows](#workflow-plugins) · [Mac tools](#mac-tools) · [Privacy](#privacy) · [3.1 preview](#31-development-preview) · [Contributors](#contributors)
+[Install](#install) · [First gesture](#first-gesture) · [Customize](#customize-the-wheel) · [Workflows](#workflow-plugins) · [Mac tools](#mac-tools) · [Privacy](#privacy) · [3.1 preview](#31-development-preview)
 
 ## Install
 
@@ -29,7 +29,7 @@ Screen capture requires separate permission when you first use a screenshot acti
 
 ### Windows preview
 
-On Windows 10 or 11, extract the entire ZIP into a writable folder. Keep `OrbitRing.exe.config` alongside `OrbitRing.exe` and run the executable. The portable app requires .NET Framework 4.8 or later and is unsigned. It runs without administrator privileges.
+On Windows 10 or 11, extract the entire ZIP into a writable folder. Keep `OrbitRing.exe.config` and any included DLLs next to `OrbitRing.exe`, then run the executable. The portable app requires .NET Framework 4.8 or later and is unsigned. It runs without administrator privileges.
 
 <details>
 <summary>View the Windows editor</summary>
@@ -40,7 +40,7 @@ On Windows 10 or 11, extract the entire ZIP into a writable folder. Keep `OrbitR
 
 ## First gesture
 
-On a fresh Mac installation of the development build, the [practice screen](FirstPractice.png) lets you try the wheel before granting permissions. Hold Option, move toward **下载** (Downloads) at the upper left and release. You can also click **用鼠标点击练习** and pick a sector. The app shows your selection without running it. Close the [setup prompt](FirstPermission.png) to keep exploring.
+These steps describe the **v2.5.3** downloads above. For the new Mac practice screen, see the [3.1 preview](#31-development-preview).
 
 1. Click **试用轮盘** (Try the wheel) to practice. Preview mode never runs the selected action.
 2. Exit the preview, switch to another app and hold the trigger for about 220 ms. Point to **下载** at the upper left and release. Your Downloads folder opens.
@@ -95,7 +95,7 @@ Select **打开浏览器** to launch a browser or **打开网址** to open an HT
 
 ### Window management
 
-Choose **窗口管理** for any sector. Both apps support 13 layouts. Mac also has a window management preset with a preview. Hover over **更多** to center a window, move it between displays or restore its previous frame.
+Choose **窗口管理** for any sector. The v2.5.3 apps support 13 layouts. The Mac release also has a window management preset with a preview. Hover over **更多** to center a window, move it between displays or restore its previous frame.
 
 Layouts act on the window that had focus when you opened the wheel. Full-screen windows, dialogs, elevated Windows apps and minimum window sizes may limit what you can do. On Mac, restore history stays in memory for up to 32 windows.
 
@@ -172,14 +172,23 @@ The global listener doesn’t record what you type. Automatic selection and clip
 
 ## 3.1 development preview
 
-The downloads above are for **v2.5.3**. [Build from `master`](#build-and-run) to try these features.
+[Build from `master`](#build-and-run) to get the [new app icon](IconDesign.md) and the eight-action wheel. Existing profiles keep their custom sectors. To try the new layout separately, select **轮盘方案 → 新建 → 八项通用工具** and preview it before setting it as the default.
 
-- **Project workspaces** — Pick a folder and choose VS Code or Cursor. Open the project and a terminal in that directory together, or launch either one separately. You can retry a failed step on its own. [Workspace guide in Chinese](Plugins.md#31-预览版--用同一个目录开始开发)
-- **Gesture practice** — Compare directions before switching wheels. Choose **切换并练习** to practice the changed directions, or **试按触发键** from the menu bar or tray to test the trigger in another app without running an action.
-- **Scene sharing** — Review a file or import link before saving, then bind apps on the receiving computer. Project folders and scripts stay local. [Ten sample scenes](../Windows/Examples/Scenes/) · [Script review in Chinese](Plugins.md#本机脚本的边界)
-- **Mac icon modes** — Use an app’s original artwork, a monochrome symbol, or your own image. [See the editor](MacIconModes.png)
+| ↖ Window controls | ↑ Terminal | ↗ Screenshot |
+| :---: | :---: | :---: |
+| **← Clipboard** | Center to cancel | **Browser →** |
+| **↙ Files** | **↓ Search** | **↘ Color picker** |
 
-Both apps keep their native interfaces. Standard builds use native engines. Rust builds share gesture handling, portable profiles, scene validation and workflow state. [Architecture](Architecture.md) · [3.1 development notes](OrbitRing-3.1.md) · [Roadmap](Roadmap.md)
+![Mac 3.1 editor showing eight actions with the lower-right color picker selected](Editor-3.1.png)
+
+On a fresh Mac install, hold Option, point down and left to **文件** (Files) and release. Practice runs without permissions and leaves your files closed. Both platforms offer eight-direction practice in Preferences.
+
+- **Search** opens with a downward gesture, or with ⌘K or Ctrl+K in the editor. Type `zbp` to find the left-half window layout.
+- **Color picker** copies HEX by default. Dwell for RGB, HSL, or the last 12 colors kept in memory. Screenshots still copy directly to the clipboard. You can edit annotations after cropping.
+- **Project wheels** let you return to the editor and terminal for the selected project. A saved layout can arrange several windows together.
+- **Workflows** support local scripts, conditions and failure policies. [Scene packs](Guide.md#跨平台场景包) carry portable scenes, the wheel and its theme. Rebind local apps and project paths on the destination device. Scripts stay local.
+
+The SwiftUI/AppKit and WPF interfaces stay native. The optional Rust engine shares gesture handling, search ranking, portable profiles, scene validation and workflow state. [Architecture](Architecture.md) · [Development notes](OrbitRing-3.1.md) · [Platform checks](Parity.md)
 
 ## Build and run
 
@@ -197,17 +206,6 @@ Run `./Scripts/package-macos.sh` to produce a universal DMG and checksum in `dis
 
 ## Open source
 
-### Contributors
+OrbitRing is available under the [MIT License](../LICENSE). Keep the copyright and license notices when redistributing it.
 
-<table>
-  <tr>
-    <th align="center" width="50%"><a href="https://github.com/powerless520"><img src="https://avatars.githubusercontent.com/u/42666787?s=112&amp;v=4" width="56" height="56" alt="" /><br />@powerless520</a></th>
-    <th align="center" width="50%"><a href="https://github.com/hind3ight"><img src="https://avatars.githubusercontent.com/u/83194637?s=112&amp;v=4" width="56" height="56" alt="" /><br />@hind3ight</a></th>
-  </tr>
-  <tr>
-    <td valign="top">Started and maintains OrbitRing. Built the <a href="https://github.com/powerless520/OrbitRing/commit/e12207c75fa2b3b7490c96d62ab747e4ade6d157">Mac launcher</a>, the <a href="https://github.com/powerless520/OrbitRing/commit/e2c6fc0de800ec5f2fc8019bb5676e7f930123ee">first-run tutorial</a> and the <a href="https://github.com/powerless520/OrbitRing/commit/d9c862b7a9733e02e1881ec0142c89696d233944">shared Rust scene format</a>.</td>
-    <td valign="top">Contributed <a href="https://github.com/powerless520/OrbitRing/pull/1">Windows settings recovery</a>, <a href="https://github.com/powerless520/OrbitRing/pull/2">Unicode and idle polling improvements</a>, <a href="https://github.com/powerless520/OrbitRing/pull/3">Rust gestures and workflow integration</a>, and <a href="https://github.com/powerless520/OrbitRing/pull/5">icons and build automation</a>.</td>
-  </tr>
-</table>
-
-[All contributors](https://github.com/powerless520/OrbitRing/graphs/contributors) · [Contributing](../CONTRIBUTING.md) · [Report an issue](https://github.com/powerless520/OrbitRing/issues/new/choose) · [MIT License](../LICENSE)
+[Development guide](../CONTRIBUTING.md) · [Report an issue](https://github.com/powerless520/OrbitRing/issues/new/choose)

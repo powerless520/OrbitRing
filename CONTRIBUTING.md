@@ -4,6 +4,10 @@
 
 提出新功能前可先查阅[需求与迭代计划](Docs/Requirements.md)。已有对应需求时，在 Issue 或 PR 中引用编号，并按[验收记录模板](Docs/Requirements.md#验收记录模板)注明各平台的验证结果和未测项。
 
+## 同步使用说明
+
+修改用户可见的功能、默认布局、图标、安装包或版本时，在同一次改动中更新 [中文首页](README.md) 和 [英文说明](Docs/English.md)。涉及 Windows 的安装或操作时，同时核对 [Windows 说明](Windows/README.md)。下载链接指向已发布版本，尚未发布的功能放进开发版章节。首页不列个人贡献或排名。
+
 ## 报告问题
 
 请使用 [Issue 模板](https://github.com/powerless520/OrbitRing/issues/new/choose)。描述操作步骤、预期行为和实际结果，附上操作系统版本、处理器架构及 OrbitRing 版本。轮盘问题请补充触发键、是否开启快速划选、出现问题时的前台应用和屏幕位置。
