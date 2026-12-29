@@ -47,6 +47,14 @@ struct Flick {
     let start: CGPoint
     let time: TimeInterval
 
+    static func threshold(_ size: CGFloat) -> CGFloat { max(80, size * 0.28) }
+
+    static func hint(size: CGFloat, delay: TimeInterval) -> String {
+        let ms = Int((min(delay, 0.28) * 1000).rounded())
+        let points = Int(threshold(size).rounded(.up))
+        return "按下后立即向目标划出至少 \(points) pt，在 55–\(ms) 毫秒内松键可提前执行。慢一些仍可长按选择，靠近屏幕边缘请长按。"
+    }
+
     func qualifies(at point: CGPoint, time now: TimeInterval, size: CGFloat, screen: CGRect,
                    span: CGFloat? = nil) -> Bool {
         let elapsed = now - time
@@ -58,7 +66,7 @@ struct Flick {
         }
         #endif
         let distance = hypot(point.x - start.x, point.y - start.y)
-        return (0.055...0.28).contains(elapsed) && distance >= max(80, size * 0.28)
+        return (0.055...0.28).contains(elapsed) && distance >= Self.threshold(size)
             && screen.contains(point)
             && RingGeometry.center(near: start, frame: screen, diameter: span ?? size) == start
     }

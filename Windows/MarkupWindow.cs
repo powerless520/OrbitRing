@@ -17,14 +17,18 @@ namespace OrbitRing
         private readonly ComboBox tool = Picker(new[] { "箭头", "矩形", "画笔", "马赛克", "实色遮挡", "文字", "裁剪" });
         private readonly ComboBox colors = Picker(new[] { "红色", "黑色", "白色", "蓝色", "黄色" });
         private readonly ComboBox sizes = Picker(new[] { "24", "16", "32", "48", "64" });
-        private readonly TextBox words = new TextBox { Width = 184, Padding = new Thickness(5), Margin = new Thickness(3), MaxLength = 320, ToolTip = "选择文字，在图上点击定位，输入后按回车添加" };
+        private readonly TextBox words = new TextBox { Width = 184, Padding = new Thickness(5), Margin = new Thickness(3), MaxLength = 320,
+            AcceptsReturn = true, MaxLines = 3, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            ToolTip = "选择文字，在图上点击定位。回车添加，Shift + 回车换行" };
         private readonly TextBlock status = new TextBlock { Margin = new Thickness(6), VerticalAlignment = VerticalAlignment.Center };
         // Drawings are frozen and shared by history snapshots. Selection handles never enter the output.
         private sealed class Sheet
         {
             internal BitmapSource Background;
             internal List<Drawing> Marks = new List<Drawing>();
-            internal Sheet Copy() => new Sheet { Background = Background, Marks = new List<Drawing>(Marks) };
+            internal HashSet<int> Mosaics = new HashSet<int>();
+            internal Sheet Copy() => new Sheet { Background = Background, Marks = new List<Drawing>(Marks),
+                Mosaics = new HashSet<int>(Mosaics) };
         }
         private readonly List<Sheet> undo = new List<Sheet>(), redo = new List<Sheet>();
         private Sheet sheet;
@@ -57,17 +61,20 @@ namespace OrbitRing
             Display(new Sheet { Background = source });
             tool.SelectionChanged += (s, e) => { selected = -1; textPoint = null; Cancel(); };
             words.PreviewKeyDown += (s, e) => {
-                if (e.Key == Key.Enter) { e.Handled = true; if (!e.IsRepeat) Guard(AddText); }
+                if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) { e.Handled = true; if (!e.IsRepeat) Guard(AddText); }
             };
             canvas.MouseLeftButtonDown += (s, e) =>
             {
                 var p = e.GetPosition(canvas);
                 canvas.Focus(); textPoint = null;
-                editing = tool.SelectedIndex != 6 && tool.SelectedIndex != 3 && tool.SelectedIndex != 4 && SelectMark(p);
+                // With a masking tool, drag over an unrelated mark to cover it. Tap first to edit it.
+                int previous = selected;
+                editing = tool.SelectedIndex != 6 && SelectMark(p) &&
+                    (selected == previous || (tool.SelectedIndex != 3 && tool.SelectedIndex != 4));
                 if (!editing) {
                     selected = -1;
                     overlay.Source = null;
-                    if (tool.SelectedIndex == 5) { textPoint = p; words.Focus(); status.Text = "输入文字后按回车添加"; return; }
+                    if (tool.SelectedIndex == 5) { textPoint = p; words.Focus(); status.Text = "回车添加，Shift + 回车换行"; return; }
                 }
                 start = p; points.Clear(); points.Add(p); canvas.CaptureMouse();
             };
@@ -81,7 +88,7 @@ namespace OrbitRing
                 using (var dc = drawing.Open())
                 {
                     dc.DrawRectangle(Brushes.Transparent, null, Bounds);
-                    dc.PushClip(new RectangleGeometry(Bounds)); Draw(dc, p, true); dc.Pop();
+                    dc.PushClip(new RectangleGeometry(Bounds)); Draw(dc, p); dc.Pop();
                 }
                 overlay.Source = new DrawingImage(drawing);
             };
@@ -91,18 +98,30 @@ namespace OrbitRing
                 var p = e.GetPosition(canvas);
                 Guard(() =>
                 {
-                    if ((p - start.Value).Length < 2) return;
+                    if ((p - start.Value).Length < 2) {
+                        if (tool.SelectedIndex != 6) SelectMark(p);
+                        return;
+                    }
                     if (editing) {
-                        var next = sheet.Copy();
-                        next.Marks[selected] = TransformMark(p);
-                        Commit(next);
+                        Commit(Edited(TransformMark(p)));
                     }
                     else if (tool.SelectedIndex == 6)
                     {
                         var area = Region(p);
-                        if (area.Width > 0 && area.Height > 0) Commit(new Sheet { Background = new WriteableBitmap(new CroppedBitmap(image, area)) });
+                        if (area.Width > 0 && area.Height > 0) Crop(area);
                     }
-                    else PaintImage(dc => Draw(dc, p, false));
+                    else if (tool.SelectedIndex == 3) {
+                        var area = Region(p);
+                        if (area.Width > 0 && area.Height > 0) {
+                            var next = sheet.Copy();
+                            var box = new Rect(area.X, area.Y, area.Width, area.Height);
+                            next.Marks.Add(Mosaic(sheet, sheet.Marks.Count, box));
+                            selected = next.Marks.Count - 1;
+                            next.Mosaics.Add(selected);
+                            Commit(next);
+                        }
+                    }
+                    else PaintImage(dc => Draw(dc, p));
                 });
                 Cancel();
             };
@@ -167,9 +186,14 @@ namespace OrbitRing
                 factor = Math.Max(0.05, Math.Min(limit, factor));
                 map.ScaleAt(factor, factor, box.Left, box.Top);
             } else {
-                map.Translate(Math.Max(-box.Left, Math.Min(delta.X, canvas.Width - box.Right)),
-                    Math.Max(-box.Top, Math.Min(delta.Y, canvas.Height - box.Bottom)));
+                map.Translate(Math.Max(Math.Min(0, -box.Left), Math.Min(delta.X, Math.Max(0, canvas.Width - box.Right))),
+                    Math.Max(Math.Min(0, -box.Top), Math.Min(delta.Y, Math.Max(0, canvas.Height - box.Bottom))));
             }
+            return Transformed(mark, map);
+        }
+
+        private static Drawing Transformed(Drawing mark, Matrix map)
+        {
             var original = (DrawingGroup)mark;
             var moved = new DrawingGroup {
                 Children = original.Children,
@@ -179,19 +203,70 @@ namespace OrbitRing
             return moved;
         }
 
-        private void Compose(DrawingContext dc, Drawing replacement = null)
+        private void Crop(Int32Rect area)
+        {
+            var next = new Sheet { Background = new WriteableBitmap(new CroppedBitmap(sheet.Background, area)) };
+            var bounds = new Rect(area.X, area.Y, area.Width, area.Height);
+            var offset = Matrix.Identity;
+            offset.Translate(-area.X, -area.Y);
+            for (int i = 0; i < sheet.Marks.Count; i++) {
+                var visible = Rect.Intersect(bounds, sheet.Marks[i].Bounds);
+                if (visible.IsEmpty || visible.Width <= 0 || visible.Height <= 0) continue;
+                if (sheet.Mosaics.Contains(i)) {
+                    visible.Offset(-area.X, -area.Y);
+                    next.Mosaics.Add(next.Marks.Count);
+                    next.Marks.Add(Mosaic(next, next.Marks.Count, visible));
+                } else next.Marks.Add(Transformed(sheet.Marks[i], offset));
+            }
+            selected = -1;
+            Commit(next);
+        }
+
+        // Sample only earlier layers at the new location. Never move old pixels along with the mask.
+        private static Drawing Mosaic(Sheet source, int index, Rect box)
+        {
+            int w = Math.Max(1, (int)box.Width / 14), h = Math.Max(1, (int)box.Height / 14);
+            var tile = new DrawingVisual();
+            using (var dc = tile.RenderOpen()) {
+                dc.PushTransform(new ScaleTransform(w / box.Width, h / box.Height));
+                dc.PushTransform(new TranslateTransform(-box.X, -box.Y));
+                dc.DrawImage(source.Background, new Rect(0, 0, source.Background.PixelWidth, source.Background.PixelHeight));
+                for (int i = 0; i < index; i++)
+                    if (source.Marks[i].Bounds.IntersectsWith(box)) dc.DrawDrawing(source.Marks[i]);
+                dc.Pop(); dc.Pop();
+            }
+            var pixels = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            pixels.Render(tile); pixels.Freeze();
+            var result = new DrawingGroup();
+            RenderOptions.SetBitmapScalingMode(result, BitmapScalingMode.NearestNeighbor);
+            using (var dc = result.Open()) dc.DrawImage(pixels, box);
+            result.Freeze();
+            return result;
+        }
+
+        private Sheet Edited(Drawing replacement)
+        {
+            var next = sheet.Copy();
+            next.Marks[selected] = replacement;
+            for (int i = selected; i < next.Marks.Count; ++i)
+                if (next.Mosaics.Contains(i))
+                    next.Marks[i] = Mosaic(next, i, next.Marks[i].Bounds);
+            return next;
+        }
+
+        private void Compose(DrawingContext dc, Sheet source)
         {
             dc.PushClip(new RectangleGeometry(Bounds));
-            dc.DrawImage(sheet.Background, Bounds);
-            for (int i = 0; i < sheet.Marks.Count; ++i)
-                dc.DrawDrawing(i == selected && replacement != null ? replacement : sheet.Marks[i]);
+            dc.DrawImage(source.Background, Bounds);
+            foreach (var mark in source.Marks) dc.DrawDrawing(mark);
             dc.Pop();
         }
 
         private void Preview(Drawing active)
         {
             var drawing = new DrawingGroup();
-            using (var dc = drawing.Open()) Compose(dc, active);
+            var source = active != null && selected >= 0 && active != sheet.Marks[selected] ? Edited(active) : sheet;
+            using (var dc = drawing.Open()) Compose(dc, source);
             picture.Source = new DrawingImage(drawing);
             if (active == null) { overlay.Source = null; return; }
             var handles = new DrawingGroup();
@@ -208,7 +283,7 @@ namespace OrbitRing
         private BitmapSource Render()
         {
             var visual = new DrawingVisual();
-            using (var dc = visual.RenderOpen()) Compose(dc);
+            using (var dc = visual.RenderOpen()) Compose(dc, sheet);
             var result = new RenderTargetBitmap((int)canvas.Width, (int)canvas.Height, 96, 96, PixelFormats.Pbgra32);
             result.Render(visual); result.Freeze(); return result;
         }
@@ -218,7 +293,7 @@ namespace OrbitRing
             sheet = value; textPoint = null;
             canvas.Width = picture.Width = overlay.Width = value.Background.PixelWidth;
             canvas.Height = picture.Height = overlay.Height = value.Background.PixelHeight;
-            status.Text = selected < 0 ? "敏感内容请用实色遮挡，裁剪会合并已有标注" : "拖动标注移动，拖右下角缩放";
+            status.Text = selected < 0 ? "敏感内容请用实色遮挡，点已有标注可调整" : "拖动标注移动，拖右下角缩放";
             ResetPreview();
         }
         private void Commit(Sheet next)
@@ -257,7 +332,7 @@ namespace OrbitRing
             int x = (int)r.Left, y = (int)r.Top;
             return new Int32Rect(x, y, (int)Math.Ceiling(r.Right) - x, (int)Math.Ceiling(r.Bottom) - y);
         }
-        private void Draw(DrawingContext dc, Point p, bool preview)
+        private void Draw(DrawingContext dc, Point p)
         {
             var a = start.Value; var rect = new Rect(a, p);
             var pen = new Pen(Ink, 4) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
@@ -269,16 +344,7 @@ namespace OrbitRing
                     dc.DrawLine(pen, a, p); dc.DrawLine(pen, p, p - direction * 17 + side * 8); dc.DrawLine(pen, p, p - direction * 17 - side * 8); break;
                 case 1: dc.DrawRectangle(null, pen, rect); break;
                 case 2: for (int i = 1; i < points.Count; i++) dc.DrawLine(pen, points[i - 1], points[i]); break;
-                case 3:
-                    if (preview) { dc.DrawRectangle(Paint.Ink("#60909090"), pen, rect); break; }
-                    var area = Region(p); if (area.Width < 1 || area.Height < 1) return;
-                    var crop = new CroppedBitmap(image, area);
-                    var scaled = new TransformedBitmap(crop, new ScaleTransform(Math.Max(1, area.Width / 14) / (double)area.Width,
-                        Math.Max(1, area.Height / 14) / (double)area.Height));
-                    var tile = new DrawingVisual(); RenderOptions.SetBitmapScalingMode(tile, BitmapScalingMode.NearestNeighbor);
-                    using (var g = tile.RenderOpen()) g.DrawImage(scaled, new Rect(0, 0, area.Width, area.Height));
-                    var result = new RenderTargetBitmap(area.Width, area.Height, 96, 96, PixelFormats.Pbgra32);
-                    result.Render(tile); dc.DrawImage(result, new Rect(area.X, area.Y, area.Width, area.Height)); break;
+                case 3: dc.DrawRectangle(Paint.Ink("#60909090"), pen, rect); break;
                 case 4: dc.DrawRectangle(Ink, null, rect); break;
                 case 6: dc.DrawRectangle(Paint.Ink("#204D6DFF"), new Pen(Brushes.DodgerBlue, 2) { DashStyle = DashStyles.Dash }, rect); break;
             }
@@ -289,7 +355,7 @@ namespace OrbitRing
             var window = new MarkupWindow(source);
             try {
                 window.textPoint = new Point(24, 24);
-                window.words.Text = "ABC";
+                window.words.Text = "ABC\nDEF";
                 window.AddText();
                 var box = window.sheet.Marks[0].Bounds;
                 window.start = box.TopLeft;
@@ -303,6 +369,22 @@ namespace OrbitRing
                 if (window.image != source) throw new InvalidOperationException("Markup undo failed");
                 window.Restore(window.redo, window.undo);
                 if (window.image == source) throw new InvalidOperationException("Markup redo failed");
+                window.Crop(new Int32Rect(10, 10, 440, 160));
+                if (window.sheet.Marks.Count != 1 || Math.Abs(window.sheet.Marks[0].Bounds.Left - box.Left + 10) > .01)
+                    throw new InvalidOperationException("Crop lost editable text");
+                window.PaintImage(dc => dc.DrawRectangle(Brushes.Red, null, new Rect(240, 20, 80, 80)));
+                var mask = window.sheet.Copy();
+                mask.Mosaics.Add(mask.Marks.Count);
+                mask.Marks.Add(Mosaic(mask, mask.Marks.Count, new Rect(140, 30, 56, 56)));
+                window.selected = mask.Marks.Count - 1;
+                window.Commit(mask);
+                window.resizing = false;
+                window.start = new Point(140, 30);
+                window.Commit(window.Edited(window.TransformMark(new Point(250, 30))));
+                var movedMask = (DrawingGroup)window.sheet.Marks[window.selected];
+                var pixel = new byte[4];
+                ((BitmapSource)((ImageDrawing)movedMask.Children[0]).ImageSource).CopyPixels(new Int32Rect(1, 1, 1, 1), pixel, 4, 0);
+                if (pixel[2] != 255 || pixel[3] != 255) throw new InvalidOperationException("Moved mosaic kept stale pixels");
             } finally { window.Close(); }
         }
 

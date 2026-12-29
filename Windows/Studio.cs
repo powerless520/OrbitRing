@@ -480,14 +480,19 @@ namespace OrbitRing
                 right.Children.Add(Gap(Body("启用时独占此键，包括短按。按住修饰键再点击可透传，暂停监听可恢复原功能。"), 8));
             else if (model.trigger >= 3)
                 right.Children.Add(Gap(Body("请使用左侧修饰键。组合键可能与系统输入法或应用快捷键冲突，建议先试用。"), 8));
-            AddSlider(right, "按住时长", model.delay, 100, 600, 10, "ms", x => model.delay = x);
+            var quickHint = Body(WheelMotion.FlickHint(model.size, model.delay));
+            AddSlider(right, "按住时长", model.delay, 100, 600, 10, "ms", x => {
+                model.delay = x;
+                quickHint.Text = WheelMotion.FlickHint(model.size, model.delay);
+            });
             AddSlider(right, "轮盘直径", model.size, 260, 440, 10, "DIP", x => {
                 model.size = x;
+                quickHint.Text = WheelMotion.FlickHint(model.size, model.delay);
             });
             var quick = new CheckBox { Content = "快速划选", IsChecked = model.quickFlick, FontSize = 13 };
             quick.Click += (s, e) => { model.quickFlick = quick.IsChecked == true; Changed(); };
             right.Children.Add(Gap(quick, 18));
-            right.Children.Add(Gap(Body("按下触发键后迅速划出并松开，可提前执行。靠近屏幕边缘时仍需长按。"), 6));
+            right.Children.Add(Gap(quickHint, 6));
             AddSlider(right, "子菜单停留", model.dwellMs, 100, 600, 10, "ms", x => model.dwellMs = x);
             var continuous = new CheckBox { Content = "连续划选", IsChecked = RustCore.Enabled && model.continuous,
                 IsEnabled = RustCore.Enabled, FontSize = 13 };

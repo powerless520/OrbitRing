@@ -1611,6 +1611,8 @@ internal static class Tests
         Check(WheelMotion.Fit(440, 1.64, 500, 320, -10)*1.64 <= 311, "fit small work area");
         bool Flick(long ms, double dx = 100, double clearance = 320, bool same = true) =>
             WheelMotion.Flick(ms, dx, 0, 330, 1.64, clearance, same);
+        Check(WheelMotion.FlickHint(330, 220).Contains("93 DIP") && WheelMotion.FlickHint(330, 220).Contains("55–220"), "quick hint defaults");
+        Check(WheelMotion.FlickHint(260, 600).Contains("80 DIP") && WheelMotion.FlickHint(440, 600).Contains("55–280"), "quick hint limits");
         Check(Flick(55) && Flick(280) && !Flick(54) && !Flick(281), "quick time");
         Check(!Flick(100, 90) && !Flick(100, 102, 229) && !Flick(100, 110, 320, false), "quick safeguards");
         var settings = new Settings();

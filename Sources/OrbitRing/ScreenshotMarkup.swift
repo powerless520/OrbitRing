@@ -32,7 +32,7 @@ enum DrawingTool: String, CaseIterable {
 struct ScreenshotMark {
     let tool: DrawingTool
     let color: Color
-    let width: CGFloat
+    var width: CGFloat
     var points: [CGPoint]
     var text = ""
     var tiles: CGImage?
@@ -113,18 +113,11 @@ struct ScreenshotMark {
                 canvas.scaleBy(x: 1, y: -1)
                 canvas.draw(tiles, in: CGRect(origin: .zero, size: mark.bounds.size))
             case .text:
-                guard let anchor = mark.points.first else { return nil }
+                guard !mark.points.isEmpty else { return nil }
                 NSGraphicsContext.saveGraphicsState()
                 NSGraphicsContext.current = NSGraphicsContext(cgContext: canvas, flipped: true)
                 defer { NSGraphicsContext.restoreGraphicsState() }
-                let string = NSAttributedString(string: mark.text, attributes: [
-                    .font: NSFont.systemFont(ofSize: mark.width, weight: .semibold), .foregroundColor: ink
-                ])
-                let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
-                let box = string.boundingRect(with: area.size, options: options).integral
-                let origin = CGPoint(x: max(area.minX, min(anchor.x, area.maxX - box.width)),
-                                     y: max(area.minY, min(anchor.y, area.maxY - box.height)))
-                string.draw(with: CGRect(origin: origin, size: box.size), options: options)
+                mark.attributedText.draw(with: mark.frame(in: area), options: textOptions)
             case .arrow, .rectangle, .pen:
                 canvas.setStrokeColor(ink.cgColor)
                 canvas.setLineWidth(mark.width)

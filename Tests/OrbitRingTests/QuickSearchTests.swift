@@ -6,6 +6,19 @@ final class QuickSearchTests: XCTestCase {
         SearchItem(title, title, detail: tags, icon: "app", destination: .page(.wheel))
     }
 
+    func testClipboardSearchRespectsPinsAndRecency() {
+        var buffer = ClipBuffer()
+        buffer.insert("pin-777")
+        buffer.togglePin(buffer.items[0].id)
+        buffer.insert("777")
+        buffer.insert("recent-777")
+        buffer.insert("unrelated")
+        let rows = buffer.items.map(SearchItem.clip)
+        XCTAssertEqual(SearchItem.results(rows, query: "777", scope: .clips).map(\.title),
+                       ["pin-777", "recent-777", "777"])
+        XCTAssertEqual(SearchItem.results(rows, query: "pin 777", scope: .clips).map(\.title), ["pin-777"])
+    }
+
     func testRankingSpellingAndMultiWordSearch() {
         let rows = [item("其他", "ghost"), item("My Ghost"), item("Ghostty"), item("Ghost"), item("左半屏", "窗口")]
         XCTAssertEqual(SearchItem.results(rows, query: " GHOST ", scope: .all).map(\.title),

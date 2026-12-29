@@ -52,8 +52,31 @@ struct LayoutSlot: Codable, Identifiable, Equatable {
     var path: String
     var screen = ""
     var titleRule: String?
-    var placement: WindowPlacement? = .left
-    var x = 0, y = 0, width = 50, height = 100
+    var placement: WindowPlacement? = .left { didSet { recorded = nil } }
+    var x = 0 { didSet { recorded = nil } }
+    var y = 0 { didSet { recorded = nil } }
+    var width = 50 { didSet { recorded = nil } }
+    var height = 100 { didSet { recorded = nil } }
+
+    // Keep percentages editable and readable by older versions, but avoid rounding on capture.
+    struct RecordedRegion: Codable, Equatable {
+        let relative: CGRect
+        let size: CGSize
+
+        func target(in area: CGRect) -> CGRect? {
+            guard size.width > 0, size.height > 0, !relative.isEmpty,
+                  CGRect(origin: .zero, size: size).insetBy(dx: -4, dy: -4).contains(relative) else { return nil }
+            if size == area.size { return relative.offsetBy(dx: area.minX, dy: area.minY) }
+            func horizontal(_ x: CGFloat) -> CGFloat { (x * area.width / size.width).rounded() }
+            func vertical(_ y: CGFloat) -> CGFloat { (y * area.height / size.height).rounded() }
+            let left = horizontal(relative.minX), top = vertical(relative.minY)
+            let right = horizontal(relative.maxX), bottom = vertical(relative.maxY)
+            guard right > left, bottom > top else { return nil }
+            return CGRect(x: area.minX + left, y: area.minY + top, width: right - left, height: bottom - top)
+        }
+    }
+    private(set) var recorded: RecordedRegion?
+
     var name: String { URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent }
     static let tiles: [WindowPlacement] = [.left, .right, .leftThird, .leftTwoThirds, .rightThird, .rightTwoThirds,
                                          .top, .bottom, .topLeft, .topRight, .bottomLeft, .bottomRight, .maximize]
@@ -70,6 +93,7 @@ struct LayoutSlot: Codable, Identifiable, Equatable {
 
     func rect(in area: CGRect) -> CGRect {
         if let placement { return WindowDesktop.tile(placement, window: area, in: area) }
+        if let frame = recorded?.target(in: area) { return frame }
         func edge(_ value: Int, _ length: CGFloat) -> CGFloat { (length * CGFloat(value) / 100).rounded() }
         let left = edge(x, area.width), top = edge(y, area.height)
         return CGRect(x: area.minX + left, y: area.minY + top,
@@ -77,7 +101,7 @@ struct LayoutSlot: Codable, Identifiable, Equatable {
     }
 
     mutating func record(_ rect: CGRect, in area: CGRect, screenID: String) throws {
-        guard area.insetBy(dx: -4, dy: -4).contains(rect) else {
+        guard !area.isEmpty, !rect.isEmpty, area.insetBy(dx: -4, dy: -4).contains(rect) else {
             throw LayoutFailure("\(name) 超出工作区，请先移到一块屏幕内。")
         }
         func pct(_ distance: CGFloat, _ extent: CGFloat) -> Int {
@@ -90,6 +114,7 @@ struct LayoutSlot: Codable, Identifiable, Equatable {
         screen = screenID
         placement = nil
         guard valid else { throw LayoutFailure("窗口太小，无法记录。") }
+        recorded = RecordedRegion(relative: rect.offsetBy(dx: -area.minX, dy: -area.minY), size: area.size)
     }
 }
 
