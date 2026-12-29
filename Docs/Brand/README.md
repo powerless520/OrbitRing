@@ -26,6 +26,7 @@ Capture part of the screen and paste it straight into a chat. In the 3.1 develop
 
 | 用途 | 文件 |
 | --- | --- |
+| 取色演示 | [中文动图](../Vekori.gif) · [English GIF](../Vekori-en.gif) |
 | 项目分享与介绍 | [1280 × 640 封面](cover.svg) · [横排字标](lockup.svg) |
 | 应用图标 | [主图 SVG](app.svg) · [256 px PNG](../Icon.png) |
 | 桌面系统栏 | [小尺寸彩色版](tray.svg) · [菜单栏单色模板](mono.svg) · [明暗外观](sizes.svg) |

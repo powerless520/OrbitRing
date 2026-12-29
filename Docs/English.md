@@ -7,7 +7,7 @@ Hold <kbd>⌥ Option</kbd> on Mac or <kbd>Left Alt</kbd> on Windows. The wheel o
 
 **Vekori** draws its name from *vector* and *origin*. Your cursor sets the origin. A direction can take a screenshot, start a search, or open a project and arrange its windows.
 
-**OrbitRing is now Vekori.** The downloads below are still **OrbitRing v2.5.3**, with the five-sector wheel shown in the animation. The [Vekori 3.1 development build](#31-development-preview) starts with eight actions. The interface uses Simplified Chinese, so this guide includes the labels you’ll see on screen.
+**OrbitRing is now Vekori.** The downloads below are still **OrbitRing v2.5.3**, with a five-sector wheel. The [Vekori 3.1 development build](#31-development-preview) starts with eight actions. The interface uses Simplified Chinese, so this guide includes the labels you’ll see on screen.
 
 <p align="center">
   <a href="https://github.com/powerless520/Vekori/releases/download/v2.5.3/OrbitRing-2.5.3-macOS-universal.dmg"><strong>Download for macOS</strong></a> ·
@@ -15,7 +15,9 @@ Hold <kbd>⌥ Option</kbd> on Mac or <kbd>Left Alt</kbd> on Windows. The wheel o
   <a href="https://github.com/powerless520/Vekori/releases/tag/v2.5.3">v2.5.3 release notes and checksums</a>
 </p>
 
-![Hold Option to open the wheel at the pointer, point toward Downloads and release to open the folder](OrbitRing.gif)
+![Vekori 3.1 color picker demo. Hold the trigger, aim down-right, release, then click a color to copy its HEX value.](Vekori-en.gif)
+
+The animation shows the **3.1 development build**. It uses the Mac wheel with an illustrated color sample and pointer movement.
 
 [Install](#install) · [First gesture](#first-gesture) · [Customize](#customize-the-wheel) · [Workflows](#workflow-plugins) · [Mac tools](#mac-tools) · [Privacy](#privacy) · [3.1 preview](#31-development-preview)
 
@@ -45,6 +47,13 @@ On Windows 10 or 11, extract the entire ZIP into a writable folder. Keep `OrbitR
 ## First gesture
 
 These steps describe the **v2.5.3** downloads above. For the new Mac practice screen, see the [3.1 preview](#31-development-preview).
+
+<details>
+<summary>Watch the five-sector gesture in OrbitRing v2.5.3</summary>
+
+![Hold Option to open the wheel at the pointer, point toward Downloads and release to open the folder](OrbitRing.gif)
+
+</details>
 
 1. Click **试用轮盘** (Try the wheel) to practice. Preview mode never runs the selected action.
 2. Exit the preview, switch to another app and hold the trigger for about 220 ms. Point to **下载** at the upper left and release. Your Downloads folder opens.
@@ -186,6 +195,13 @@ The global listener doesn’t record what you type. Automatic selection and clip
 | **↙ Files** | **↓ Search** | **↘ Color picker** |
 
 ![Mac 3.1 editor showing eight actions with the lower-right color picker selected](Editor-3.1.png)
+
+<details>
+<summary>View the Windows 3.1 editor with a six-action example</summary>
+
+![Vekori on Windows with a six-action wheel and terminal settings](Windows-3.1.png)
+
+</details>
 
 On a fresh Mac install, hold Option, point down and left to **文件** (Files) and release. Practice runs without permissions and leaves your files closed. Both platforms offer eight-direction practice in Preferences.
 
