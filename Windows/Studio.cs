@@ -308,6 +308,14 @@ namespace OrbitRing
                 if (group == null && SearchScopes.Fan(item))
                     right.Children.Add(Gap(Body("松开搜索全部，停留后向外划选分类。"), 6));
             }
+            else if (item.kind == "shortcut") {
+                right.Children.Add(Gap(Body("点击下框，按 Ctrl 或 Alt 加字母或数字，可同时按 Shift。仅发送到触发窗口。"), 8));
+                var key = new DesktopTools.ChordBox(item.target, value => {
+                    if (item.target == value) return;
+                    RecordEdit(); item.target = value; Changed(); dial.InvalidateVisual();
+                });
+                right.Children.Add(Line(key, Button("清除", () => { RecordEdit(); item.target = ""; Changed(); Render(); })));
+            }
             else if (item.kind == "utility") {
                 var keys=WheelMenus.Tools.Keys.ToList();
                 right.Children.Add(Gap(Choice(WheelMenus.Tools.Values,keys.IndexOf(item.target),i=>{
@@ -382,12 +390,23 @@ namespace OrbitRing
                     RecordEdit();Items[selected]=WheelMenus.WithMenu(item);Changed();Render();
                 }),10));
             }
-            var reset = Button("默认图标", () => { if (item.symbol == "") return; RecordEdit(); item.symbol = ""; Changed(); Render(); });
+            void ChangeIcon(string mode, string id = null, string symbol = "")
+            {
+                RecordEdit(); item.iconMode = mode; item.customIconId = id; item.symbol = symbol;
+                Changed(); Render();
+            }
+            var reset = Button("默认图标", () => ChangeIcon(null));
             right.Children.Add(Gap(Line(Label("图标", 13, Paint.Muted), Gap(reset, 0, 195)), 11));
-            var icons = new UniformGrid { Rows = 2, Columns = 6 };
+            right.Children.Add(Gap(Line(Button("原生", () => ChangeIcon("native"), item.iconMode == "native"),
+                Button("极简", () => ChangeIcon("minimal"), item.iconMode == "minimal"),
+                Button("自定义…", () => DesktopTools.Guard(() => {
+                    var picker = new OpenFileDialog { Filter = "图片或应用图标|*.png;*.jpg;*.jpeg;*.ico;*.exe" };
+                    if (picker.ShowDialog(this) == true) ChangeIcon("custom", SectorIcons.Import(picker.FileName));
+                }), item.iconMode == "custom")), 6));
+            var icons = new UniformGrid { Columns = 6 };
             foreach (var entry in Paint.Symbols) {
                 var key = entry.Key;
-                var icon = Button(entry.Value, () => { if (item.symbol == key) return; RecordEdit(); item.symbol = key; Changed(); Render(); },
+                var icon = Button(entry.Value, () => { ChangeIcon("minimal", null, key); },
                     item.symbol == key, 47);
                 icon.FontFamily = new FontFamily("Segoe MDL2 Assets");
                 icon.FontSize = 16;
@@ -525,6 +544,10 @@ namespace OrbitRing
 
         private void EditorKey(object sender, KeyEventArgs e)
         {
+            if (Keyboard.FocusedElement is DesktopTools.ChordBox) return;
+            if (!modal && !previewing && e.Key == Key.OemComma && Keyboard.Modifiers == ModifierKeys.Control) {
+                ShowPreferences(); e.Handled = true; return;
+            }
             if (page == Page.Preferences && e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) {
                 preferenceQuery?.Focus(); preferenceQuery?.SelectAll(); e.Handled = true;
                 return;

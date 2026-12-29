@@ -6,6 +6,7 @@
   <ItemGroup>
     <EmbeddedResource Include="../Examples/Scenes/*.json" LogicalName="Scenes.%(Filename)%(Extension)" />
     <Compile Include="../Core.cs" />
+    <Compile Include="../TextOperations.cs" />
     <Compile Include="../WheelMenus.cs" />
     <Compile Include="../WindowLayout.cs" />
     <Compile Include="../LayoutGroup.cs" />

@@ -18,7 +18,7 @@ namespace OrbitRing
         private static IEnumerable<SearchEntry> ClipboardEntries()
         {
             if (!Options.clipboard) yield break;
-            foreach (var clip in clips.ToArray()) {
+            foreach (var clip in clips.ToArray().OrderByDescending(c => c.pinned)) {
                 yield return new SearchEntry("clips", clip.text ?? "图片", "剪贴板 · 仅本次会话", () => {
                     if (!Options.clipboard || !clips.Contains(clip)) { Notify("记录已失效"); return; }
                     if (clip.image == null) Clipboard.SetText(clip.text);

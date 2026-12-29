@@ -33,6 +33,7 @@ namespace OrbitRing
         [DataMember] public string name = "";
         [DataMember] public string target = "";
         [DataMember] public string symbol = "";
+        [DataMember(EmitDefaultValue = false)] public string iconMode, customIconId;
         [DataMember(EmitDefaultValue = false)] public string browserID = null;
         [DataMember(EmitDefaultValue = false)] public string placement;
         [DataMember(EmitDefaultValue = false)] public List<Sector> children;
@@ -47,7 +48,7 @@ namespace OrbitRing
             {"captureClipboard","截图到剪贴板"}, {"screenshot","截图存桌面"}, {"folder","打开文件夹"},
             {"search","超级搜索"}, {"terminal","打开终端"}, {"application","打开应用"}, {"browser","打开浏览器"},
             {"website","打开网址"}, {"window","窗口管理"}, {"trash","回收站"},
-            {"scene","启动场景"}, {LocalScript.Reference,"运行脚本"}, {"layoutRef","组合布局"}, {"plugin","插件动作"}, {"group","二级轮盘"}, {"utility","效率工具"}, {"unassigned","待配置"}
+            {"scene","启动场景"}, {LocalScript.Reference,"运行脚本"}, {"layoutRef","组合布局"}, {"plugin","插件动作"}, {"group","二级轮盘"}, {"shortcut","快捷键"},{"utility","效率工具"}, {"unassigned","待配置"}
         };
         public static readonly Dictionary<string, string> Placements = new Dictionary<string, string> {
             {"left","左半屏"}, {"right","右半屏"}, {"top","上半屏"}, {"bottom","下半屏"},
@@ -75,6 +76,7 @@ namespace OrbitRing
                 if (!string.IsNullOrWhiteSpace(name)) return name.Trim();
                 if (kind == "window" && placement != null && Placements.ContainsKey(placement)) return Placements[placement];
                 if (kind == "search") return SearchScopes.Label(searchScope);
+                if (kind == "shortcut" && Chord.Valid(target)) return Chord.Pretty(target);
                 if (kind == "utility" && WheelMenus.Tools.TryGetValue(target, out var title)) return title;
                 return kind != null && Titles.ContainsKey(kind) ? Titles[kind] : "待配置";
             }
@@ -137,6 +139,7 @@ namespace OrbitRing
         public string InvalidReason {
             get {
                 if (kind == "search" && (!SearchScopes.Valid(searchScope) || target != "")) return "搜索范围无效。";
+                if (kind == "shortcut" && !Chord.Valid(target)) return "请录制有效的组合键。";
                 if (kind == "unassigned") return "请重新选择此分区的动作。";
                 if (kind == "plugin" && !Plugin.Reference(target)) return "请选择已启用的插件动作。";
                 if (kind == "scene" && !Guid.TryParse(target, out _)) return "请选择场景。";
@@ -163,7 +166,7 @@ namespace OrbitRing
         {
             bool supported = Titles.ContainsKey(kind) && string.IsNullOrEmpty(browserID);
             switch (kind) {
-                case "layoutRef": case LocalScript.Reference: case "utility": case "scene": case "plugin": case "application": supported = false; break;
+                case "shortcut": case "layoutRef": case LocalScript.Reference: case "utility": case "scene": case "plugin": case "application": supported = false; break;
                 case "folder": supported &= CommonPath(target); break;
                 case "terminal": supported &= target.Length == 0 || CommonPath(target); break;
                 case "window": supported &= placement != null && Placements.ContainsKey(placement); break;
@@ -345,8 +348,9 @@ namespace OrbitRing
                 return new Profile(archive.profile.name, archive.profile.actions.Select(item => item.Portable()).ToList());
             // Rust returned a portable tree. Keep platform URL checks and create fresh local identities.
             var profile = archive.profile;
-            if (profile.All.Any(item => item.kind == LocalScript.Reference || item.kind == "layoutRef"))
-                throw new InvalidDataException("不能从方案导入本机脚本引用。");
+            foreach (var item in profile.All) item.iconMode = item.customIconId = null;
+            if (profile.All.Any(item => item.kind == "shortcut" || item.kind == LocalScript.Reference || item.kind == "layoutRef"))
+                throw new InvalidDataException("不能从方案导入本机快捷键、布局或脚本引用。");
             profile.Validate(false);
             if (profile.All.Any(item => item.kind == "website" && !Sector.ValidWeb(item.target)))
                 throw new InvalidDataException("方案包含无效网址。");
@@ -369,10 +373,11 @@ namespace OrbitRing
             if (RustCore.Enabled) {
                 var copy = profile.Snapshot();
                 foreach (var item in copy.All) {
+                    item.iconMode = item.customIconId = null;
                     item.terminalOverride = item.primaryId = item.browserMode = null;
                     item.noDwell = item.toggleZoom = false;
                 }
-                foreach (var scene in copy.All.Where(s => s.kind == "scene" || s.kind == "utility" || s.kind == LocalScript.Reference || s.kind == "layoutRef")) {
+                foreach (var scene in copy.All.Where(s => s.kind == "scene" || s.kind == "shortcut" || s.kind == "utility" || s.kind == LocalScript.Reference || s.kind == "layoutRef")) {
                     scene.kind = "unassigned";
                     scene.target = "";
                 }

@@ -116,7 +116,7 @@ namespace OrbitRing
                     var monitor = Choice(titles, ids.IndexOf(slot.screen), i => slot.screen = ids[i], 170);
                     var placement = Choice(LayoutSlot.Tiles.Select(t => Sector.Placements[t]).Concat(new[] { "自定义比例" }),
                         slot.placement == null ? LayoutSlot.Tiles.Length : Array.IndexOf(LayoutSlot.Tiles, slot.placement),
-                        i => { slot.placement = LayoutSlot.Tiles.ElementAtOrDefault(i); Draw(); }, 144);
+                        i => { slot.recordedEdges = null; slot.placement = LayoutSlot.Tiles.ElementAtOrDefault(i); Draw(); }, 144);
                     body.Children.Add(Gap(Line(app, monitor, Gap(placement, 0, 8),
                         Gap(Button("移除", () => { group.slots.Remove(slot); Draw(); }), 0, 8)), 14));
                     var title = Input(slot.titleRule ?? "", s => slot.titleRule = s.Length == 0 ? null : s, 347);
@@ -127,7 +127,7 @@ namespace OrbitRing
                     if (ids.IndexOf(slot.screen) < 0) body.Children.Add(Body("显示器未连接，请重新选择。"));
                     if (slot.placement == null) {
                         StackPanel Percent(string title, int value, Action<int> update) =>
-                            Line(Label(title, 12), Gap(Input(value.ToString(), s => update(int.TryParse(s, out int n) ? n : -1), 62), 0, 6));
+                            Line(Label(title, 12), Gap(Input(value.ToString(), s => { slot.recordedEdges = null; update(int.TryParse(s, out int n) ? n : -1); }, 62), 0, 6));
                         body.Children.Add(Gap(Line(Percent("左 %", slot.x, v => slot.x = v),
                             Gap(Percent("上 %", slot.y, v => slot.y = v), 0, 14),
                             Gap(Percent("宽 %", slot.width, v => slot.width = v), 0, 14),

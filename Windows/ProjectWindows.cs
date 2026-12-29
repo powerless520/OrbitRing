@@ -24,7 +24,7 @@ namespace OrbitRing
             internal bool Same(ProjectWindow other) => Handle == other.Handle && Pid == other.Pid &&
                 Started == other.Started && LocalApp.Comparer.Equals(Path, other.Path);
             internal bool Agrees(ProjectWindow other) => Same(other) && Title == other.Title;
-            internal bool Usable => IsWindowEnabled(Handle) && !IsIconic(Handle) && VisibleApp(Handle);
+            internal bool Usable => IsWindowEnabled(Handle) && VisibleApp(Handle);
         }
 
         internal static List<ProjectWindow> ProjectCandidates(string path, bool terminal)

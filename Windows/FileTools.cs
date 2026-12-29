@@ -36,7 +36,7 @@ namespace OrbitRing
                     foreach (string key in keys.Take(3))
                     {
                         var parts = key.Split('|');
-                        if (parts.Length != 2 || !ValidChord(parts[1])) continue;
+                        if (parts.Length != 2 || !Chord.Valid(parts[1])) continue;
                         shortcuts.Add(new Sector("utility", parts[0], "key:" + parts[1]) { symbol = "app" });
                     }
                     WheelMenus.AddWindowShortcuts(items, multi, shortcuts);
@@ -178,6 +178,28 @@ namespace OrbitRing
 
         private static readonly Action[] showFilePanel = new Action[2];
 
+        private static void EnableFavoriteDrop(Window window, Action refresh)
+        {
+            window.AllowDrop = true;
+            void CheckDrop(object sender, DragEventArgs e)
+            {
+                e.Handled = true;
+                e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop, false)
+                    ? e.AllowedEffects & DragDropEffects.Copy : DragDropEffects.None;
+            }
+            window.PreviewDragEnter += CheckDrop;
+            window.PreviewDragOver += CheckDrop;
+            window.PreviewDrop += (sender, e) => {
+                CheckDrop(sender, e);
+                if (e.Effects == DragDropEffects.None) return;
+                try {
+                    var files = e.Data.GetData(DataFormats.FileDrop, false) as string[];
+                    if (files == null || !Local(files)) throw new IOException("请拖入 1–64 个可访问的本地文件或文件夹。");
+                    Favorite(files);
+                    refresh();
+                } catch (Exception ex) { e.Effects = DragDropEffects.None; Notify(ex.Message); }
+            };
+        }
         internal static void FileList(bool recent)
         {
             int index = recent ? 1 : 0;
@@ -188,30 +210,50 @@ namespace OrbitRing
             }
             var w = Panel(recent ? "最近文件" : "收藏夹", 620, 470);
             var rows = new StackPanel { Margin = new Thickness(12) };
-            w.Content = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var panel = new DockPanel();
+            var filter = new TextBox { Margin = new Thickness(16, 12, 16, 0), Padding = new Thickness(6), ToolTip = "按名称、路径或网址筛选" };
+            var find = new DockPanel();
+            find.Children.Add(new TextBlock { Text = "搜索", Margin = new Thickness(18, 18, 0, 0) });
+            find.Children.Add(filter);
+            DockPanel.SetDock(find, Dock.Top);
+            panel.Children.Add(find);
+            var header = new StackPanel { Margin = new Thickness(12, 4, 12, 0) };
+            DockPanel.SetDock(header, Dock.Top);
+            panel.Children.Add(header);
+            if (!recent)
+            {
+                header.Children.Add(new TextBlock { Text = "拖入文件或文件夹即可收藏，原文件保留在原处。", Margin = new Thickness(6) });
+                var add = new WrapPanel();
+                add.Children.Add(Btn("添加文件", () => { var f = new Microsoft.Win32.OpenFileDialog { Multiselect = true }; if (f.ShowDialog() == true) { Favorite(f.FileNames); Reload(); } }));
+                add.Children.Add(Btn("添加目录", () => { using (var f = new Forms.FolderBrowserDialog()) if (f.ShowDialog() == Forms.DialogResult.OK) { Favorite(new[] { f.SelectedPath }); Reload(); } }));
+                var address = new TextBox { Width = 216, Padding = new Thickness(6), Margin = new Thickness(3), ToolTip = "完整的 HTTP 或 HTTPS 网址" };
+                add.Children.Add(address);
+                add.Children.Add(Btn("添加网址", () => {
+                    var url=address.Text.Trim();
+                    if (!Sector.ValidWeb(url)) throw new InvalidDataException("请填写完整的 HTTP 或 HTTPS 网址。");
+                    Favorite(new[]{url}); address.Clear(); Reload();
+                }));
+                header.Children.Add(add);
+            }
+            panel.Children.Add(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            w.Content = panel;
+            void Filter()
+            {
+                string query = filter.Text.Trim();
+                foreach (FrameworkElement row in rows.Children)
+                    row.Visibility = ((string)row.Tag).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0
+                        ? Visibility.Visible : Visibility.Collapsed;
+            }
+            filter.TextChanged += (s, e) => Filter();
             void Reload()
             {
                 rows.Children.Clear();
-                if (!recent)
-                {
-                    var add = new WrapPanel();
-                    add.Children.Add(Btn("添加文件", () => { var f = new Microsoft.Win32.OpenFileDialog { Multiselect = true }; if (f.ShowDialog() == true) { Favorite(f.FileNames); Reload(); } }));
-                    add.Children.Add(Btn("添加目录", () => { using (var f = new Forms.FolderBrowserDialog()) if (f.ShowDialog() == Forms.DialogResult.OK) { Favorite(new[] { f.SelectedPath }); Reload(); } }));
-                    var address = new TextBox { Width=216, Padding=new Thickness(6), Margin=new Thickness(3), ToolTip="完整的 HTTP 或 HTTPS 网址" };
-                    add.Children.Add(address);
-                    add.Children.Add(Btn("添加网址", () => {
-                        var url=address.Text.Trim();
-                        if (!Sector.ValidWeb(url)) throw new InvalidDataException("请填写完整的 HTTP 或 HTTPS 网址。");
-                        Favorite(new[]{url}); Reload();
-                    }));
-                    rows.Children.Add(add);
-                }
                 IEnumerable<string> paths = Options.favorites.ToArray();
                 if (recent) paths = new DirectoryInfo(Environment.GetFolderPath(Environment.SpecialFolder.Recent)).EnumerateFiles("*.lnk")
                     .Where(f => f.LastWriteTime > DateTime.Now.AddDays(-30)).OrderByDescending(f => f.LastWriteTime).Take(30).Select(f => f.FullName);
                 foreach (var path in paths)
                 {
-                    var row = new DockPanel();
+                    var row = new DockPanel { Tag = path };
                     void right(Button b) { DockPanel.SetDock(b, Dock.Right); row.Children.Add(b); }
                     if (recent) right(Btn("收藏", () =>
                     {
@@ -228,7 +270,9 @@ namespace OrbitRing
                     var b = Btn(string.IsNullOrEmpty(caption)?path:caption, () => { w.Close(); Open(path); });
                     b.ToolTip = path; b.HorizontalContentAlignment = HorizontalAlignment.Left; row.Children.Add(b); rows.Children.Add(row);
                 }
+                Filter();
             }
+            if (!recent) EnableFavoriteDrop(w, Reload);
             Reload();
             w.Closed += (s,e) => showFilePanel[index] = null;
             ShowPanel(w);

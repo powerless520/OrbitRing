@@ -100,6 +100,8 @@ namespace OrbitRing
     {
         [DataMember] public string path, screen = "", placement = "left";
         [DataMember(EmitDefaultValue = false)] public string titleRule;
+        // Preserve pixel edges on the original work area. Older readers use the percentages.
+        [DataMember(EmitDefaultValue = false)] public int[] recordedEdges;
         [DataMember] public int x, y, width = 50, height = 100;
         internal string Name => Path.GetFileNameWithoutExtension(path);
         internal static readonly string[] Tiles = { "left", "right", "leftThird", "leftTwoThirds",
@@ -114,6 +116,14 @@ namespace OrbitRing
         internal Rectangle Target(Rectangle area)
         {
             if (placement != null) return WindowLayout.Tile(placement, area, area.Size);
+            var edges = recordedEdges;
+            if (edges != null && edges.Length == 6 && edges[4] > 0 && edges[5] > 0 &&
+                edges[0] >= -16 && edges[1] >= -16 && edges[2] > edges[0] && edges[3] > edges[1] &&
+                edges[2] <= edges[4] + 16L && edges[3] <= edges[5] + 16L) {
+                int Scale(int i, int extent) => (int)Math.Round((double)edges[i] * extent / edges[4 + i % 2], MidpointRounding.AwayFromZero);
+                return Rectangle.FromLTRB(area.Left + Scale(0, area.Width), area.Top + Scale(1, area.Height),
+                    area.Left + Scale(2, area.Width), area.Top + Scale(3, area.Height));
+            }
             int Edge(int percent, int length) => (int)Math.Round(percent * length / 100.0, MidpointRounding.AwayFromZero);
             return Rectangle.FromLTRB(area.Left + Edge(x, area.Width), area.Top + Edge(y, area.Height),
                 area.Left + Edge(x + width, area.Width), area.Top + Edge(y + height, area.Height));
@@ -130,6 +140,8 @@ namespace OrbitRing
             y = Percent(frame.Top - area.Top, area.Height);
             width = Percent(frame.Right - area.Left, area.Width) - x;
             height = Percent(frame.Bottom - area.Top, area.Height) - y;
+            recordedEdges = new[] { frame.Left - area.Left, frame.Top - area.Top, frame.Right - area.Left,
+                frame.Bottom - area.Top, area.Width, area.Height };
             placement = null;
             screen = id;
             if (!Valid) throw new InvalidOperationException("无法记录 " + Name + " 的位置。");

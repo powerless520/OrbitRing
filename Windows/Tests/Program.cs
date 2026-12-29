@@ -300,6 +300,69 @@ internal static class Tests
             "session references removed from export");
     }
 
+    private static void CheckWindowsParity()
+    {
+        var options = new ToolOptions { previewSeconds = 0 };
+        options.Normalize();
+        Check(options.previewSeconds == 8 && !options.textSelection, "legacy tool defaults");
+        foreach (int seconds in new[] { 4, 8, 15, 30 }) {
+            options.previewSeconds = seconds; options.Normalize();
+            Check(options.Snapshot().previewSeconds == seconds, "preview duration");
+        }
+        foreach (var query in new[] { "Git Bash", "Windows Terminal", "PowerShell", "Ghostty" })
+            Check(PreferenceIndex.Find(query).Single() == "文件与资源管理器", "terminal preference search");
+        Check(PreferenceIndex.Find("JSON").Single() == "划词工具", "text preferences");
+
+        var clips = new[] { new SearchEntry("clips", "pin-A", "", null), new SearchEntry("clips", "A", "", null) };
+        Check(SearchEntry.Results(clips, "clips", "A").First() == clips[0], "preserve pin order when filtering clips");
+
+        var slot = new LayoutSlot { path = @"C:\Test\Editor.exe" };
+        var area = new System.Drawing.Rectangle(0, 0, 2880, 1704);
+        var frame = new System.Drawing.Rectangle(220, 440, 1116, 836);
+        slot.Record(frame, area, "A");
+        var saved = Json.Read<LayoutSlot>(Json.Write(slot), 4096);
+        Check(saved.Target(area) == frame, "exact desktop pixels");
+        Check(saved.Target(new System.Drawing.Rectangle(-1440, 20, 1440, 852)) ==
+              new System.Drawing.Rectangle(-1330, 240, 558, 418), "recorded edges across screens");
+        saved.recordedEdges = null;
+        Check(saved.Target(area) == new System.Drawing.Rectangle(230, 443, 1095, 835), "legacy percentages");
+
+        var shortcut = new Sector("shortcut", "", "^f");
+        Check(shortcut.Label == "Ctrl + F" && shortcut.InvalidReason == null, "recorded shortcut");
+        foreach (var value in new[] { "f", "^", "^f{ENTER}", "^f\n", "^%+ff", null })
+            Check(!Chord.Valid(value), "reject unsafe chord");
+        var id = Guid.NewGuid().ToString("N");
+        var root = new Sector("browser") { customIconId = id, iconMode = "custom" };
+        var profile = new Profile("测试", new List<Sector> { shortcut, root, WheelMenus.Tool("textTools") });
+        Check(WheelMenus.Present(profile.actions, options, false)[1].customIconId == id, "fan icon");
+        var portable = Archive.Export(profile);
+        var json = Encoding.UTF8.GetString(portable);
+        var imported = Archive.Import(portable);
+        Check(!json.Contains(id) && !json.Contains("^f") && !json.Contains("iconMode") &&
+            imported.actions[0].kind == "unassigned" && imported.actions[1].customIconId == null &&
+            imported.actions[2].kind == "unassigned" && root.customIconId == id, "local actions and icons stay private");
+
+        string raw = "{\"x\":12345678901234567890,\"x\":\"a b\\u0020\",\"v\":[-0.10e+2,true,false,null,{}]}";
+        var pretty = TextOperations.Convert(raw, TextOperation.Json);
+        Check(pretty.Contains("\n  \"x\": ") && TextOperations.Convert(pretty, TextOperation.Json, 1) == raw, "preserve JSON tokens");
+        foreach (var bad in new[] { "[,]", "01", "[1,]", "{\"a\":}", "{a:1}", "\"\\z\"", "true false", new string('[', 65) + new string(']', 65) })
+            Invalid(() => TextOperations.Convert(bad, TextOperation.Json));
+        Check(TextOperations.Convert("Ab 中", TextOperation.Upper) == "AB 中" && TextOperations.Convert("Ab 中", TextOperation.Lower) == "ab 中", "case conversion");
+        Check(TextOperations.Milliseconds("-0.125", EpochUnit.Auto) == -125 &&
+            TextOperations.Milliseconds("1700000000", EpochUnit.Auto) == 1700000000000 &&
+            TextOperations.Milliseconds("1700000000000", EpochUnit.Auto) == 1700000000000 &&
+            TextOperations.Milliseconds("1", EpochUnit.Milliseconds) == 1 &&
+            TextOperations.Milliseconds("1970-01-01T08:00:00.025+08:00", EpochUnit.Auto) == 25 &&
+            TextOperations.Milliseconds("1970-01-01T00:00:00Z", EpochUnit.Auto) == 0, "epoch conversion");
+        foreach (var bad in new[] { "2025-02-29 00:00:00", "0.0001", "999999999999999999", "2025-02-30T00:00:00Z" })
+            Invalid(() => TextOperations.Milliseconds(bad, EpochUnit.Auto));
+        Invalid(() => TextOperations.Milliseconds("0.1", EpochUnit.Milliseconds));
+        Check(TextOperations.Link("a+b &c", TextOperation.Search, 1) == "https://www.bing.com/search?q=a%2Bb%20%26c" &&
+            TextOperations.Link("abc", TextOperation.Translate, 2).EndsWith("&tl=ja&text=abc"), "preview encoded destinations");
+        Invalid(() => TextOperations.Link(new string('中', 1000), TextOperation.Search, 0));
+        Invalid(() => TextOperations.Convert(new string('中', 22000), TextOperation.Lower));
+    }
+
     private static void CheckLayoutGroups()
     {
         CheckProjectWindows();
@@ -371,6 +434,7 @@ internal static class Tests
 
     private static void CheckWindowLayout()
     {
+        CheckWindowsParity();
         CheckLayoutGroups();
         foreach (var viewport in new[] { (980, 650), (720, 900), (1440, 860), (420, 300), (1200, 400) }) {
             var canvas = WindowLayout.StudioCanvas(viewport.Item1, viewport.Item2);

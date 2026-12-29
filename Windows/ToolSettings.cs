@@ -4,7 +4,6 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Text.RegularExpressions;
 
 namespace OrbitRing
 {
@@ -31,8 +30,26 @@ namespace OrbitRing
                 default: return Array.Empty<string>();
             }
         }
-        private static bool ValidChord(string value) => Regex.IsMatch(value, @"\A(?:\^%?\+?|%\+?)[a-z0-9]\z|\A%\{ENTER\}\z");
-        private static string Pretty(string value) => value.Replace("+", "Shift + ").Replace("^", "Ctrl + ").Replace("%", "Alt + ").Replace("{ENTER}", "Enter");
+        internal sealed class ChordBox : TextBox
+        {
+            internal ChordBox(string value, Action<string> change)
+            {
+                Width = 194; IsReadOnly = true; Text = Chord.Pretty(value);
+                Padding = new Thickness(6); Margin = new Thickness(5);
+                PreviewKeyDown += (s, e) => {
+                    var k = e.Key == Key.System ? e.SystemKey : e.Key;
+                    var m = Keyboard.Modifiers;
+                    if ((m & (ModifierKeys.Control | ModifierKeys.Alt)) == 0 || (m & ModifierKeys.Windows) != 0) return;
+                    if (k < Key.A || k > Key.Z) if (k < Key.D0 || k > Key.D9) return;
+                    e.Handled = true;
+                    if (e.IsRepeat) return;
+                    string chord = ((m & ModifierKeys.Control) != 0 ? "^" : "") + ((m & ModifierKeys.Alt) != 0 ? "%" : "") +
+                        ((m & ModifierKeys.Shift) != 0 ? "+" : "") + char.ToLowerInvariant((char)KeyInterop.VirtualKeyFromKey(k));
+                    Text = Chord.Pretty(chord); change(chord);
+                };
+            }
+        }
+
         private static void Shortcuts()
         {
             string path = PickApp("选择要设置快捷操作的应用"); if (path == null) return;
@@ -48,17 +65,7 @@ namespace OrbitRing
                 keys[i] = pair?.Last() ?? "";
                 var row = new WrapPanel();
                 labels[i] = new TextBox { Text = pair?.First() ?? "", MaxLength = 12, Width = 146, Padding = new Thickness(6), Margin = new Thickness(5) };
-                var key = new TextBox { Width = 194, IsReadOnly = true, Text = Pretty(keys[i]), Padding = new Thickness(6), Margin = new Thickness(5) };
-                key.PreviewKeyDown += (s, e) =>
-                {
-                    var k = e.Key == Key.System ? e.SystemKey : e.Key;
-                    var m = Keyboard.Modifiers;
-                    if ((m & (ModifierKeys.Control | ModifierKeys.Alt)) == 0 || (m & ModifierKeys.Windows) != 0) return;
-                    if (k < Key.A || k > Key.Z) if (k < Key.D0 || k > Key.D9) return;
-                    keys[i] = ((m & ModifierKeys.Control) != 0 ? "^" : "") + ((m & ModifierKeys.Alt) != 0 ? "%" : "") +
-                        ((m & ModifierKeys.Shift) != 0 ? "+" : "") + char.ToLowerInvariant((char)KeyInterop.VirtualKeyFromKey(k));
-                    key.Text = Pretty(keys[i]); e.Handled = true;
-                };
+                var key = new ChordBox(keys[i], value => keys[i] = value);
                 row.Children.Add(labels[i]); row.Children.Add(key);
                 row.Children.Add(Btn("清除", () => { labels[i].Clear(); keys[i] = ""; key.Clear(); })); body.Children.Add(row);
             }
@@ -81,6 +88,7 @@ namespace OrbitRing
             window.Closed += (s, e) => toolsWindow = null;
             var body = new StackPanel { Margin = new Thickness(21, 13, 21, 20), Background = Paint.Ink("#F6F6FC") };
             window.Content = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            EnableFavoriteDrop(window, () => showFilePanel[0]?.Invoke());
             FillToolSettings(body);
             ShowPanel(window);
         }
@@ -97,6 +105,12 @@ namespace OrbitRing
             void Row(params UIElement[] controls)
             {
                 var line = new WrapPanel(); foreach (var c in controls) line.Children.Add(c); body.Children.Add(line);
+            }
+            if (section == null || section == "划词工具") {
+                Heading("划词工具");
+                Toggle("触发轮盘时读取前台选中文字，自动显示划词轮盘", Options.textSelection, x => Options.textSelection = x);
+                body.Children.Add(new TextBlock { Text = "仅读取支持辅助功能的非密码选区，不模拟复制。网页翻译和搜索需另行确认。", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(5) });
+                Row(Btn("打开划词工具", () => TextPanel()));
             }
             if (section == null || section == "剪贴板") {
                 Heading("终端外圈与剪贴板");
@@ -124,11 +138,15 @@ namespace OrbitRing
             }
             if (section == null || section == "截图与贴图") {
                 Heading("截图与标注");
+                var duration = new ComboBox { ItemsSource = ToolOptions.PreviewTimes, SelectedItem = Options.previewSeconds,
+                    Margin = new Thickness(6), Width = 70 };
+                duration.SelectionChanged += (s, e) => { Options.previewSeconds = (int)duration.SelectedItem; Save(); };
+                Row(new TextBlock { Text = "截图预览停留时间（秒）", VerticalAlignment = VerticalAlignment.Center }, duration);
                 Toggle("记录最近截图（仅内存，最多 6 张，合计 64 MiB）", Options.shots, x => { Options.shots = x; history?.Close(); });
                 Row(Btn("最近截图", () => ShowHistory(true)), Btn("直接标注", () => new Snip("edit").Show()), Btn("屏幕取色 HEX", () => PickColor(false)), Btn("取色 RGB", () => PickColor(true)));
             }
             if (section == null || section == "文件与资源管理器") {
-                Heading("资源管理器与应用");
+                Heading(section == null ? "资源管理器与应用 · 可拖入文件或目录收藏" : "资源管理器与应用");
                 Toggle("终端跟随资源管理器当前目录", !Options.noFollow, x => Options.noFollow = !x);
                 Toggle("选中文件时显示选中项菜单", Options.selection, x => Options.selection = x);
                 Toggle("文件拖拽轮盘（拖动文件后按住左 Alt）", Options.drag, x => Options.drag = x);

@@ -127,6 +127,7 @@ namespace OrbitRing
             studio.Hotkeys = sceneKeys;
             sceneKeys.Search = OpenSearch;
             studio.PreviewKeyDown += (s, e) => {
+                if (e.OriginalSource is DesktopTools.ChordBox) return;
                 if (e.Key == System.Windows.Input.Key.K && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control) {
                     e.Handled = true;
                     OpenSearch(Native.GetForegroundWindow());
@@ -172,6 +173,7 @@ namespace OrbitRing
             menu.Items.Add("检查更新", null, (s, e) => CheckUpdate());
             menu.Items.Add("我的场景", null, (s, e) => { ShowEditor(); studio.ShowScenes(); });
             menu.Items.Add("脚本管理", null, (s, e) => { ShowEditor(); studio.ShowScripts(); });
+            menu.Items.Add("划词工具…", null, (s,e) => DesktopTools.Guard(() => DesktopTools.TextPanel()));
             menu.Items.Add("效率工具", null, (s,e) => DesktopTools.Guard(DesktopTools.SettingsWindow));
             menu.Items.Add("剪贴板历史", null, (s,e) => DesktopTools.Guard(()=>DesktopTools.ShowHistory(false)));
             menu.Items.Add("最近截图", null, (s,e) => DesktopTools.Guard(()=>DesktopTools.ShowHistory(true)));
@@ -231,6 +233,10 @@ namespace OrbitRing
                     else if (item.kind == "plugin") studio.RunPlugin(item.target, original);
                     else if (item.kind == LocalScript.Reference) studio.RunScript(item.target, original: original);
                     else if (item.kind == "scene") studio.RunScene(item.target, original);
+                    else if (item.kind == "shortcut") {
+                        if (!Chord.Valid(item.target)) throw new InvalidOperationException("请先录制组合键。");
+                        DesktopTools.Send(original, item.target, requireFocus: true);
+                    }
                     else if (item.kind == "utility") DesktopTools.Run(item, original);
                     else if (!await Native.Run(item, original, settings.terminalPath))
                         DesktopTools.Notify("已请求打开「" + item.Label + "」，未确认窗口切到前台。");
@@ -501,6 +507,7 @@ namespace OrbitRing
                         await CheckScriptLibrary(test, config);
                         CheckFailureDialog(test);
                         CheckWindowEditor(test, config);
+                        MarkupWindow.CheckEditing();
                         var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
                         var nested = Profile.Default().actions;
