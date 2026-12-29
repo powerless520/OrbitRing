@@ -13,7 +13,7 @@ final class TextPanel: NSPanel {
                                      size: CGSize(width: 625, height: 516))
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         callback = closed
-        title = "OrbitRing · 划词工具"
+        title = "Vekori · 划词工具"
         appearance = NSAppearance(named: .aqua)
         isReleasedWhenClosed = false
         isOpaque = false

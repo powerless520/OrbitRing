@@ -15,9 +15,9 @@ try {
     dotnet build Windows/OrbitRing.csproj -c Release -p:OrbitRust=true -o .build/windows-rust
     if ($LASTEXITCODE) { throw 'WPF build failed' }
     & ./Scripts/package-windows.ps1 -BuildDirectory .build/windows-rust -WithRust -MultiArch:$MultiArch
-    $version = [System.Reflection.AssemblyName]::GetAssemblyName((Resolve-Path '.build/windows-rust/OrbitRing.exe').Path).Version.ToString(3)
+    $version = [System.Reflection.AssemblyName]::GetAssemblyName((Resolve-Path '.build/windows-rust/Vekori.exe').Path).Version.ToString(3)
     $suffix = if ($MultiArch) { 'multi' } else { 'x64' }
-    $zip = "dist/OrbitRing-$version-Windows-rust-$suffix.zip"
+    $zip = "dist/Vekori-$version-Windows-rust-$suffix.zip"
     $stage = (New-Item -ItemType Directory -Path ".build/check-$([guid]::NewGuid())").FullName
     Expand-Archive -LiteralPath $zip -DestinationPath $stage
     $library = "$stage/orbit_ffi.dll"
@@ -28,8 +28,8 @@ try {
         if ($arch -eq 'x64') {
             dotnet build Windows/OrbitRing.csproj -t:Rebuild -c Release -p:OrbitRust=true -p:PlatformTarget=x86 -o .build/windows-x86
             if ($LASTEXITCODE) { throw 'WOW64 probe build failed' }
-            Copy-Item .build/windows-x86/OrbitRing.exe "$stage/Probe32.exe"
-            Copy-Item .build/windows-x86/OrbitRing.exe.config "$stage/Probe32.exe.config"
+            Copy-Item .build/windows-x86/Vekori.exe "$stage/Probe32.exe"
+            Copy-Item .build/windows-x86/Vekori.exe.config "$stage/Probe32.exe.config"
             $modes = @('wow64') + $modes
         }
     }
@@ -47,7 +47,7 @@ try {
         }
         $env:ORBITRING_ENGINE = if ($mode -eq 'native') { 'native' } else { $null }
         $env:ORBITRING_EXPECT_ENGINE = if ($mode -in 'rust','wow64') { 'rust' } else { 'native' }
-        $exe = if ($mode -eq 'wow64') { "$stage/Probe32.exe" } else { "$stage/OrbitRing.exe" }
+        $exe = if ($mode -eq 'wow64') { "$stage/Probe32.exe" } else { "$stage/Vekori.exe" }
         $test = Start-Process -FilePath $exe -WorkingDirectory $work -ArgumentList '--self-test' -WindowStyle Hidden -PassThru
         if (!$test.WaitForExit(45000) -or $test.ExitCode -ne 0 -or (Test-Path "$work/smoke-error.txt") -or !(Test-Path "$work/windows-preview.png")) {
             throw "Packaged self-test failed ($mode) in $work"

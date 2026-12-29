@@ -8,7 +8,7 @@ struct FirstPractice: View {
         VStack(spacing: 0) {
             HStack(spacing: 9) {
                 OrbitMark().frame(width: 26, height: 26)
-                Text("OrbitRing").font(.system(size: 19, weight: .bold, design: .rounded))
+                Text("Vekori · 维刻").font(.system(size: 19, weight: .bold, design: .rounded))
                 Spacer()
                 Button("跳过，进入编辑器") { model.showsAccess = false }
                     .buttonStyle(.plain).foregroundStyle(Color.secondaryInk)
@@ -91,9 +91,9 @@ struct AccessHelp: View {
     }
     private var explanation: String {
         if reconnecting { return "权限已开启，但轮盘还没连上。请先试试重新连接。" }
-        if accessibility { return "输入监控已开启。再允许 OrbitRing 使用辅助功能，就能避免同时触发鼠标原来的点击操作。" }
-        if mouse { return "先开启输入监控，让 OrbitRing 识别\(model.config.trigger.title)。之后可能还需要开启辅助功能。" }
-        return "开启输入监控后，按住 \(model.config.trigger.title) 就能唤出轮盘。OrbitRing 不会记录或上传你输入的文字。"
+        if accessibility { return "输入监控已开启。再允许 Vekori 使用辅助功能，就能避免同时触发鼠标原来的点击操作。" }
+        if mouse { return "先开启输入监控，让 Vekori 识别\(model.config.trigger.title)。之后可能还需要开启辅助功能。" }
+        return "开启输入监控后，按住 \(model.config.trigger.title) 就能唤出轮盘。Vekori 不会记录或上传你输入的文字。"
     }
 
     var body: some View {
@@ -120,7 +120,7 @@ struct AccessHelp: View {
                     Image(systemName: "switch.2").font(.system(size: 21, weight: .medium))
                         .foregroundStyle(Color.accent)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("在系统设置中打开 OrbitRing 旁的开关").fontWeight(.semibold)
+                        Text("在系统设置中允许 Vekori（旧名称 OrbitRing）").fontWeight(.semibold)
                         Text("回来后会自动检测。若系统提示重新打开，请确认。")
                             .font(.system(size: 12)).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
                     }
@@ -150,7 +150,7 @@ struct AccessHelp: View {
                     }
                 }
                 Spacer()
-                Button("退出 OrbitRing") { NSApp.terminate(nil) }.help("退出应用并停止监听（⌘Q）")
+                Button("退出 Vekori") { NSApp.terminate(nil) }.help("退出应用并停止监听（⌘Q）")
             }
             .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
         }
@@ -184,7 +184,7 @@ struct AccessHelp: View {
             } label: {
                 Label(Bundle.main.bundleURL.path, systemImage: "folder")
                     .lineLimit(1).truncationMode(.middle).foregroundStyle(Color.accent)
-            }.buttonStyle(.plain).help("在访达中显示当前运行的 OrbitRing.app")
+            }.buttonStyle(.plain).help("在访达中显示当前运行的 Vekori.app")
         }.foregroundStyle(Color.secondaryInk)
     }
 }

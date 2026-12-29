@@ -38,7 +38,7 @@ jobs:
       - name: Launch and render using demo data
         shell: pwsh
         run: |
-          $test = Start-Process -FilePath (Resolve-Path 'win-out/OrbitRing.exe') -ArgumentList '--self-test' -PassThru -WorkingDirectory (Get-Location)
+          $test = Start-Process -FilePath (Resolve-Path 'win-out/Vekori.exe') -ArgumentList '--self-test' -PassThru -WorkingDirectory (Get-Location)
           if (-not $test.WaitForExit(45000)) { throw "Window self-test timed out" }
           if (Test-Path 'smoke-error.txt') { Get-Content 'smoke-error.txt' }
           if ($test.ExitCode -ne 0 -or -not (Test-Path 'windows-preview.png')) { throw "Editor failed to render" }
@@ -47,7 +47,7 @@ jobs:
         run: ./Scripts/package-windows.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: OrbitRing-Windows-portable
+          name: Vekori-Windows-portable
           path: dist/
           if-no-files-found: error
       - name: Install Windows Rust targets
@@ -63,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.ref_type != 'tag'
         with:
-          name: OrbitRing-Windows-rust-multi
+          name: Vekori-Windows-rust-multi
           path: dist/*-Windows-rust-multi.zip*
           if-no-files-found: error
       - uses: actions/upload-artifact@v4

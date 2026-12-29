@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>OrbitRing</string>
-    <key>CFBundleDisplayName</key><string>OrbitRing</string>
+    <key>CFBundleName</key><string>Vekori</string>
+    <key>CFBundleDisplayName</key><string>Vekori · 维刻</string>
     <key>CFBundleIdentifier</key><string>com.cyrusidea.OrbitRing</string>
-    <key>CFBundleExecutable</key><string>OrbitRing</string>
+    <key>CFBundleExecutable</key><string>Vekori</string>
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleURLTypes</key>
@@ -16,7 +16,7 @@
             <key>CFBundleTypeRole</key><string>Viewer</string>
         </dict>
     </array>
-    <key>CFBundleVersion</key><string>30</string>
+    <key>CFBundleVersion</key><string>31</string>
     <key>CFBundleShortVersionString</key><string>3.1.0</string>
     <key>NSPasteboardUsageDescription</key><string>在你开启剪贴板历史后，临时收录新复制的文本，方便从轮盘重新复制。</string>
     <key>CFBundleIconFile</key><string>OrbitRing</string>

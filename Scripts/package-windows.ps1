@@ -1,17 +1,17 @@
 param([string]$BuildDirectory = "win-out", [switch]$WithRust, [switch]$MultiArch)
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot/.."
-$exe = (Resolve-Path "$BuildDirectory/OrbitRing.exe").Path
+$exe = (Resolve-Path "$BuildDirectory/Vekori.exe").Path
 $version = [System.Reflection.AssemblyName]::GetAssemblyName($exe).Version.ToString(3)
 if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
     throw "Windows assembly version does not match release tag"
 }
 New-Item -Path dist -ItemType Directory -Force | Out-Null
-$name = "OrbitRing-$version-Windows-portable.zip"
-if ($WithRust) { $name = "OrbitRing-$version-Windows-rust-x64.zip" }
+$name = "Vekori-$version-Windows-portable.zip"
+if ($WithRust) { $name = "Vekori-$version-Windows-rust-x64.zip" }
 if ($MultiArch) {
     if (!$WithRust) { throw '-MultiArch requires -WithRust' }
-    $name = "OrbitRing-$version-Windows-rust-multi.zip"
+    $name = "Vekori-$version-Windows-rust-multi.zip"
 }
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("orbitring-" + [guid]::NewGuid())
 New-Item -Path $stage -ItemType Directory | Out-Null

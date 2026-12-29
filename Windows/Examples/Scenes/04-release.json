@@ -5,15 +5,15 @@
   "steps": [
     {
       "kind": "website",
-      "value": "https://github.com/powerless520/OrbitRing/actions"
+      "value": "https://github.com/powerless520/Vekori/actions"
     },
     {
       "kind": "website",
-      "value": "https://github.com/powerless520/OrbitRing/pulls"
+      "value": "https://github.com/powerless520/Vekori/pulls"
     },
     {
       "kind": "website",
-      "value": "https://github.com/powerless520/OrbitRing/releases"
+      "value": "https://github.com/powerless520/Vekori/releases"
     },
     {
       "kind": "application",

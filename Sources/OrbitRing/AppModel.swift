@@ -253,7 +253,7 @@ final class AppModel: ObservableObject {
         let engine = GestureEngine.rust ? "Rust" : "Swift"
         let input = CGPreflightListenEventAccess() ? "已允许" : "未允许"
         let ax = KeySender.hasAccess ? "已允许" : "未允许"
-        return ["OrbitRing · macOS · 配置 v12 · 引擎 " + engine, status + " · 输入监控 " + input + " · 辅助功能 " + ax,
+        return ["Vekori · 维刻 · macOS · 配置 v13 · 引擎 " + engine, status + " · 输入监控 " + input + " · 辅助功能 " + ax,
                 "长按 \(Int((config.delay * 1000).rounded())) ms · 边界保护 \(config.boundaryDegrees ?? 0)°",
                 probeSummary, practice.total == 0 ? "" : practice.summary, overlay.timing.summary].filter { !$0.isEmpty }.joined(separator: "\n")
     }

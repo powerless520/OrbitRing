@@ -1,6 +1,6 @@
 import AppKit
 
-/// An image-only floating panel. Moving or zooming it never activates OrbitRing.
+/// An image-only floating panel. Moving or zooming it never activates Vekori.
 @MainActor final class ScreenshotPin: NSPanel {
     private let source: CGImage
     private let originalSize: CGSize
@@ -15,7 +15,7 @@ import AppKit
         originalSize = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
-        title = "OrbitRing 贴图"
+        title = "Vekori 贴图"
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         hasShadow = true

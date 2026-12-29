@@ -45,7 +45,7 @@ final class WindowGuide {
             return
         }
         if placement.changesState {
-            let pin = plan.studio.map { $0.pinned ? "取消置顶 OrbitRing" : "置顶 OrbitRing" }
+            let pin = plan.studio.map { $0.pinned ? "取消置顶 Vekori" : "置顶 Vekori" }
             let label = placement == .minimize ? "最小化到 Dock" : (pin ?? "切换窗口置顶（需应用支持）")
             notice((demo ? "试用 · " : "松开") + label, temporary: false)
             return

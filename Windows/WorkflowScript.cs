@@ -42,7 +42,7 @@ namespace OrbitRing
             try {
                 string path = step.value;
                 if (step.kind == "script") {
-                    temporary = path = Path.Combine(Path.GetTempPath(), "OrbitRing-" + Guid.NewGuid().ToString("N") + (Options.python ? ".py" : ".ps1"));
+                    temporary = path = Path.Combine(Path.GetTempPath(), "Vekori-" + Guid.NewGuid().ToString("N") + (Options.python ? ".py" : ".ps1"));
                     using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     using (var writer = new StreamWriter(output, new UTF8Encoding(true))) writer.Write(step.value);
                 }

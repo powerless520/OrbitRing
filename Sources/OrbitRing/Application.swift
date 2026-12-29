@@ -38,7 +38,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         #if DEBUG
         if CommandLine.arguments.contains("--render-ui") {
             testingUI = true
-            model = AppModel(config: Configuration(), persists: false)
+            model = AppModel(config: .fresh, persists: false)
             makeStudio()
             renderUI()
             return
@@ -55,7 +55,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } catch {
             let alert = NSAlert()
             alert.messageText = "无法安全恢复轮盘设置"
-            alert.informativeText = "请重新打开 OrbitRing 再试。"
+            alert.informativeText = "请重新打开 Vekori 再试。"
             alert.runModal()
             NSApp.terminate(nil)
             return
@@ -67,7 +67,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         installMenu()
         model.start()
         let engine = GestureEngine.rust ? "Rust" : "Swift"
-        Logger(subsystem: Bundle.main.bundleIdentifier ?? "OrbitRing", category: "GestureEngine")
+        Logger(subsystem: Bundle.main.bundleIdentifier ?? "Vekori", category: "GestureEngine")
             .notice("Selected gesture engine: \(engine, privacy: .public)")
         if !Self.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent) { showStudio() }
         if let link = launchLink {
@@ -163,12 +163,12 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item = status
         let mark = NSImage(named: "OrbitRingTemplate")
-            ?? NSImage(systemSymbolName: "circle.grid.2x2", accessibilityDescription: "OrbitRing")
+            ?? NSImage(systemSymbolName: "circle.grid.2x2", accessibilityDescription: "Vekori")
         mark?.size = NSSize(width: 18, height: 18)
         mark?.isTemplate = true
-        mark?.accessibilityDescription = "OrbitRing"
+        mark?.accessibilityDescription = "Vekori · 维刻"
         status.button?.image = mark
-        status.button?.toolTip = "OrbitRing"
+        status.button?.toolTip = "Vekori · 维刻"
         let menu = NSMenu()
         menu.delegate = self
         menu.addItem(entry("编辑轮盘…", #selector(showStudio)))
@@ -213,21 +213,21 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(pause)
         menu.addItem(.separator())
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        menu.addItem(entry("OrbitRing \(version) · 检查更新…", #selector(checkUpdates)))
+        menu.addItem(entry("Vekori \(version) · 检查更新…", #selector(checkUpdates)))
         menu.addItem(entry("查看全部版本…", #selector(showReleases)))
         menu.addItem(entry("开源许可 · MIT", #selector(showLicense)))
-        menu.addItem(entry("退出 OrbitRing", #selector(quit), "q"))
+        menu.addItem(entry("退出 Vekori", #selector(quit), "q"))
         status.menu = menu
 
         let bar = NSMenu()
-        let appMenu = NSMenu(title: "OrbitRing")
+        let appMenu = NSMenu(title: "Vekori")
         appMenu.addItem(entry("编辑轮盘…", #selector(showStudio)))
         appMenu.addItem(entry("偏好设置…", #selector(showPreferences), ","))
         appMenu.addItem(entry("超级搜索…", #selector(openSearch), "k"))
         appMenu.addItem(entry("检查更新…", #selector(checkUpdates)))
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "隐藏 OrbitRing", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(entry("退出 OrbitRing", #selector(quit), "q"))
+        appMenu.addItem(withTitle: "隐藏 Vekori", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(entry("退出 Vekori", #selector(quit), "q"))
         bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = appMenu
         let edit = NSMenu(title: "编辑")
         for (title, selector, key) in [
@@ -529,7 +529,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func showLicense() {
         if let local = Bundle.main.url(forResource: "LICENSE", withExtension: "txt"),
            NSWorkspace.shared.open(local) { return }
-        if let url = URL(string: "https://github.com/powerless520/OrbitRing/blob/master/LICENSE") {
+        if let url = URL(string: "https://github.com/powerless520/Vekori/blob/master/LICENSE") {
             NSWorkspace.shared.open(url)
         }
     }
@@ -566,7 +566,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                   backing: .buffered, defer: false)
         window.minSize = NSSize(width: 420, height: 300)
         window.wheelModel = model
-        window.title = "OrbitRing"
+        window.title = "Vekori · 维刻"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
@@ -658,7 +658,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 RingAction(kind: .terminal, name: "终端"),
                 RingAction(kind: .application, name: "备忘录", target: "/System/Applications/Notes.app"),
                 RingAction(kind: .browser, name: "Safari", browserID: InstalledBrowser.safariID),
-                RingAction(kind: .website, name: "OrbitRing", target: "https://github.com/powerless520/OrbitRing"),
+                RingAction(kind: .website, name: "Vekori", target: "https://github.com/powerless520/Vekori"),
                 RingAction(kind: .application, name: "计算器", target: "/System/Applications/Calculator.app")
             ]
             model.items[0].iconMode = .native
@@ -721,7 +721,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             render("Browser")
             let original = model.items[model.selected]
             model.items[model.selected] = RingAction(kind: .website, name: "GitHub",
-                                        target: "https://github.com/powerless520/OrbitRing",
+                                        target: "https://github.com/powerless520/Vekori",
                                         browserID: InstalledBrowser.safariID)
             await settle()
             render("Website")
@@ -734,7 +734,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             await settle()
             render("Settings")
             model.tools.collect([
-                URL(string: "https://github.com/powerless520/OrbitRing")!,
+                URL(string: "https://github.com/powerless520/Vekori")!,
                 URL(fileURLWithPath: "/Applications/Safari.app"),
                 URL(string: "https://developer.apple.com/documentation/swiftui")!,
                 URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")

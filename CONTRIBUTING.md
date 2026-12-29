@@ -1,4 +1,4 @@
-# 参与 OrbitRing
+# 参与 Vekori · 维刻
 
 欢迎报告问题、讨论新的轮盘动作、改进安装文档或提交代码。跨平台工作可先看[平台支持与安装说明](Docs/Platforms.md)。
 
@@ -10,7 +10,7 @@
 
 ## 报告问题
 
-请使用 [Issue 模板](https://github.com/powerless520/OrbitRing/issues/new/choose)。描述操作步骤、预期行为和实际结果，附上操作系统版本、处理器架构及 OrbitRing 版本。轮盘问题请补充触发键、是否开启快速划选、出现问题时的前台应用和屏幕位置。
+请使用 [Issue 模板](https://github.com/powerless520/Vekori/issues/new/choose)。描述操作步骤、预期行为和实际结果，附上操作系统版本、处理器架构及 Vekori 版本。轮盘问题请补充触发键、是否开启快速划选、出现问题时的前台应用和屏幕位置。
 
 公开提交截图或 JSON 前，请移除个人目录、工作文件名、私人网址和快捷指令中的敏感信息。不要公开上传访问令牌或密钥。
 
@@ -22,19 +22,30 @@
 
 如果只想在本机运行，可以直接克隆仓库。准备提交改动时，请在自己的 Fork 中从最新的 `master` 创建分支。
 
+### 从 OrbitRing 仓库切换
+
+已克隆的仓库可以保留本地目录和未提交改动。若 `origin` 指向原仓库，运行以下命令。使用个人 Fork 时，仅更新指向主仓库的远端。
+
+```sh
+git remote set-url origin https://github.com/powerless520/Vekori.git
+git fetch origin
+```
+
+产品名与安装包使用 Vekori。Swift 模块、C# 命名空间、数据目录、URL 协议和 JSON 格式保留原有标识，便于升级与互导。
+
 ### macOS
 
 使用 Xcode 打开 `Package.swift`，或安装含 Swift 5.9 及以上版本的命令行工具。系统翻译需要包含 Translation 框架的 Swift 6 工具链。
 
 ```sh
-git clone https://github.com/powerless520/OrbitRing.git
-cd OrbitRing
+git clone https://github.com/powerless520/Vekori.git
+cd Vekori
 swift test
 ./build.sh
-open OrbitRing.app
+open Vekori.app
 ```
 
-`./build.sh` 在项目根目录生成适用于本机架构的 `OrbitRing.app`。需要同时支持 Apple 芯片和 Intel 时，运行 `./build.sh --universal`。运行 `./Scripts/package-macos.sh` 可在 `dist/` 生成通用 DMG 和 SHA-256 校验文件。
+`./build.sh` 在项目根目录生成适用于本机架构的 `Vekori.app`。需要同时支持 Apple 芯片和 Intel 时，运行 `./build.sh --universal`。运行 `./Scripts/package-macos.sh` 可在 `dist/` 生成通用 DMG 和 SHA-256 校验文件。
 
 ### Windows
 

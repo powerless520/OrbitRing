@@ -122,7 +122,7 @@ async function main() {
   write('Resources/OrbitRingTemplate.png', await mono.clone().resize(18).png().toBuffer());
   write('Resources/OrbitRingTemplate@2x.png', await mono.resize(36).png().toBuffer());
   write('Docs/Icon.png', mac.get(256));
-  if (check) console.log('OrbitRing icons match the SVG masters.');
+  if (check) console.log('Vekori icons match the SVG masters.');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

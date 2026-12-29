@@ -24,7 +24,7 @@ namespace OrbitRing
 
         private string Diagnostics()
         {
-            return "OrbitRing · Windows " + Product.Version + " · 轮盘 v7 · 引擎 " + (RustCore.Enabled ? "Rust" : "C#") +
+            return "Vekori · Windows " + Product.Version + " · 轮盘 v7 · 引擎 " + (RustCore.Enabled ? "Rust" : "C#") +
                 "\n" + (ListenerStatus?.Invoke() ?? "状态未知") + " · 长按 " + model.delay + " ms · 边界保护 " + model.boundaryDegrees + "°" +
                 (Probing?.Invoke() == true ? "\n请在 12 秒内切到目标应用试按一次。" : probeResult == "" ? "" : "\n" + probeResult) +
                 (practice.Total == 0 ? "" : "\n" + practice.Summary) + (Timing.Summary == "" ? "" : "\n" + Timing.Summary);
@@ -188,7 +188,7 @@ namespace OrbitRing
                         Link("管理场景快捷键", ShowScenes);
                         break;
                     case "通用设置":
-                        content.Children.Add(Label("OrbitRing " + Product.Version, 17, Paint.Dark, true));
+                        content.Children.Add(Label("Vekori · 维刻 " + Product.Version, 17, Paint.Dark, true));
                         Link("检查更新", checkUpdates);
                         Link("效率工具", DesktopTools.SettingsWindow);
                         break;

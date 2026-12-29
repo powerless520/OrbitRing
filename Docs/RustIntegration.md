@@ -8,8 +8,8 @@
 
 两个分支从 `541a870` 分叉。直接合并预检有 14 个冲突文件，涉及两套 Rust 接口和平台接入代码。本次在 `feat/rust-integrated` 上按功能移植并适配，未生成整分支合并提交。来源分支与 master 均未改动。本报告记录第六阶段补充任务完成时的代码与测试结果。
 
-- [feature/v2.6-rust-core @ 343df83](https://github.com/powerless520/OrbitRing/tree/343df83e26d1bf6532d8dc7a8aa6e0d89cc32f73) 提供了共享轨迹与回放方法（`b09018a`）、投影算法、布局缓存与传参优化（`db06756`）、解压及 32 位进程验证（`a9ec9ae`）。感谢这条分支提供实现和对照依据。
-- [feat/rust-integrated 的起点 @ f80fcfc](https://github.com/powerless520/OrbitRing/commit/f80fcfc7f5885eec31da868f035b75a0e6bc051c) 保留 ABI v4、连续选择、可移植配置、插件工作流、编辑历史和原生回退。普通构建继续使用原生引擎。
+- [feature/v2.6-rust-core @ 343df83](https://github.com/powerless520/Vekori/tree/343df83e26d1bf6532d8dc7a8aa6e0d89cc32f73) 提供了共享轨迹与回放方法（`b09018a`）、投影算法、布局缓存与传参优化（`db06756`）、解压及 32 位进程验证（`a9ec9ae`）。感谢这条分支提供实现和对照依据。
+- [feat/rust-integrated 的起点 @ f80fcfc](https://github.com/powerless520/Vekori/commit/f80fcfc7f5885eec31da868f035b75a0e6bc051c) 保留 ABI v4、连续选择、可移植配置、插件工作流、编辑历史和原生回退。普通构建继续使用原生引擎。
 
 | 任务 | 整合后的行为 |
 | --- | --- |

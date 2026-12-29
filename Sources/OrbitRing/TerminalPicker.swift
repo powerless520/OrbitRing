@@ -38,7 +38,7 @@ struct TerminalApp: Identifiable {
         guard let path = script?.executeAndReturnError(&error).stringValue, path.hasPrefix("/") else {
             let denied = (error?[NSAppleScript.errorNumber] as? NSNumber)?.intValue == -1743
             let message = denied
-                ? "请在「系统设置 → 隐私与安全性 → 自动化」中允许 OrbitRing 访问访达，或在偏好设置中关闭跟随访达。"
+                ? "请在「系统设置 → 隐私与安全性 → 自动化」中允许 Vekori 访问访达，或在偏好设置中关闭跟随访达。"
                 : "无法读取当前访达目录。请打开普通文件夹后重试，或在分区中指定工作目录。"
             throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: message])
         }

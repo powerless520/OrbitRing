@@ -1,4 +1,4 @@
-name: Test and package OrbitRing
+name: Test and package Vekori
 
 on:
   workflow_dispatch:
@@ -79,7 +79,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'push'
         with:
-          name: OrbitRing-macOS-benchmarks
+          name: Vekori-macOS-benchmarks
           include-hidden-files: true
           path: |
             .build/benchmarks/report/summary.md
@@ -140,18 +140,18 @@ jobs:
               hdiutil attach -nobrowse -readonly -quiet -mountpoint "$mountpoint" "$image"
               trap 'hdiutil detach -quiet "$mountpoint"' EXIT
               cmp LICENSE "$mountpoint/LICENSE.txt"
-              resources="$mountpoint/OrbitRing.app/Contents/Resources"
+              resources="$mountpoint/Vekori.app/Contents/Resources"
               cmp LICENSE "$resources/LICENSE.txt"
               for icon in OrbitRing.icns OrbitRingMark.png OrbitRingTemplate{,@2x}.png; do
                 cmp "Resources/$icon" "$resources/$icon"
               done
-              codesign --verify --strict --all-architectures "$mountpoint/OrbitRing.app"
+              codesign --verify --strict --all-architectures "$mountpoint/Vekori.app"
             )
           done
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'push'
         with:
-          name: OrbitRing-macOS-rust-universal
+          name: Vekori-macOS-rust-universal
           path: ${{ runner.temp }}/rust-package/
           if-no-files-found: error
       - name: Include release notes
@@ -162,7 +162,7 @@ jobs:
           cp Shared/Plugins/*.plugin.json dist/
       - uses: actions/upload-artifact@v4
         with:
-          name: OrbitRing-macOS-universal
+          name: Vekori-macOS-universal
           path: dist/
           if-no-files-found: error
 
@@ -176,18 +176,18 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: OrbitRing-macOS-universal
+          name: Vekori-macOS-universal
       - uses: actions/download-artifact@v4
         with:
-          name: OrbitRing-Windows-portable
+          name: Vekori-Windows-portable
       - name: Verify files and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          image="OrbitRing-${GITHUB_REF_NAME#v}-macOS-universal.dmg"
-          win="OrbitRing-${GITHUB_REF_NAME#v}-Windows-portable.zip"
+          image="Vekori-${GITHUB_REF_NAME#v}-macOS-universal.dmg"
+          win="Vekori-${GITHUB_REF_NAME#v}-Windows-portable.zip"
           test -s "$image"
           test -s "$win"
           test -s notes.md
@@ -205,6 +205,6 @@ jobs:
           printf '\n### SHA-256\n\n```text\n' >> notes.md
           cat "$image.sha256" "$win.sha256" >> notes.md
           printf '```\n' >> notes.md
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "OrbitRing $GITHUB_REF_NAME" \
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Vekori · 维刻 $GITHUB_REF_NAME" \
             --notes-file notes.md --latest "$image" "$image.sha256" "$win" "$win.sha256" \
             PolarNight.theme.json RoseGlass.theme.json Desk.plugin.json Developer.plugin.json Five.orbitring.json

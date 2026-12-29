@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1144" height="566" viewBox="0 0 1144 566" role="img">
-<title>OrbitRing · 图标结构</title>
+<title>Vekori · 图标结构</title>
 <defs>
     <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="275" y1="84" x2="745" y2="940">
       <stop offset="0" stop-color="#fff"/>
@@ -67,7 +67,7 @@
 </g>
 <path d="M100 964H924 M100 951v26 M924 951v26" fill="none" stroke="#7680b1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
 <text x="512" y="1007" fill="#5e627d" font-family="Helvetica Neue, Segoe UI, Arial, sans-serif" font-size="32" font-weight="500" text-anchor="middle" letter-spacing="0">824</text>
-</g><text x="634" y="107" fill="#191835" font-family="Helvetica Neue, Segoe UI, Arial, sans-serif" font-size="43" font-weight="700" text-anchor="start" letter-spacing="-1">OrbitRing</text>
+</g><text x="634" y="107" fill="#191835" font-family="Helvetica Neue, Segoe UI, Arial, sans-serif" font-size="43" font-weight="700" text-anchor="start" letter-spacing="-1">Vekori</text>
 <g transform="translate(636 174)" >
 <text x="0" y="0" fill="#5e627d" font-family="PingFang SC, Microsoft YaHei, Arial Unicode MS, sans-serif" font-size="20" font-weight="500" text-anchor="start" letter-spacing="0">画布</text>
 <text x="436" y="0" fill="#151633" font-family="Helvetica Neue, Segoe UI, Arial, sans-serif" font-size="21" font-weight="600" text-anchor="end" letter-spacing="0">1024 × 1024</text>

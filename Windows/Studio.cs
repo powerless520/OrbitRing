@@ -107,7 +107,7 @@ namespace OrbitRing
         {
             this.model = model; this.audio = audio; this.save = save;
             imports = new ImportHistory(model, persistImport ?? (_ => {}));
-            Title = "OrbitRing  " + Product.Version + " 预览版";
+            Title = "Vekori · 维刻  " + Product.Version + " 预览版";
             Width = Math.Min(1000, SystemParameters.WorkArea.Width - 24);
             Height = Math.Min(712, SystemParameters.WorkArea.Height - 24);
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -141,7 +141,7 @@ namespace OrbitRing
             }
             mark.Loaded += (_, __) => LoadMark(VisualTreeHelper.GetDpi(mark).DpiScaleX);
             DpiChanged += (_, e) => LoadMark(e.NewDpi.DpiScaleX);
-            var brand = Line(mark, Gap(Label("OrbitRing", 20, Paint.Dark, true), 0, 8),
+            var brand = Line(mark, Gap(Label("Vekori · 维刻", 17, Paint.Dark, true), 0, 8),
                 Gap(Label("3.1", 12, Paint.Accent, true), 1, 5));
             brand.HorizontalAlignment = HorizontalAlignment.Left;
             header.Children.Add(brand);
@@ -614,7 +614,7 @@ namespace OrbitRing
         private bool Confirm(string text)
         {
             modal = true;
-            try { return MessageBox.Show(this, text, "OrbitRing", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK; }
+            try { return MessageBox.Show(this, text, "Vekori", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK; }
             finally { modal = false; }
         }
 
@@ -709,7 +709,7 @@ namespace OrbitRing
             modal = true;
             try {
                 byte[] data = Archive.Export(model.Active);
-                var file = new SaveFileDialog { Filter = "OrbitRing 方案|*.json", FileName = "OrbitRing-profile.json",
+                var file = new SaveFileDialog { Filter = "Vekori 方案|*.json", FileName = "Vekori-profile.json",
                     Title = "导出跨平台方案 · 网址会保留，请勿分享敏感信息" };
                 if (file.ShowDialog(this) == true) {
                     File.WriteAllBytes(file.FileName, data);

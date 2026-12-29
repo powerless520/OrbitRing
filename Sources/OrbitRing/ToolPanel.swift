@@ -28,7 +28,7 @@ final class ToolPanel: NSPanel {
         let frame = Self.bounds(near: point, in: screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1000, height: 680), size: size)
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         didClose = closed
-        self.title = "OrbitRing · " + title
+        self.title = "Vekori · " + title
         backgroundColor = .clear
         appearance = NSAppearance(named: .aqua)
         isOpaque = false

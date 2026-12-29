@@ -189,7 +189,7 @@ final class Toolbox: NSObject, ObservableObject {
             if enabled { try SMAppService.mainApp.register() }
             else { try SMAppService.mainApp.unregister() }
         } catch {
-            loginError = "请将 OrbitRing 放入「应用程序」后再试。\n\(error.localizedDescription)"
+            loginError = "请将 Vekori 放入「应用程序」后再试。\n\(error.localizedDescription)"
         }
         refreshLogin()
     }

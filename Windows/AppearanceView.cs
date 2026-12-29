@@ -180,8 +180,8 @@ namespace OrbitRing
         {
             modal = true;
             try {
-                var dialog = new SaveFileDialog { Title = "导出外观和内置音色", Filter = "OrbitRing 主题|*.json",
-                    FileName = "OrbitRing-" + model.look.theme + ".theme.json" };
+                var dialog = new SaveFileDialog { Title = "导出外观和内置音色", Filter = "Vekori 主题|*.json",
+                    FileName = "Vekori-" + model.look.theme + ".theme.json" };
                 if (dialog.ShowDialog(this) == true) {
                     File.WriteAllBytes(dialog.FileName, model.look.Export());
                     Note("已导出主题。自定义音频、音量和轮盘方案均未包含。");
@@ -194,7 +194,7 @@ namespace OrbitRing
         {
             modal = true;
             try {
-                var picker = new OpenFileDialog { Title = "导入主题", Filter = "OrbitRing 主题|*.json" };
+                var picker = new OpenFileDialog { Title = "导入主题", Filter = "Vekori 主题|*.json" };
                 if (picker.ShowDialog(this) != true) return;
                 var candidate = ThemeSpec.Read(picker.FileName);
                 var dialog = new Window { Title = "预览主题", Owner = this, ResizeMode = ResizeMode.NoResize,

@@ -28,7 +28,7 @@ final class KeySender {
         case permission, editor, unavailable
         var message: String {
             switch self {
-            case .permission: return "发送快捷键需要辅助功能权限。请在系统设置中允许 OrbitRing，再重新打开应用。"
+            case .permission: return "发送快捷键需要辅助功能权限。请在系统设置中允许 Vekori，再重新打开应用。"
             case .editor: return "请切回要操作的应用，再按住触发键选择此分区。"
             case .unavailable: return "无法确认目标窗口，未发送快捷键。请在目标应用的普通窗口中重试。"
             }

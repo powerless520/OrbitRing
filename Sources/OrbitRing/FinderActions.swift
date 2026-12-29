@@ -169,7 +169,7 @@ struct FinderActions {
             throw CocoaError(.fileReadUnknown, userInfo: [NSLocalizedDescriptionKey: "请选择同一文件夹中的项目。"])
         }
         let fm = FileManager.default
-        let temp = parent.appendingPathComponent(".OrbitRing-" + UUID().uuidString, isDirectory: true)
+        let temp = parent.appendingPathComponent(".Vekori-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: temp, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: temp) }
         let output = temp.appendingPathComponent("items.zip")

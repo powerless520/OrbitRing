@@ -1,6 +1,6 @@
-# 编写第一个 OrbitRing 插件
+# 编写第一个 Vekori 插件
 
-OrbitRing 2.3 及以上的 macOS 和 Windows 客户端可以读写同一份插件。一个插件能提供多个动作，每个动作都能单独绑定到轮盘分区。选择该分区时，OrbitRing 按顺序执行动作里的步骤。
+OrbitRing 2.3 及以上的 macOS 和 Windows 客户端可以读写同一份插件。一个插件能提供多个动作，每个动作都能单独绑定到轮盘分区。选择该分区时，Vekori 按顺序执行动作里的步骤。
 
 ## 通过表单创建
 
@@ -98,7 +98,7 @@ Windows 支持 PowerShell 和 Python 3，macOS 支持 zsh 和 Python 3。Python 
 | `folder` | `"~/Desktop"` | 在文件管理器中打开常用目录 |
 | `terminal` | `"~/Downloads"` | 在常用目录启动终端，不接受命令或脚本 |
 | `browser` | `""` | 启动系统默认浏览器，必须保留空字符串 |
-| `website` | `"https://github.com/powerless520/OrbitRing"` | 在默认浏览器打开完整 HTTPS 网址。禁止用户名、密码、空白和反斜杠 |
+| `website` | `"https://github.com/powerless520/Vekori"` | 在默认浏览器打开完整 HTTPS 网址。禁止用户名、密码、空白和反斜杠 |
 | `application` | `"editor"` | 打开用户为该代号选择的本机应用。插件无法传入路径或启动参数 |
 | `wait` | `"350"` | 等待 1 到 30000 毫秒，十进制整数，不带前导零。单个动作最多共等待 120000 毫秒，最后一步不能是等待 |
 

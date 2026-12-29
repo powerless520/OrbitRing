@@ -471,7 +471,7 @@ final class WindowManager {
             if problem == .permission {
                 NSApp.activate(ignoringOtherApps: true)
                 let alert = NSAlert()
-                alert.messageText = "允许 OrbitRing 调整窗口"
+                alert.messageText = "允许 Vekori 调整窗口"
                 alert.informativeText = LayoutIssue.permission.message
                 alert.addButton(withTitle: "打开辅助功能设置")
                 alert.addButton(withTitle: "取消")

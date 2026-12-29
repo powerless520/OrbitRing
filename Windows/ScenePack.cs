@@ -118,7 +118,7 @@ namespace OrbitRing
         }
 
         private static InvalidDataException Invalid() =>
-            new InvalidDataException("场景包版本、分区关联或角色清单无效。请使用完整的 OrbitRing 场景包 v1 或 v2。");
+            new InvalidDataException("场景包版本、分区关联或角色清单无效。请使用完整的 Vekori 场景包 v1 或 v2。");
 
         internal static Draft Preview(byte[] bytes, Settings model)
         {

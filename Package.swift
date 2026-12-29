@@ -2,9 +2,9 @@
 import PackageDescription
 
 let package = Package(
-    name: "OrbitRing",
+    name: "Vekori",
     platforms: [.macOS(.v14)],
-    products: [.executable(name: "OrbitRing", targets: ["OrbitRing"])],
+    products: [.executable(name: "Vekori", targets: ["OrbitRing"])],
     targets: [
         .executableTarget(name: "OrbitRing"),
         .testTarget(name: "OrbitRingTests", dependencies: ["OrbitRing"])

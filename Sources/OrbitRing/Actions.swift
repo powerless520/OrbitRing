@@ -427,7 +427,7 @@ final class ActionRunner {
 
     private func capture(command: CaptureCommand?, notify: @escaping (CaptureFeedback) -> Void, onError: @escaping (String) -> Void) {
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
-            onError("请在「系统设置 → 隐私与安全性 → 屏幕与系统录音」允许 OrbitRing 录制屏幕，再重新打开应用。")
+            onError("请在「系统设置 → 隐私与安全性 → 屏幕与系统录音」允许 Vekori 录制屏幕，再重新打开应用。")
             return
         }
         // Use the captured PNG for both outputs without reading other apps' clipboard data.

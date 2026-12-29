@@ -79,7 +79,7 @@ enum LayoutIssue: Error, Equatable {
     var message: String {
         switch self {
         case .noPinCommand: return "当前应用没有可用的窗口置顶菜单命令。"
-        case .permission: return "窗口管理需要辅助功能权限。请在系统设置中允许 OrbitRing。"
+        case .permission: return "窗口管理需要辅助功能权限。请在系统设置中允许 Vekori。"
         case .ownWindow: return "请在要整理的应用中唤出轮盘。"
         case .noWindow: return "没有可整理的前台窗口。"
         case .fullScreen: return "请先退出 macOS 全屏模式。"

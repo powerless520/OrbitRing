@@ -1,8 +1,8 @@
-# OrbitRing for Windows · 3.1.0 Preview 1
+# Vekori · 维刻 for Windows · 3.1.0 Preview 1
 
-Windows 10/11 桌面预览版，使用 .NET Framework 4.8 或更高版本。请完整解压 ZIP，保留 `OrbitRing.exe.config`、`TinyPinyin.dll` 和许可证，再双击 `OrbitRing.exe`。无需管理员权限。二进制文件未进行 Authenticode 签名。
+Windows 10/11 桌面预览版，使用 .NET Framework 4.8 或更高版本。请完整解压 ZIP，保留 `Vekori.exe.config`、`TinyPinyin.dll` 和许可证，再双击 `Vekori.exe`。无需管理员权限。二进制文件未进行 Authenticode 签名。
 
-3.1 开发版的应用、任务栏和系统托盘都使用浅色底板、紫蓝圆环和青绿色指针。首次启动默认使用[八项轮盘](#八方向菜单)。[GitHub 上的 v2.5.3](https://github.com/powerless520/OrbitRing/releases/tag/v2.5.3) 仍是旧图标和五分区布局。
+Vekori 原名 OrbitRing。3.1 开发版的应用、任务栏和系统托盘都使用浅色底板、紫蓝圆环和青绿色指针。首次启动默认使用[八项轮盘](#八方向菜单)。[GitHub 上的 v2.5.3](https://github.com/powerless520/Vekori/releases/tag/v2.5.3) 仍使用旧文件名 `OrbitRing.exe`、旧图标和五分区布局。升级前先从托盘退出旧程序。
 
 ## 练习、诊断和本机草稿
 
@@ -128,13 +128,13 @@ Windows 10/11 桌面预览版，使用 .NET Framework 4.8 或更高版本。请�
 
 **重复运行**　新建和导入的场景默认优先切换到同一路径下已经打开的应用窗口，包括恢复最小化窗口。希望每次都启动新进程时，在场景编辑器中取消「优先切换到已打开的应用窗口」。旧场景保留原来的启动方式。这个选择只保存在本机。预填文字的末步仍要求新进程和空白输入框。
 
-**运行与停止**　状态栏显示当前步骤。启动本机应用或打开文件夹时，OrbitRing 会等待窗口出现，单步最多约 2.5 秒。某些应用会转交给已有进程或在后台运行，无法确认时会标出步骤编号并继续。可在「场景」或系统托盘点「停止场景」取消后续步骤，已经打开的项目会保留。
+**运行与停止**　状态栏显示当前步骤。启动本机应用或打开文件夹时，Vekori 会等待窗口出现，单步最多约 2.5 秒。某些应用会转交给已有进程或在后台运行，无法确认时会标出步骤编号并继续。可在「场景」或系统托盘点「停止场景」取消后续步骤，已经打开的项目会保留。
 
 场景步骤与插件共用执行器，每个场景和每个工作流动作均支持 1–32 步，支持打开本机应用、HTTPS 网址、浏览器、常用文件夹、终端、等待和运行本机脚本。手动添加的等待单步最多 30 秒，总计最多 120 秒。文本和网址会随「复制场景 JSON」分享。跨平台轮盘中的场景分区将导出为待配置，需要单独分享场景。
 
 ## 轮盘与偏好设置
 
-- OrbitRing 主窗口也可分屏、跨屏、居中、最大化、还原、最小化和置顶。先让主窗口处于前台，再按左 Alt 或用 Ctrl+K 搜索窗口动作。编辑文本时请先退出输入框。轮盘、搜索浮层、截图和对话框不参与布局。
+- Vekori 主窗口也可分屏、跨屏、居中、最大化、还原、最小化和置顶。先让主窗口处于前台，再按左 Alt 或用 Ctrl+K 搜索窗口动作。编辑文本时请先退出输入框。轮盘、搜索浮层、截图和对话框不参与布局。
 - 「＋ 新建 → 六项基础工具」从正上方起顺时针为终端、选区截图、浏览器、超级搜索、文件、窗口管理。在「窗口管理」直接松开可最大化或还原，停留后展开最大化或还原、右半屏、下一屏、最小化、置顶、居中、左半屏。单屏隐藏下一屏。旧版未改动的窗口菜单只升级一次。导入随包的 Five.orbitring.json 可添加经典布局。
 - 「偏好设置 → 窗口管理 → 组合布局」可添加 1–8 个外部应用，选择显示器和比例或读取当前摆放位置。保存后可从轮盘或超级搜索应用布局和还原整组窗口。可填写标题区分同一应用的不同项目，使用「检查匹配」验证目标，或设置「工作区完成后应用」。按需启动和自动定位默认关闭，详见[组合布局](../Docs/Guide.md#组合布局)。
 - 关联工作区后，在「组合布局 → 项目窗口」明确绑定编辑器和默认终端。轮盘和搜索可分别返回或补开编辑器、终端。只在确认原窗口关闭时补开一次，随后需重新绑定。退出后不保留会话绑定。
@@ -181,10 +181,10 @@ dotnet build Windows/OrbitRing.csproj -c Release
 
 ### 便携包自检
 
-完整解压后，在包含 `OrbitRing.exe` 的目录打开 PowerShell，运行以下命令。请保留同目录的 `Shared\Plugins` 样例。
+完整解压后，在包含 `Vekori.exe` 的目录打开 PowerShell，运行以下命令。请保留同目录的 `Shared\Plugins` 样例。
 
 ```powershell
-$test = Start-Process -FilePath .\OrbitRing.exe -ArgumentList '--self-test' -WorkingDirectory (Get-Location) -Wait -PassThru
+$test = Start-Process -FilePath .\Vekori.exe -ArgumentList '--self-test' -WorkingDirectory (Get-Location) -Wait -PassThru
 $test.ExitCode
 ```
 

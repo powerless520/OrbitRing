@@ -1423,7 +1423,7 @@ internal static class Tests
         PrecisionTests();
         SettingsWriterTests();
         SettingsFileTests();
-        Console.WriteLine("OrbitRing Windows core checks passed: " + count);
+        Console.WriteLine("Vekori Windows core checks passed: " + count);
         return 0;
     }
 
@@ -2044,7 +2044,7 @@ internal static class Tests
         if (!string.IsNullOrEmpty(output)) File.WriteAllBytes(output, desk.Export());
         Check(Plugin.Parse(desk.Export()).commands[0].steps.Count == 3, "plugin round trip");
         Check(Plugin.Parse(Encoding.UTF8.GetBytes(dev.EditableSource())).commands[1].steps[0].value ==
-            "https://github.com/powerless520/OrbitRing", "readable source preserves URL");
+            "https://github.com/powerless520/Vekori", "readable source preserves URL");
         var serialized = Encoding.UTF8.GetString(desk.Export());
         foreach (string bad in new[] {
             serialized.Replace("OrbitRingPlugin","OrbitRing"),

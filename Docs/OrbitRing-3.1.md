@@ -1,23 +1,23 @@
-# OrbitRing 3.1 计划与开发交接
+# Vekori 3.1 计划与开发交接
 
-更新于 2026-12-25。Windows 3.1.0 Preview 1 的首轮提交为 `b474b07`，基于 `288de28`，尚未发布。操作步骤见 [Windows 使用指南](../Windows/README.md)。
+更新于 2026-12-29。Windows 3.1.0 Preview 1 的首轮提交为 `b474b07`，基于 `288de28`，尚未发布。操作步骤见 [Windows 使用指南](../Windows/README.md)。
 
 ## 换机后从这里开始
 
-本轮开发和换机实测使用 `dev` 分支。Windows 版已在本机编译并验证。Mac 的脚本库、流程图、执行模式和参数表单已接入源码，仍需在 macOS 14 或更高版本执行原生验证。
+本轮修复和品牌调整以 `master` 为准。现有克隆可按[远端迁移说明](../CONTRIBUTING.md#从-orbitring-仓库切换)更新仓库地址。Mac 已通过 Apple 芯片上的 Swift、Rust 与回退测试，真实脚本和跨应用操作仍需在授权环境下验证。
 
 在 Mac 上先运行 `swift test`，再执行 `ORBITRING_BUILD_RUST=1 ./build.sh`。验证原有场景和快捷键可用，脚本运行前能取消，访达无授权时仍能手选文件。可用「工作目录检查」和「显示上游结果」连接两个步骤，检查带空格和中文的目录名。确认含脚本和流程规则的场景不能导出。
 
 已有仓库时先检查 `git status`，保留另一台电脑上的本地改动。在干净的工作区执行：
 
 ```sh
-git fetch origin dev
-git switch dev
-git pull --ff-only origin dev
+git fetch origin master
+git switch master
+git pull --ff-only origin master
 git log -2 --oneline
 ```
 
-新电脑可直接执行 `git clone -b dev https://github.com/powerless520/OrbitRing.git`。个人设置和本机应用绑定不随 Git 迁移。Windows 本机配置在 `%LOCALAPPDATA%\OrbitRing\settings-v2.json`，升级或回退前备份整个设置目录。旧版无法识别 3.0 的场景分区。
+新电脑可直接执行 `git clone https://github.com/powerless520/Vekori.git`。个人设置和本机应用绑定不随 Git 迁移。Windows 本机配置在 `%LOCALAPPDATA%\OrbitRing\settings-v2.json`，升级或回退前备份整个设置目录。旧版无法识别 3.0 的场景分区。
 
 Windows 桌面项目使用 .NET 8 SDK 和 .NET Framework 4.8 引用程序集。在仓库根目录按需执行：
 
@@ -32,7 +32,7 @@ dotnet build Windows/OrbitRing.csproj -c Release -p:OrbitRust=true -o win-rust
 ## 已完成的 Windows 3.0 预览版
 
 - [场景模型](../Windows/Scenes.cs)、[编辑器](../Windows/SceneEditor.cs) 和 [运行入口](../Windows/SceneView.cs) 支持五套模板、轮盘分区、独立快捷键及多步启动。另有 [10 个可导入示例](../Windows/Examples/Scenes/)。场景和工作流各支持 32 步，单步等待上限 30 秒，累计等待上限 120 秒。
-- [AI 助手](../Windows/AssistantView.cs) 支持点选用途、工具和优先项，生成提示词交给外部 AI。外部客户端决定是否能显示可点击的问题。用户复制结果后在 OrbitRing 点击「粘贴并预览」，确认后保存。
+- [AI 助手](../Windows/AssistantView.cs) 支持点选用途、工具和优先项，生成提示词交给外部 AI。外部客户端决定是否能显示可点击的问题。用户复制结果后在 Vekori 点击「粘贴并预览」，确认后保存。
 - [场景快捷键](../Windows/SceneHotkeys.cs) 支持 Ctrl+Alt+1 至 9。文本默认手动复制，可在本机选择完成后复制，或[预填末步新进程的空白编辑框](../Windows/ScenePrefill.cs)。预填依赖 Windows UI Automation，不按回车。
 - 保留左 Alt 长按重复事件修复、已有浏览器窗口激活和最小化恢复、资源管理器当前选项卡目录、Git Bash 优先及自定义终端。
 - [当前格式](../Windows/Scenes.cs) 为 `OrbitRingScene` v1，轮盘为 [OrbitRing v7](../Windows/Core.cs)。本机程序路径、全局热键、剪贴板与预填授权须留在本机。Rust 手势与工作流核心沿用原版本。
@@ -53,7 +53,7 @@ dotnet build Windows/OrbitRing.csproj -c Release -p:OrbitRust=true -o win-rust
 
 ### 配置分享与导入
 
-让用户从外部 AI 得到场景或轮盘后，能直接在 OrbitRing 核对并保存。保留不用联网、无需内置模型的手动导入方式。
+让用户从外部 AI 得到场景或轮盘后，能直接在 Vekori 核对并保存。保留不用联网、无需内置模型的手动导入方式。
 
 ### 1. 先统一导入与预览
 
@@ -88,7 +88,7 @@ dotnet build Windows/OrbitRing.csproj -c Release -p:OrbitRust=true -o win-rust
 - Windows 11 实测使用独立配置。字符映射表接系统版本窗口，检查先后顺序、重复运行、恢复最小化和关闭复用。下载目录接文档目录，检查资源管理器实际路径。文档目录接等待和独立测试编辑器，检查空框预填、已有文字保护和中途停止。
 
 - [核心测试](../Windows/Tests/Program.cs) 遍历随包提供的十个场景，校验链接与 JSON 的一致性、同名处理、应用绑定、执行顺序与撤销。另覆盖五个内置模板。
-- [桌面自测](../Windows/Program.cs) 使用独立配置，检查取消草稿、重复使用模板、快捷键冲突修正、停止后续步骤、补齐应用绑定、轮盘预览、取消链接预览和保存同名副本。步骤调度使用真实工作流，最后的应用或网页打开操作由记录器替代。运行 `OrbitRing.exe --self-test` 时工作目录需包含 `Shared/Plugins` 下的示例插件。
+- [桌面自测](../Windows/Program.cs) 使用独立配置，检查取消草稿、重复使用模板、快捷键冲突修正、停止后续步骤、补齐应用绑定、轮盘预览、取消链接预览和保存同名副本。步骤调度使用真实工作流，最后的应用或网页打开操作由记录器替代。运行 `Vekori.exe --self-test` 时工作目录需包含 `Shared/Plugins` 下的示例插件。
 
 ## 实机验收场景
 

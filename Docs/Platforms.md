@@ -1,4 +1,6 @@
-# 安装包与平台支持
+# Vekori 安装包与平台支持
+
+以下命令面向 Vekori 3.1。当前已发布的 [v2.5.3](https://github.com/powerless520/Vekori/releases/tag/v2.5.3) 仍使用原名 OrbitRing，校验时请使用该版本的文件名。升级前退出旧程序，保留原设置目录。若在 Windows 注册过导入链接，先在旧程序中注销协议，再从新版本重新注册。
 
 | 平台 | 当前状态 | 交付方式 |
 | --- | --- | --- |
@@ -14,17 +16,17 @@
 在同一目录下载 DMG 和校验文件后运行以下命令。
 
 ```sh
-shasum -a 256 -c OrbitRing-*.dmg.sha256
+shasum -a 256 -c Vekori-*.dmg.sha256
 ```
 
 ## Windows
 
-完整解压 ZIP，保留同目录中的配置文件，启动 `OrbitRing.exe`。应用使用当前账户权限，配置保存到 `%LOCALAPPDATA%\OrbitRing\settings-v2.json`。升级前从托盘退出旧版，再解压新版本。程序未做 Authenticode 签名。需要 [.NET Framework 4.8 或更新版本](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server)。
+完整解压 ZIP，保留同目录中的配置文件，启动 `Vekori.exe`。应用使用当前账户权限，配置保存到 `%LOCALAPPDATA%\OrbitRing\settings-v2.json`。升级前从托盘退出旧版，再解压新版本。程序未做 Authenticode 签名。需要 [.NET Framework 4.8 或更新版本](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server)。
 
 在 PowerShell 中核对下载的 ZIP。以下示例只检查一个安装包。
 
 ```powershell
-$zip = Get-ChildItem -File OrbitRing-*-Windows-portable.zip | Select-Object -First 1
+$zip = Get-ChildItem -File Vekori-*-Windows-portable.zip | Select-Object -First 1
 $expected = (Get-Content -Raw ($zip.FullName + '.sha256')).Split(' ')[0]
 if ((Get-FileHash -Algorithm SHA256 $zip.FullName).Hash -ne $expected) { throw "校验失败" }
 ```
@@ -93,7 +95,7 @@ Windows 工作流在独立机器上执行应用自检。测试渲染轮盘编辑
 
 ## 发布流程
 
-手动运行 **Test and package OrbitRing** 可构建两个平台，但不会自动发布。正式发布步骤如下。
+手动运行 **Test and package Vekori** 可构建两个平台，但不会自动发布。正式发布步骤如下。
 
 1. 同步 `Resources/Info.plist`、`Windows/Core.cs`、`Windows/Program.cs` 和 `Windows/OrbitRing.manifest` 的版本。准备 `Docs/Releases/vX.Y.Z.md`，核对 `README.md`、`Docs/Guide.md` 和 `Docs/English.md` 中的安装包与示例下载链接。
 2. 运行两端测试和打包脚本，检查待发布提交后推送版本标签。

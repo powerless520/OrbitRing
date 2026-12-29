@@ -33,7 +33,7 @@ namespace OrbitRing
         }
 
         internal static string Prompt(string task, string language) =>
-            "请为 Windows OrbitRing 生成 " + language + " 脚本及参数表单。需求：" + task +
+            "请为 Windows Vekori 生成 " + language + " 脚本及参数表单。需求：" + task +
             "\n信息不足时先用选择题确认。最终只返回单个 JSON 对象，格式参考 " +
             "{\"name\":\"文件检查\",\"language\":\"python\",\"code\":\"import os\\nprint(os.environ['ORBIT_DIR'])\",\"fields\":[{\"key\":\"DIR\",\"label\":\"工作目录\",\"type\":\"folder\",\"options\":\"\"}]}。" +
             "\nlanguage 使用 python 或 powershell。代码不超过 16 KB，不使用交互输入。参数最多 12 个，key 为大写英文代号，不使用 INPUT。通过环境变量 ORBIT_代号 读取，禁止拼接执行命令。" +

@@ -26,11 +26,11 @@ enum TextOperation: String, CaseIterable, Identifiable {
 
     var sample: String {
         switch self {
-        case .json: return #"{"project":"OrbitRing","version":"1.8","enabled":true,"actions":["Search","Translate"]}"#
+        case .json: return #"{"project":"Vekori","version":"1.8","enabled":true,"actions":["Search","Translate"]}"#
         case .timestamp: return "1735689600123"
         case .translate: return "Hold, point, and release."
         case .search: return "SwiftUI keyboard shortcuts"
-        case .uppercase, .lowercase: return "OrbitRing on macOS"
+        case .uppercase, .lowercase: return "Vekori on macOS"
         }
     }
 }

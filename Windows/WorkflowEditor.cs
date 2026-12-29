@@ -80,7 +80,7 @@ namespace OrbitRing
             int removedIndex = 0;
             var root = new DockPanel { Background = Paint.White, Width = 910, Height = 548 };
             var dialog = new Window {
-                Owner = this, Title = "OrbitRing · 工作流编辑器", FontFamily = Paint.Font,
+                Owner = this, Title = "Vekori · 工作流编辑器", FontFamily = Paint.Font,
                 Width = Math.Min(934, SystemParameters.WorkArea.Width - 16),
                 Height = Math.Min(596, SystemParameters.WorkArea.Height - 16),
                 ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner,

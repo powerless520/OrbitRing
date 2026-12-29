@@ -92,8 +92,8 @@ extension BrowserWheel.Command {
         // A timeout can occur after creation. Never retry by sending a second command.
         if error[NSAppleScript.errorNumber] as? Int == -1743 {
             let alert = NSAlert()
-            alert.messageText = "需要允许 OrbitRing 控制\(browser)"
-            alert.informativeText = "在「隐私与安全性 → 自动化」中展开 OrbitRing，允许控制\(browser)，然后重新划选。只切换到浏览器无需授权。"
+            alert.messageText = "需要允许 Vekori 控制\(browser)"
+            alert.informativeText = "在「隐私与安全性 → 自动化」中展开 Vekori，允许控制\(browser)，然后重新划选。只切换到浏览器无需授权。"
             alert.addButton(withTitle: "打开自动化设置")
             alert.addButton(withTitle: "取消")
             NSApp.activate(ignoringOtherApps: true)
@@ -146,7 +146,7 @@ extension BrowserWheel.Command {
         let target = KeySender.capture(running)
         sender.send(chord, to: target, trigger: trigger) { issue in
             if issue == .permission {
-                notice("请允许 OrbitRing 使用辅助功能，或手动按 \(chord.title)")
+                notice("请允许 Vekori 使用辅助功能，或手动按 \(chord.title)")
             } else {
                 notice("未能确认浏览器窗口，请手动按 \(chord.title)")
             }

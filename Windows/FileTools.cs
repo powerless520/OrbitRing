@@ -130,7 +130,7 @@ namespace OrbitRing
                 await Task.Run(() => FileTransfer.Run(files, action, destination));
                 Notify("已完成 · " + FileLabels[action]);
             }
-            catch (Exception e) { MessageBox.Show("操作中断，已完成的项目会保留。\n" + e.Message, "OrbitRing"); }
+            catch (Exception e) { MessageBox.Show("操作中断，已完成的项目会保留。\n" + e.Message, "Vekori"); }
         }
 
         private static readonly Action[] showFilePanel = new Action[2];

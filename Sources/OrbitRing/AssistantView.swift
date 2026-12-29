@@ -16,7 +16,7 @@ struct AssistantRequest {
     func prompt(trigger: TriggerKey, delay: Double, profile: WheelProfile) throws -> String {
         let selected = Self.choices.filter { tools.contains($0) }.joined(separator: "、")
         var lines = [
-            "请用中文帮我使用 OrbitRing 3.1 macOS。我的目标是「\(task.rawValue)」，主要用途是\(purpose)。",
+            "请用中文帮我使用 Vekori 3.1 macOS。我的目标是「\(task.rawValue)」，主要用途是\(purpose)。",
             selected.isEmpty ? "请按用途推荐常用工具。" : "常用工具有\(selected)。",
             "按住\(trigger.title) 约 \(Int((delay * 1000).rounded())) 毫秒可以唤出轮盘，移动选择后松开执行。",
             "无需访问我的电脑、修改文件或索取密码、令牌、本机路径和私人网址。"

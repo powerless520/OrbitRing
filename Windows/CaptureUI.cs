@@ -32,7 +32,7 @@ namespace OrbitRing
         }
         internal static void SaveImage(BitmapSource image, bool desktop = false)
         {
-            string file = "OrbitRing-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".png";
+            string file = "Vekori-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".png";
             if (desktop) file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), file);
             else
             {

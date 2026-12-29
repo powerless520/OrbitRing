@@ -1,17 +1,21 @@
-<p align="center"><img src="Icon.png" width="96" alt="OrbitRing icon"></p>
-<h1 align="center">OrbitRing</h1>
-<p align="center"><strong>Hold a key, point to an action, and release.</strong></p>
-<p align="center">An open-source radial launcher for macOS and Windows · <a href="../README.md">简体中文</a> · <a href="../LICENSE">MIT</a></p>
+<p align="center"><img src="Icon.png" width="104" alt="Vekori app icon"></p>
+<h1 align="center">Vekori · 维刻</h1>
+<p align="center"><strong>Start at your cursor. Choose a direction. Release to act.</strong></p>
+<p align="center">An open-source gesture launcher for macOS and Windows · <a href="../README.md">简体中文</a> · <a href="../LICENSE">MIT</a></p>
+
+Hold <kbd>⌥ Option</kbd> on Mac or <kbd>Left Alt</kbd> on Windows. The wheel opens at your pointer. Aim at a sector and release, or return to the center to cancel.
+
+**Vekori** draws its name from *vector* and *origin*. Your cursor sets the origin. A direction can take a screenshot, start a search, or open a project and arrange its windows.
+
+**OrbitRing is now Vekori.** The downloads below are still **OrbitRing v2.5.3**, with the five-sector wheel shown in the animation. The [Vekori 3.1 development build](#31-development-preview) starts with eight actions. The interface uses Simplified Chinese, so this guide includes the labels you’ll see on screen.
 
 <p align="center">
-  <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/OrbitRing-2.5.3-macOS-universal.dmg"><strong>Download for macOS</strong></a> ·
-  <a href="https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/OrbitRing-2.5.3-Windows-portable.zip"><strong>Windows preview</strong></a> ·
-  <a href="https://github.com/powerless520/OrbitRing/releases/tag/v2.5.3">v2.5.3 release notes and checksums</a>
+  <a href="https://github.com/powerless520/Vekori/releases/download/v2.5.3/OrbitRing-2.5.3-macOS-universal.dmg"><strong>Download for macOS</strong></a> ·
+  <a href="https://github.com/powerless520/Vekori/releases/download/v2.5.3/OrbitRing-2.5.3-Windows-portable.zip"><strong>Windows preview</strong></a> ·
+  <a href="https://github.com/powerless520/Vekori/releases/tag/v2.5.3">v2.5.3 release notes and checksums</a>
 </p>
 
 ![Hold Option to open the wheel at the pointer, point toward Downloads and release to open the folder](OrbitRing.gif)
-
-Hold <kbd>⌥ Option</kbd> on Mac or <kbd>Left Alt</kbd> on Windows. The animation shows the **five-sector wheel in v2.5.3**. A fresh install of the [3.1 development build](#31-development-preview) starts with eight actions. The interface uses Simplified Chinese, so this guide includes the labels shown in the app.
 
 [Install](#install) · [First gesture](#first-gesture) · [Customize](#customize-the-wheel) · [Workflows](#workflow-plugins) · [Mac tools](#mac-tools) · [Privacy](#privacy) · [3.1 preview](#31-development-preview)
 
@@ -52,7 +56,7 @@ These steps describe the **v2.5.3** downloads above. For the new Mac practice sc
 
 **To paste a screenshot**, release on the upper-right camera, drag to select a region, then press ⌘V or Ctrl+V in the destination app. The five-sector layout copies the image to the clipboard and creates no desktop file. On Windows, select a region on the display containing the pointer.
 
-To change an existing sector, choose **截图到剪贴板** (Copy to clipboard) or **截图存桌面** (Save PNG to desktop). You don’t need clipboard history for either action. If you already use OrbitRing 2.0 or later, [download the five-sector profile](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/Five.orbitring.json) and [import it as a separate wheel](#portable-profiles-and-updates).
+To change an existing sector, choose **截图到剪贴板** (Copy to clipboard) or **截图存桌面** (Save PNG to desktop). You don’t need clipboard history for either action. If you already use OrbitRing 2.0 or later, [download the five-sector profile](https://github.com/powerless520/Vekori/releases/download/v2.5.3/Five.orbitring.json) and [import it as a separate wheel](#portable-profiles-and-updates).
 
 ## Customize the wheel
 
@@ -73,7 +77,7 @@ In Rust development builds, enable **连续划选** to turn into a submenu befor
 
 ### Mac icon modes
 
-In the 3.1 development build, select a sector and open **图标模式** (Icon mode). Window layout actions use **更改图标**. **原生** follows the app, browser or folder. **极简** uses a monochrome symbol. **自定义** lets you select or drop a PNG, ICNS or Mac app on the icon panel without changing what the sector opens.
+In the Vekori 3.1 development build, select a sector and open **图标模式** (Icon mode). Window layout actions use **更改图标**. **原生** follows the app, browser or folder. **极简** uses a monochrome symbol. **自定义** lets you select or drop a PNG, ICNS or Mac app on the icon panel without changing what the sector opens.
 
 Dropping an app on the wheel itself changes the action after confirmation. Dropping it on the icon panel copies only the icon. Image files must be at most 8 MB and 4096 pixels per side. Imported artwork is stored as a 96 × 96 local thumbnail and omitted from profile and theme exports. Mac profiles preserve the native and minimal modes. Portable profiles keep only the symbol and use the receiving computer’s terminal selection. [See the Mac editor](MacIconModes.png).
 
@@ -103,19 +107,19 @@ Layouts act on the window that had focus when you opened the wheel. Full-screen 
 
 Open **外观动效** (Appearance) for Classic, Frosted Glass, Neon or Graphite. Adjust the accent color, glass opacity or entrance animation. Set the duration to 80–320 ms or disable animations. Themes apply to all profiles and both wheel levels.
 
-Use **导入主题** to preview [Polar Night](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/PolarNight.theme.json) or [Rose Glass](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/RoseGlass.theme.json). **导出主题** saves a `.theme.json` file up to 16 KB. It includes the built-in sound theme. Custom clips, volume, mute state, profiles and trigger keys stay on the device.
+Use **导入主题** to preview [Polar Night](https://github.com/powerless520/Vekori/releases/download/v2.5.3/PolarNight.theme.json) or [Rose Glass](https://github.com/powerless520/Vekori/releases/download/v2.5.3/RoseGlass.theme.json). **导出主题** saves a `.theme.json` file up to 16 KB. It includes the built-in sound theme. Custom clips, volume, mute state, profiles and trigger keys stay on the device.
 
 **自定义音效** lets you preview and replace the opening, hover, confirmation and cancellation sounds. Each clip can be up to 2 MB. Hover sounds are limited to 0.5 seconds and other clips to 2 seconds. Windows accepts 16-bit PCM WAV. Mac also accepts system-supported formats such as AIFF, MP3 and M4A.
 
 ## Workflow plugins
 
-To open Downloads and start a terminal there with one gesture, download [Desk](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/Desk.plugin.json).
+To open Downloads and start a terminal there with one gesture, download [Desk](https://github.com/powerless520/Vekori/releases/download/v2.5.3/Desk.plugin.json).
 
 1. Select the sector you want to replace and choose **插件 → 导入文件**.
 2. Review every step and URL. Click **安装插件** to install, then enable the plugin.
 3. Click **绑定当前分区** beside **下载工作区** and confirm. To cancel remaining steps, choose **停止工作流** from the menu bar or tray.
 
-[Developer](https://github.com/powerless520/OrbitRing/releases/download/v2.5.3/Developer.plugin.json) also shows how to bind an app. Choose a local editor for `editor` before using **开始开发**. The other action opens the project’s GitHub page and issue tracker.
+[Developer](https://github.com/powerless520/Vekori/releases/download/v2.5.3/Developer.plugin.json) also shows how to bind an app. Choose a local editor for `editor` before using **开始开发**. The other action opens the project’s GitHub page and issue tracker.
 
 **新建** or **新建插件** opens the visual editor. Drag row numbers to reorder steps. Use **编辑 JSON** for source editing. **预览步骤** previews the workflow. In **逐步试运行**, clicking **运行第 N 步** actually executes the displayed step. You can skip it with **跳过**.
 
@@ -129,7 +133,7 @@ Portable plugins support six built-in operations and cannot contain scripts or c
 
 Choose **按下快捷键**, click **录制**, press a combination, then click **保存快捷键**. Escape cancels recording. The **文本编辑** preset includes Copy, Paste, Find, Select All, Undo and Redo. Key labels use US physical keyboard positions.
 
-The wheel displays the combination before release. If the original window loses focus or the trigger is still held after half a second, OrbitRing cancels the shortcut.
+The wheel displays the combination before release. If the original window loses focus or the trigger is still held after half a second, Vekori cancels the shortcut.
 
 ### Selected text tools
 
@@ -144,7 +148,7 @@ Open **效率工具** to manage favorites, recent files, clipboard history and l
 - **收藏夹** stores up to 100 local files, folders, apps and HTTP(S) links. Removing a favorite leaves the original in place.
 - **最近文件** queries Spotlight on demand for up to 30 indexed files used in the past 30 days under Desktop, Documents and Downloads.
 - **剪贴板历史** keeps up to 20 new plain-text entries in memory, up to 16 KB each. Choosing one copies it back to the clipboard. Disabling history, sleeping, switching sessions or quitting clears it.
-- **登录时启动** uses macOS Login Items. Install OrbitRing in Applications first.
+- **登录时启动** uses macOS Login Items. Install the app in Applications first.
 
 ## Portable profiles and updates
 
@@ -152,25 +156,25 @@ On Mac, choose **轮盘方案 → 导出方案 → 跨平台**. On Windows, choo
 
 Home, Desktop, Documents and Downloads map to the destination computer. Specific browsers, local programs and platform-specific actions become **待配置** placeholders. Export plugins separately and rebind their sectors after import. Profile names allow 24 Unicode scalars and sector names and icon hints allow 128 each, counted after NFC normalization.
 
-Click **检查更新** to check GitHub’s latest stable release. OrbitRing doesn’t automatically download or install updates.
+Click **检查更新** to check GitHub’s latest stable release. Vekori doesn’t automatically download or install updates.
 
 ### Background activity and autosave
 
 Wheel settings take effect immediately. Both apps combine rapid changes into a background save after about 250 ms of inactivity, or roughly once per second while editing continuously. Normal shutdown waits for the final write.
 
-Closing the editor leaves OrbitRing running. Use the menu bar on Mac or double-click the Windows tray icon to reopen it. Windows stops trigger polling on lock or sleep. With quick flicks off and a hold delay of at least 200 ms, the interval increases from 32 to 64 ms after about 30 seconds of inactivity. Active holds and quick flicks use 16 ms.
+Closing the editor leaves Vekori running. Use the menu bar on Mac or double-click the Windows tray icon to reopen it. Windows stops trigger polling on lock or sleep. With quick flicks off and a hold delay of at least 200 ms, the interval increases from 32 to 64 ms after about 30 seconds of inactivity. Active holds and quick flicks use 16 ms.
 
-The Mac 3.1 development build keeps the previous wheel settings locally. If the active settings are unreadable, choose whether to restore a backup or reset the wheel. **退出并保留原配置** quits without changing the saved data. If only the trigger is unsupported, you can keep your wheels and pause listening until you choose another trigger.
+The Vekori 3.1 development build keeps the previous wheel settings locally. If the active settings are unreadable, choose whether to restore a backup or reset the wheel. **退出并保留原配置** quits without changing the saved data. If only the trigger is unsupported, you can keep your wheels and pause listening until you choose another trigger.
 
-Mac v2.5.3 and the 3.1 development build save settings separately. The older app reads a compatible snapshot, so later edits do not sync between versions. For unsupported triggers, the snapshot uses Option with listening paused.
+OrbitRing v2.5.3 and Vekori 3.1 on Mac save settings separately. The older app reads a compatible snapshot, so later edits do not sync between versions. For unsupported triggers, the snapshot uses Option with listening paused.
 
-When you upgrade, Mac stores wheels under v13 and Windows imports `settings.json` into `settings-v2.json`. Older builds keep a separate snapshot. If an early preview stored conditional actions in that snapshot, migration archives the original and removes incompatible actions from the old copy. Do not restore a preview archive into an older build.
+Quit OrbitRing before launching Vekori. Existing profile files, scene packs and `orbitring://` links are still supported. When you upgrade, Mac stores wheels under v13 and Windows imports `settings.json` into `settings-v2.json`. Older builds keep a separate snapshot. If an early preview stored conditional actions in that snapshot, migration archives the original and removes incompatible actions from the old copy. Do not restore a preview archive into an older build.
 
-Windows keeps the previous settings in `%LOCALAPPDATA%\OrbitRing\settings-v2.json.bak`. If the main file is missing or damaged, OrbitRing can offer to restore a backup at startup. If no backup works, you can reset damaged settings. Choose **否** to quit without modifying files. Recovery preserves unreadable files with a `.corrupt-` marker.
+Vekori for Windows keeps the previous settings in `%LOCALAPPDATA%\OrbitRing\settings-v2.json.bak`. If the main file is missing or damaged, Vekori can offer to restore a backup at startup. If no backup works, you can reset damaged settings. Choose **否** to quit without modifying files. Recovery preserves unreadable files with a `.corrupt-` marker.
 
 ## Privacy
 
-The global listener doesn’t record what you type. Automatic selection and clipboard history are off by default. Unmarked sensitive text may be retained if you enable clipboard history. OrbitRing doesn’t upload your configuration, clipboard history or file lists. Check paths, labels and URLs before sharing profiles or plugins.
+The global listener doesn’t record what you type. Automatic selection and clipboard history are off by default. Unmarked sensitive text may be retained if you enable clipboard history. Vekori doesn’t upload your configuration, clipboard history or file lists. Check paths, labels and URLs before sharing profiles or plugins.
 
 ## 3.1 development preview
 
@@ -199,17 +203,17 @@ The SwiftUI/AppKit and WPF interfaces stay native. The optional Rust engine shar
 For macOS, install Xcode or the command line tools with Swift 5.9 or later. System translation requires a Swift 6 toolchain with the Translation framework.
 
 ```sh
-git clone https://github.com/powerless520/OrbitRing.git
-cd OrbitRing
+git clone https://github.com/powerless520/Vekori.git
+cd Vekori
 swift test
 ./build.sh
-open OrbitRing.app
+open Vekori.app
 ```
 
 Run `./Scripts/package-macos.sh` to produce a universal DMG and checksum in `dist/`. See the [Windows build instructions](Platforms.md#windows) and [optional Rust build steps](Development.md#第二阶段可选-rust-构建).
 
 ## Open source
 
-OrbitRing is available under the [MIT License](../LICENSE). Keep the copyright and license notices when redistributing it.
+Vekori is available under the [MIT License](../LICENSE). Keep the copyright and license notices when redistributing it.
 
-[Development guide](../CONTRIBUTING.md) · [Report an issue](https://github.com/powerless520/OrbitRing/issues/new/choose)
+[Media kit](Brand/README.md#english) · [Development guide](../CONTRIBUTING.md) · [Report an issue](https://github.com/powerless520/Vekori/issues/new/choose)

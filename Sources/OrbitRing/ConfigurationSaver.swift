@@ -3,7 +3,7 @@ import Foundation
 /// Keep editing and trigger changes immediate. Write value snapshots away from the event tap.
 @MainActor
 final class ConfigurationSaver {
-    private let queue = DispatchQueue(label: "OrbitRing.settings", qos: .utility)
+    private let queue = DispatchQueue(label: "Vekori.settings", qos: .utility)
     private let save: @Sendable (Configuration) -> Void
     private var pending: Configuration?
     private var timer: Timer?

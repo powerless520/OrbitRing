@@ -39,7 +39,7 @@ namespace OrbitRing
                 return;
             }
             using (var root = Registry.CurrentUser.CreateSubKey(Key)) {
-                root.SetValue("", "URL:OrbitRing Import");
+                root.SetValue("", "URL:Vekori Import");
                 root.SetValue("URL Protocol", "");
                 using (var command = root.CreateSubKey(CommandKey)) command.SetValue("", Command);
             }
@@ -97,11 +97,11 @@ namespace OrbitRing
                 TokenImpersonationLevel.Identification)) {
                 pipe.Connect(3500);
                 if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out int pid))
-                    throw new IOException("无法识别 OrbitRing 桌面进程。");
+                    throw new IOException("无法识别 Vekori 桌面进程。");
                 using (var server = Process.GetProcessById(pid)) {
                     if (server.SessionId != Session || !string.Equals(server.MainModule.FileName,
                         Assembly.GetExecutingAssembly().Location, StringComparison.OrdinalIgnoreCase))
-                        throw new IOException("请使用正在运行的 OrbitRing 所在路径。");
+                        throw new IOException("请使用正在运行的 Vekori 所在路径。");
                 }
                 Write(pipe, LinkPrefix + link);
                 return Read(pipe, 8192);

@@ -33,7 +33,7 @@ namespace OrbitRing
         private string Prompt()
         {
             var text = new StringBuilder();
-            text.AppendLine("你是 OrbitRing " + Product.Version + " Windows 预览版的新手向导。请用中文回答。");
+            text.AppendLine("你是 Vekori " + Product.Version + " Windows 预览版的新手向导。请用中文回答。");
             var chosen = Tools.Where((_, i) => tools[i]).ToArray();
             text.AppendLine("我已选好主要用途：" + Uses[use] + "。常用工具：" +
                 (chosen.Length == 0 ? "请按用途推荐" : string.Join("、", chosen)) + "。");
@@ -128,7 +128,7 @@ namespace OrbitRing
                 });
             }
             UpdateTopic();
-            left.Children.Add(Gap(Choice(new[] { "教我使用 OrbitRing", "生成工作或学习场景", "设计一个轮盘", "优化当前轮盘" },
+            left.Children.Add(Gap(Choice(new[] { "教我使用 Vekori", "生成工作或学习场景", "设计一个轮盘", "优化当前轮盘" },
                 assistantMode, i => { assistantMode = i; UpdateTopic(); UpdatePrompt(); }, 442), 12));
             left.Children.Add(Gap(Label("主要用途", 13, Paint.Dark, true), 14));
             left.Children.Add(Gap(Answers(Uses, i => use == i, (i, on) => { use = i; UpdatePrompt(); }), 6));

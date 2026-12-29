@@ -193,7 +193,7 @@ struct ToolBrowser: View {
                 if history.enabled {
                     Button("清空历史") { confirmClear = true }
                         .buttonStyle(StudioButton()).disabled(history.buffer.items.isEmpty)
-                        .alert("清空 OrbitRing 的全部记录？", isPresented: $confirmClear) {
+                        .alert("清空 Vekori 的全部记录？", isPresented: $confirmClear) {
                             Button("取消", role: .cancel) {}
                             Button("清空", role: .destructive) { history.clear(); search = "" }
                         } message: { Text("系统剪贴板不受影响。") }

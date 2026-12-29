@@ -18,7 +18,7 @@ namespace OrbitRing
             bool previous = modal;
             modal = true;
             try {
-                const string filter = "OrbitRing 场景包 (*.json)|*.json";
+                const string filter = "Vekori 场景包 (*.json)|*.json";
                 byte[] data;
                 if (exporting) data = ScenePack.Export(model.Active, model);
                 else {
@@ -58,7 +58,7 @@ namespace OrbitRing
                 dialog.Content = panel;
                 if (dialog.ShowDialog() != true || Exiting) return;
                 if (exporting) {
-                    var save = new Microsoft.Win32.SaveFileDialog { Filter = filter, FileName = "OrbitRing-pack.json" };
+                    var save = new Microsoft.Win32.SaveFileDialog { Filter = filter, FileName = "Vekori-pack.json" };
                     if (save.ShowDialog(this) != true) return;
                     File.WriteAllBytes(save.FileName, data);
                     Note("场景包已导出。");

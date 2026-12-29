@@ -35,7 +35,7 @@ namespace OrbitRing
             var label = scene ? "场景" : "工作流";
             var root = new StackPanel { Margin = new Thickness(24, 20, 24, 22) };
             var dialog = new Window {
-                Title = "OrbitRing · " + label + (error.CanChoose ? "已暂停" : "已停止"),
+                Title = "Vekori · " + label + (error.CanChoose ? "已暂停" : "已停止"),
                 FontFamily = Paint.Font, Background = Paint.White,
                 Width = Math.Min(540, area.Width - 16), MaxHeight = area.Height - 24,
                 SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,

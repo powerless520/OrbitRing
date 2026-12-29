@@ -97,7 +97,7 @@ struct AppearanceEditor: View {
         let archive = ThemeArchive(model.config)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "OrbitRing-\(archive.theme.rawValue).theme.json"
+        panel.nameFieldStringValue = "Vekori-\(archive.theme.rawValue).theme.json"
         panel.message = "导出跨平台外观与内置音色。不会包含轮盘方案、自定义音频或文件路径。"
         panel.prompt = "导出"
         guard panel.runModal() == .OK, let url = panel.url else { return }

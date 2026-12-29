@@ -1,6 +1,6 @@
-# OrbitRing 应用图标
+# Vekori 应用图标
 
-![浅色底板上的紫蓝圆环与青绿色折面指针，右侧为 OrbitRing 字标](Brand/lockup.svg)
+![浅色底板上的紫蓝圆环与青绿色折面指针，右侧为 Vekori 字标](Brand/lockup.svg)
 
 3.1 开发版使用七片紫蓝色扇区和一枚青绿色指针。指针从圆心指向右上方，和[八项通用工具](../README.md#31-开发版)的八个方向呼应。图标始终保持这一朝向，切换轮盘或暂停监听时不旋转。
 
@@ -13,7 +13,7 @@
 ### macOS
 
 - **Dock 与访达**　[OrbitRing.icns](../Resources/OrbitRing.icns) 为 16、32、128、256、512 pt 分别提供 1× 和 2× 图像，最大为 1024 px。[Apple 高分辨率图标说明](https://developer.apple.com/library/archive/documentation/GraphicsAnimation/Conceptual/HighResolutionOSX/Optimizing/Optimizing.html)
-- **菜单栏**　[单色模板](Brand/mono.svg) 保留分段与指针，去掉底板、颜色和投影。图形约占 16 pt，置于 18 pt 画布中。[应用](../Sources/OrbitRing/Application.swift) 使用方形系统菜单项和模板着色，适应浅色、深色和选中状态。18 pt 是 OrbitRing 的图标尺寸，菜单项高度由系统决定。[Apple 菜单栏指南](https://developer.apple.com/design/human-interface-guidelines/the-menu-bar)
+- **菜单栏**　[单色模板](Brand/mono.svg) 保留分段与指针，去掉底板、颜色和投影。图形约占 16 pt，置于 18 pt 画布中。[应用](../Sources/OrbitRing/Application.swift) 使用方形系统菜单项和模板着色，适应浅色、深色和选中状态。18 pt 是 Vekori 的图标尺寸，菜单项高度由系统决定。[Apple 菜单栏指南](https://developer.apple.com/design/human-interface-guidelines/the-menu-bar)
 - **编辑器与引导**　[OrbitRingMark.png](../Resources/OrbitRingMark.png) 使用 64 px 紧凑图，编辑器以 26 pt 显示。
 
 ### Windows
@@ -38,7 +38,7 @@
 | [tray.svg](Brand/tray.svg) | 16–24 px 彩色小图 | 加宽间隙，增强指针边缘和底板的对比 |
 | [mono.svg](Brand/mono.svg) | Mac 菜单栏 | 黑色和透明度定义轮廓，输出 [18 px](../Resources/OrbitRingTemplate.png) 与 [36 px](../Resources/OrbitRingTemplate@2x.png) |
 
-Windows 输出适当减少透明边距，避免托盘中的主体过小。中文和英文首页共用 [256 px 主图](Icon.png)，显示宽度为 96 px。
+Windows 输出适当减少透明边距，避免托盘中的主体过小。中文和英文首页共用 [256 px 主图](Icon.png)，显示宽度为 104 px。
 
 ## 生成和验证
 

@@ -26,7 +26,7 @@ struct ProfileArchive: Codable {
             switch self {
             case .tooLarge: return "方案文件超过 512 KB。"
             case .invalid: return "轮盘方案无效。请检查分区数量、名称和层级。"
-            case .unsupported: return "无法识别此文件，请选择 OrbitRing 导出的 JSON 方案。"
+            case .unsupported: return "无法识别此文件，请选择 Vekori 导出的 JSON 方案。"
             case .incomplete(let label): return "请检查「\(label)」的名称、目标地址或快捷键。"
             }
         }

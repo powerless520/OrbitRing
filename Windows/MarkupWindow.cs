@@ -44,7 +44,7 @@ namespace OrbitRing
 
         internal MarkupWindow(BitmapSource source)
         {
-            Title = "OrbitRing · 截图标注"; Width = Math.Min(1080, SystemParameters.WorkArea.Width); Height = Math.Min(750, SystemParameters.WorkArea.Height);
+            Title = "Vekori · 截图标注"; Width = Math.Min(1080, SystemParameters.WorkArea.Width); Height = Math.Min(750, SystemParameters.WorkArea.Height);
             FontFamily = Paint.Font; WindowStartupLocation = WindowStartupLocation.CenterScreen; Background = Paint.Ink("#F3F3FA");
             var root = new DockPanel { Background = Background }; Content = root;
             var top = new WrapPanel { Margin = new Thickness(8) };

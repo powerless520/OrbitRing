@@ -36,7 +36,7 @@ namespace OrbitRing
             var scale = Native.Scale(p.X, p.Y);
             WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize;
             AllowsTransparency = true; Background = Paint.Ink("#50131C32"); ShowInTaskbar = false; Topmost = true;
-            Title = "OrbitRing · 选区截图"; Cursor = Cursors.Cross;
+            Title = "Vekori · 选区截图"; Cursor = Cursors.Cross;
             Content = layer; Width = bounds.Width / scale; Height = bounds.Height / scale;
             var help = new Border {
                 CornerRadius = new CornerRadius(12), Padding = new Thickness(18, 9, 18, 9), Background = Paint.Dark,
@@ -87,7 +87,7 @@ namespace OrbitRing
                     CaptureUI.Finish(CaptureUI.ImageOf(bitmap),command);
                 }
             } catch (Exception ex) {
-                MessageBox.Show("截图失败。 " + ex.Message, "OrbitRing");
+                MessageBox.Show("截图失败。 " + ex.Message, "Vekori");
             } finally { Close(); }
         }
     }

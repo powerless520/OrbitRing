@@ -109,7 +109,7 @@ struct QuickSearchView: View {
             }
             Divider()
             HStack {
-                Text(scope == .clips ? "仅本次会话" : "OrbitRing  ·  超级搜索")
+                Text(scope == .clips ? "仅本次会话" : "Vekori  ·  超级搜索")
                 Spacer()
                 Text("⌘1–6  分类      ↑ ↓  选择      ↩  " + (scope == .clips ? "复制" : "执行"))
             }.font(.system(size: 12)).foregroundStyle(Color.secondaryInk)

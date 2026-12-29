@@ -16,7 +16,7 @@ dotnet build Windows/OrbitRing.csproj -c Release -o win-out
 在交互式桌面运行自检，程序会在工作目录生成演示截图。使用新目录可排除历史文件干扰，先复制 Shared/Plugins 下的示例到相同相对路径。
 
 ```powershell
-$p = Start-Process -FilePath ./win-out/OrbitRing.exe -WorkingDirectory (Get-Location).Path -ArgumentList '--self-test' -WindowStyle Hidden -PassThru
+$p = Start-Process -FilePath ./win-out/Vekori.exe -WorkingDirectory (Get-Location).Path -ArgumentList '--self-test' -WindowStyle Hidden -PassThru
 if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0 -or !(Test-Path windows-preview.png) -or (Test-Path smoke-error.txt)) {
     throw 'WPF self-test failed'
 }
@@ -152,15 +152,15 @@ Windows 的核心测试与 Mac 的 WorkspaceTests 覆盖二级轮盘复制、独
 
 ## CI
 
-指向 master 的相关 PR 通过 macos.yml 复用 windows.yml，并行验证双端。在 GitHub Actions 中选择 **Test and package OrbitRing → Run workflow**，选定分支即可手动运行同一套检查。Windows 合入 master 后还会对相关路径独立执行检查。
+指向 master 的相关 PR 通过 macos.yml 复用 windows.yml，并行验证双端。在 GitHub Actions 中选择 **Test and package Vekori → Run workflow**，选定分支即可手动运行同一套检查。Windows 合入 master 后还会对相关路径独立执行检查。
 
 手动运行时可勾选 Intel 选项，适合验证 x86_64 或 Apple 芯片运行器繁忙时使用。PR 和标签构建继续使用 `macos-latest`。在运行摘要中查看 macOS 手势回放结果，从 Artifacts 下载同一次运行的文件。对比性能时请核对报告中的处理器架构。
 
 | 产物 | 内容 |
 | --- | --- |
-| `OrbitRing-macOS-universal` | 默认原生版通用 DMG 和 SHA-256 文件 |
-| `OrbitRing-macOS-rust-universal` | Rust 版通用 DMG 和 SHA-256 文件 |
-| `OrbitRing-macOS-benchmarks` | `summary.md` 汇总双引擎 P50、P95 和相对变化，`trace.csv` 保存各轮原始结果 |
+| `Vekori-macOS-universal` | 默认原生版通用 DMG 和 SHA-256 文件 |
+| `Vekori-macOS-rust-universal` | Rust 版通用 DMG 和 SHA-256 文件 |
+| `Vekori-macOS-benchmarks` | `summary.md` 汇总双引擎 P50、P95 和相对变化，`trace.csv` 保存各轮原始结果 |
 
 解压安装包产物后，可在对应目录执行 `shasum -a 256 -c *.dmg.sha256`。CI 在上传前挂载每份 DMG，核对许可证、代码签名和[四个图标文件](IconDesign.md)。两种 DMG 均包含 arm64 和 x86_64，回放只在运行器当前架构上执行。Rust 版和性能报告仅供 PR 与手动构建使用，标签发布仍只分发原生版 Mac 安装包。
 

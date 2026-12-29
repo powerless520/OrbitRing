@@ -98,7 +98,7 @@ final class CrossPlatformTests: XCTestCase {
         XCTAssertEqual(windows.actions.map(\.target), original.actions.map(\.target))
         let children = try XCTUnwrap(windows.actions[4].children)
         XCTAssertEqual(children.map(\.kind), [.website, .folder, .unassigned, .window])
-        XCTAssertEqual(children[0].target, "https://github.com/powerless520/OrbitRing")
+        XCTAssertEqual(children[0].target, "https://github.com/powerless520/Vekori")
         XCTAssertEqual(children[1].target, "~/Documents")
         XCTAssertEqual(children[3].placement, .left)
         let data = try ProfileArchive.encode(windows, crossPlatform: true)
@@ -263,8 +263,8 @@ final class CrossPlatformTests: XCTestCase {
         for item in ["2.0", "2.1.0-rc1", "1.02.3", "1.2.3.4", "3.0.-1", "1.0.0?next=x", "1.2.3/"] {
             XCTAssertNil(ReleaseVersion.from(tag: URL(string: ReleaseVersion.releases + "tag/v" + item)!))
         }
-        XCTAssertNil(ReleaseVersion.from(tag: URL(string: "https://github.com/another/OrbitRing/releases/tag/v9.0.0")!))
-        XCTAssertNil(ReleaseVersion.from(tag: URL(string: "https://github.com.example.org/powerless520/OrbitRing/releases/tag/v9.0.0")!))
+        XCTAssertNil(ReleaseVersion.from(tag: URL(string: "https://github.com/another/Vekori/releases/tag/v9.0.0")!))
+        XCTAssertNil(ReleaseVersion.from(tag: URL(string: "https://github.com.example.org/powerless520/Vekori/releases/tag/v9.0.0")!))
     }
 
     func testPastedWebsiteTrimsOnlySurroundingSpacesInPortableProfiles() throws {

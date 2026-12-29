@@ -241,7 +241,7 @@ final class ClipboardHistory: NSObject, ObservableObject {
         cancelImage()
         lastChange = change
         if board.automaticReadRestricted {
-            let reason = "系统限制了自动读取，请在系统设置中允许 OrbitRing 从其他应用粘贴。"
+            let reason = "系统限制了自动读取，请在系统设置中允许 Vekori 从其他应用粘贴。"
             if restriction != reason { restriction = reason }
             return
         }

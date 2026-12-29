@@ -12,7 +12,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
-[assembly: AssemblyTitle("OrbitRing")]
+[assembly: AssemblyTitle("Vekori · 维刻")]
+[assembly: AssemblyProduct("Vekori · 维刻")]
 [assembly: AssemblyVersion("3.1.0.0")]
 [assembly: AssemblyFileVersion("3.1.0.0")]
 [assembly: AssemblyInformationalVersion("3.1.0-preview.1")]
@@ -45,15 +46,15 @@ namespace OrbitRing
                 try {
                     if (!LinkRegistration.Enabled) throw new InvalidDataException("请先在「AI 助手 → 连接设置」注册导入链接。");
                     ImportLink.Decode(link);
-                } catch (Exception e) { MessageBox.Show(e.Message, "OrbitRing · 链接无效"); return 1; }
+                } catch (Exception e) { MessageBox.Show(e.Message, "Vekori · 链接无效"); return 1; }
             }
             bool owner;
             using (var mutex = new Mutex(true, test ? null : @"Local\OrbitRing.Desktop", out owner)) {
                 if (!owner && link != null) {
                     try { return LinkResult(LocalBridge.Send(link)); }
-                    catch (Exception) { MessageBox.Show("无法转交链接，请改用「粘贴并预览」。", "OrbitRing"); return 1; }
+                    catch (Exception) { MessageBox.Show("无法转交链接，请改用「粘贴并预览」。", "Vekori"); return 1; }
                 }
-                if (!owner) { MessageBox.Show("OrbitRing 已在运行，请从系统托盘打开。"); return 0; }
+                if (!owner) { MessageBox.Show("Vekori 已在运行，请从系统托盘打开。"); return 0; }
                 var app = new Program { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 if (test) return app.Smoke();
                 try {
@@ -61,7 +62,7 @@ namespace OrbitRing
                     if (link != null) app.Dispatcher.BeginInvoke(new Action(() => LinkResult(app.studio.ReceiveLink(link))));
                     return app.Run();
                 }
-                catch (Exception error) { MessageBox.Show(error.Message, "OrbitRing"); return 1; }
+                catch (Exception error) { MessageBox.Show(error.Message, "Vekori"); return 1; }
                 finally {
                     Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= app.DisplaySettingsChanged;
                     app.bridge?.Cancel();
@@ -69,7 +70,7 @@ namespace OrbitRing
                     app.sceneKeys?.Dispose();
                     app.saveTimer?.Stop();
                     var error = app.writer?.Finish(app.settings);
-                    if (error != null) MessageBox.Show("设置未能保存 · " + error.Message, "OrbitRing");
+                    if (error != null) MessageBox.Show("设置未能保存 · " + error.Message, "Vekori");
                     app.audio?.Dispose(); app.tray?.Dispose(); app.trayIcon?.Dispose();
                 }
             }
@@ -92,7 +93,7 @@ namespace OrbitRing
         private static int LinkResult(string result)
         {
             if (result.StartsWith("+", StringComparison.Ordinal)) return 0;
-            MessageBox.Show(result.Substring(1), "OrbitRing · 导入失败");
+            MessageBox.Show(result.Substring(1), "Vekori · 导入失败");
             return 1;
         }
 
@@ -112,7 +113,7 @@ namespace OrbitRing
         {
             string path = Path.Combine(directory, SettingsWriter.CurrentFile);
             settings = SettingsWriter.Open(directory, message =>
-                MessageBox.Show(message, "OrbitRing · 恢复设置", MessageBoxButton.YesNo,
+                MessageBox.Show(message, "Vekori · 恢复设置", MessageBoxButton.YesNo,
                     MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
             if (settings == null) return false;
             bool needsUpgrade = !settings.searchMigrated || !settings.windowMenuMigrated;
@@ -149,7 +150,7 @@ namespace OrbitRing
                 }
             };
             var menu = new Forms.ContextMenuStrip();
-            menu.Items.Add("打开 OrbitRing", null, (s, e) => ShowEditor());
+            menu.Items.Add("打开 Vekori", null, (s, e) => ShowEditor());
             menu.Items.Add("超级搜索…", null, (s, e) => Dispatcher.BeginInvoke(new Action(() => OpenSearch(Native.GetForegroundWindow()))));
             var pause = menu.Items.Add("暂停", null, (s, e) => studio.TogglePause());
             var diagnose = menu.Items.Add("试按触发键…", null, (s, e) => {
@@ -166,7 +167,7 @@ namespace OrbitRing
                     sceneKeys.Refresh();
                     studio.RecordProbe(result);
                     studio.Note(result);
-                    tray.ShowBalloonTip(5000, "OrbitRing · 试按结果", result, Forms.ToolTipIcon.Info);
+                    tray.ShowBalloonTip(5000, "Vekori · 试按结果", result, Forms.ToolTipIcon.Info);
                 });
             });
             projectWheel = new ProjectWheelSelection(directory);
@@ -204,7 +205,7 @@ namespace OrbitRing
             });
             trayIcon = Native.ApplicationIcon(Forms.SystemInformation.SmallIconSize.Width);
             tray = new Forms.NotifyIcon {
-                Text = "OrbitRing " + Product.Version, ContextMenuStrip = menu,
+                Text = "Vekori · 维刻 " + Product.Version, ContextMenuStrip = menu,
                 Icon = trayIcon,
                 Visible = true
             };
@@ -219,7 +220,7 @@ namespace OrbitRing
             studio.ListenerStatus = () => monitor.ListenerStatus;
             ShowEditor();
             DesktopTools.Save = Save;
-            DesktopTools.Notify = message => tray.ShowBalloonTip(2500,"OrbitRing",message,Forms.ToolTipIcon.Info);
+            DesktopTools.Notify = message => tray.ShowBalloonTip(2500,"Vekori",message,Forms.ToolTipIcon.Info);
             ProjectWindows.Start(settings, () => !studio.PluginRunning && !studio.Exiting);
             DesktopLayouts.Start(directory, () => !settings.paused && !studio.PluginRunning && !studio.Exiting && !studio.SceneBlocked && !Snip.Active);
             Exit += (_, e) => DesktopLayouts.Cancel();
@@ -258,7 +259,7 @@ namespace OrbitRing
                         DesktopTools.Notify("已请求打开「" + item.Label + "」，未确认窗口切到前台。");
                 }
                 catch (Exception error) {
-                    tray.ShowBalloonTip(2800, "OrbitRing · " + item.Label, error.Message, Forms.ToolTipIcon.Warning);
+                    tray.ShowBalloonTip(2800, "Vekori · " + item.Label, error.Message, Forms.ToolTipIcon.Warning);
                 }
             }));
         }
@@ -297,20 +298,20 @@ namespace OrbitRing
                 using (var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
                 using (var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(12) })
                 using (var request = new HttpRequestMessage(HttpMethod.Head, Product.Releases + "latest")) {
-                    request.Headers.UserAgent.ParseAdd("OrbitRing/" + Product.Version);
+                    request.Headers.UserAgent.ParseAdd("Vekori/" + Product.Version);
                     using (var result = await client.SendAsync(request)) {
                         var location = result.Headers.Location;
                         Version latest = Product.ReleaseVersion(location);
                         if (latest == null || (int)result.StatusCode < 300 || (int)result.StatusCode >= 400)
                             throw new InvalidDataException();
                         if (latest > Version.Parse(Product.Version)) {
-                            if (MessageBox.Show("发现 OrbitRing " + latest + "，打开 GitHub 发布页？", "OrbitRing",
+                            if (MessageBox.Show("发现 Vekori " + latest + "，打开 GitHub 发布页？", "Vekori",
                                 MessageBoxButton.YesNo) == MessageBoxResult.Yes) Process.Start(new ProcessStartInfo(location.AbsoluteUri) { UseShellExecute = true });
-                        } else MessageBox.Show("当前为最新版本 " + Product.Version, "OrbitRing");
+                        } else MessageBox.Show("当前为最新版本 " + Product.Version, "Vekori");
                     }
                 }
-            } catch { MessageBox.Show("暂时无法检查版本，请稍后再试。", "OrbitRing"); }
-            finally { checking = false; studio.Note("OrbitRing " + Product.Version); }
+            } catch { MessageBox.Show("暂时无法检查版本，请稍后再试。", "Vekori"); }
+            finally { checking = false; studio.Note("Vekori " + Product.Version); }
         }
 
         private int Smoke()
@@ -454,7 +455,7 @@ namespace OrbitRing
                         local.AddStep("application");
                         local.Bindings[local.Current.steps[0].value] = own;
                         local.AddStep("script");
-                        local.Current.steps[1].value = "Write-Output 'OrbitRing'";
+                        local.Current.steps[1].value = "Write-Output 'Vekori'";
                         config.workflowDraft = local.SaveCopy();
                         editor = test.WorkflowWindow(config.workflowDraft.manifest);
                         editor.Show();

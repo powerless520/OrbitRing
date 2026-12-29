@@ -41,7 +41,7 @@ struct ScenePack: Codable {
     }
 
     struct Issue: LocalizedError {
-        var errorDescription: String? { "场景包版本、分区关联或角色清单无效。请使用完整的 OrbitRing 场景包 v1 或 v2。" }
+        var errorDescription: String? { "场景包版本、分区关联或角色清单无效。请使用完整的 Vekori 场景包 v1 或 v2。" }
     }
 
     private static func safeSite(_ text: String) -> Bool {

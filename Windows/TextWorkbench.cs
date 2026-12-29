@@ -69,8 +69,8 @@ namespace OrbitRing
             root.Children.Add(result);
             TextOperation operation = initial;
             var choices = new int[TextOperations.Titles.Length];
-            string[] samples = { "Hello, OrbitRing!", "SwiftUI keyboard shortcuts", "OrbitRing on Windows", "OrbitRing on Windows",
-                "{\"project\":\"OrbitRing\",\"enabled\":true,\"actions\":[\"Search\",\"Translate\"]}", "1700000000" };
+            string[] samples = { "Hello, Vekori!", "SwiftUI keyboard shortcuts", "Vekori on Windows", "Vekori on Windows",
+                "{\"project\":\"Vekori\",\"enabled\":true,\"actions\":[\"Search\",\"Translate\"]}", "1700000000" };
             bar.Children.Add(Btn("使用示例", () => input.Text = samples[(int)operation]));
             bar.Children.Add(Btn("清空", input.Clear));
             bool External() => operation == TextOperation.Translate || operation == TextOperation.Search;

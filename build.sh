@@ -11,7 +11,7 @@ esac
 
 slices=()
 for arch in "${architectures[@]}"; do
-    echo "Compiling OrbitRing ($arch)"
+    echo "Compiling Vekori ($arch)"
     inputs=(Sources/OrbitRing/*.swift)
     if [[ ${ORBITRING_BUILD_RUST:-0} == 1 ]]; then
         bash Scripts/rust-macos.sh "$arch"
@@ -19,11 +19,11 @@ for arch in "${architectures[@]}"; do
     fi
     xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -O -whole-module-optimization \
         -target "$arch-apple-macosx14.0" -module-cache-path "$bin/ModuleCache" \
-        -module-name OrbitRing "${inputs[@]}" -o "$bin/OrbitRing-$arch"
-    slices+=("$bin/OrbitRing-$arch")
+        -module-name OrbitRing "${inputs[@]}" -o "$bin/Vekori-$arch"
+    slices+=("$bin/Vekori-$arch")
 done
-xcrun lipo -create "${slices[@]}" -output "$bin/OrbitRing"
-app="${ORBIT_OUTPUT:-$PWD}/OrbitRing.app"
+xcrun lipo -create "${slices[@]}" -output "$bin/Vekori"
+app="${ORBIT_OUTPUT:-$PWD}/Vekori.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 cp Resources/OrbitRing.icns Resources/OrbitRingMark.png \
@@ -31,8 +31,8 @@ cp Resources/OrbitRing.icns Resources/OrbitRingMark.png \
 cp LICENSE "$app/Contents/Resources/LICENSE.txt"
 mkdir -p "$app/Contents/Resources/Scenes"
 cp Windows/Examples/Scenes/*.json "$app/Contents/Resources/Scenes/"
-install -m 755 "$bin/OrbitRing" "$app/Contents/MacOS/OrbitRing"
+install -m 755 "$bin/Vekori" "$app/Contents/MacOS/Vekori"
 codesign --force --sign - --identifier com.cyrusidea.OrbitRing "$app"
 codesign --verify --strict --all-architectures "$app"
-xcrun lipo -archs "$app/Contents/MacOS/OrbitRing"
+xcrun lipo -archs "$app/Contents/MacOS/Vekori"
 echo "Built $app"

@@ -189,7 +189,7 @@ struct SearchItem: Identifiable {
                                             ("我的场景", .scenes, "play.rectangle", "场景管理"),
                                             ("本机脚本", .scripts, "terminal", "脚本库 script python zsh"),
                                             ("效率工具", .tools, "square.grid.2x2", "剪贴板历史 收藏夹 最近文件")] {
-            items.append(Self("page:" + title, title, detail: "OrbitRing", icon: icon,
+            items.append(Self("page:" + title, title, detail: "Vekori", icon: icon,
                               keywords: tags, destination: .page(page)))
         }
         for url in favorites {

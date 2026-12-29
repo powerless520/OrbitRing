@@ -177,7 +177,7 @@ struct ProfilesView: View {
             if exporting {
                 let save = NSSavePanel()
                 save.allowedContentTypes = [.json]
-                save.nameFieldStringValue = "OrbitRing-pack.json"
+                save.nameFieldStringValue = "Vekori-pack.json"
                 guard save.runModal() == .OK, let url = save.url else { return }
                 try data.write(to: url, options: .atomic)
                 model.showToast("场景包已导出")
@@ -206,7 +206,7 @@ struct ProfilesView: View {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.json]
             let safe = current.name.components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")
-            panel.nameFieldStringValue = portable ? "OrbitRing-\(safe)-portable.json" : "OrbitRing-\(safe).json"
+            panel.nameFieldStringValue = portable ? "Vekori-\(safe)-portable.json" : "Vekori-\(safe).json"
             panel.prompt = "导出"
             panel.message = portable ? "只导出通用动作，不含自定义图片。分享前请检查名称和网址。" :
                 "自定义图片仅保存在本机。请检查动作路径、网址和快捷指令名称。"

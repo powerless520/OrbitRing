@@ -19,7 +19,7 @@ struct ReleaseVersion: Comparable, CustomStringConvertible {
         (lhs.major, lhs.minor, lhs.patch) < (rhs.major, rhs.minor, rhs.patch)
     }
 
-    static let releases = "https://github.com/powerless520/OrbitRing/releases/"
+    static let releases = "https://github.com/powerless520/Vekori/releases/"
     static func from(tag url: URL) -> ReleaseVersion? {
         let prefix = releases + "tag/v"
         guard url.absoluteString.hasPrefix(prefix) else { return nil }
@@ -52,12 +52,12 @@ final class UpdateChecker: ObservableObject {
                 guard let current = ReleaseVersion(version) else { throw URLError(.cannotParseResponse) }
                 let latest = try await Self.query(page)
                 if latest > current {
-                    alert.messageText = "发现 OrbitRing \(latest)"
+                    alert.messageText = "发现 Vekori \(latest)"
                     alert.informativeText = "当前版本 \(current)。可以前往 GitHub 查看说明和下载新版。"
                     target = URL(string: ReleaseVersion.releases + "tag/v\(latest)")
                 } else {
                     alert.messageText = "已是最新版本"
-                    alert.informativeText = "当前使用 OrbitRing \(current)。"
+                    alert.informativeText = "当前使用 Vekori \(current)。"
                 }
             } catch {
                 alert.messageText = "暂时无法检查更新"

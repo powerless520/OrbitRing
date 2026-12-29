@@ -107,17 +107,18 @@ struct StudioView: View {
 
     private func header(scale: CGFloat) -> some View {
         ZStack {
-            HStack(spacing: 9) {
+            HStack(spacing: 6) {
                 if scale >= 0.9 {
                     OrbitMark()
                         .frame(width: 26, height: 26)
-                    Text("OrbitRing")
-                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                    Text("Vekori · 维刻")
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .lineLimit(1)
                 }
                 Spacer()
                 AccessButton(model: model)
             }
-            .padding(.leading, 91).padding(.trailing, 24)
+            .padding(.leading, max(78, 74 / scale)).padding(.trailing, 24)
             HStack(spacing: 2) {
                 tab(.wheel, "轮盘编辑", icon: "circle.grid.2x2")
                 tab(.profiles, "轮盘方案", icon: "square.stack")

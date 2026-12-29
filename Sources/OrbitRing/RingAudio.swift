@@ -92,7 +92,7 @@ struct CueCache {
 // Both synthesizing and opening an audio device can otherwise stall the event tap.
 // Only the serial queue accesses the cache and the short-lived players.
 private final class Playback: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "OrbitRing.audio", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "Vekori.audio", qos: .userInitiated)
     private var cache = CueCache()
     private var players: [AVAudioPlayer] = []
     private weak var lastHover: AVAudioPlayer?

@@ -237,7 +237,7 @@ namespace OrbitRing
         {
             modal = true;
             try {
-                var picker = new OpenFileDialog { Title = "导入插件", Filter = "OrbitRing 插件|*.json" };
+                var picker = new OpenFileDialog { Title = "导入插件", Filter = "Vekori 插件|*.json" };
                 if (picker.ShowDialog(this) == true) Review(Plugin.Read(picker.FileName));
             } catch (Exception ex) { MessageBox.Show(this, ex.Message, "无法安装插件"); }
             finally { modal = false; }
@@ -248,7 +248,7 @@ namespace OrbitRing
             if (plugin.LocalOnly) { Note("含本机步骤或自定义失败策略，无法导出为插件 v1。"); return; }
             modal = true;
             try {
-                var picker = new SaveFileDialog { FileName = plugin.id + ".plugin.json", Filter = "OrbitRing 插件|*.json" };
+                var picker = new SaveFileDialog { FileName = plugin.id + ".plugin.json", Filter = "Vekori 插件|*.json" };
                 if (picker.ShowDialog(this) == true) File.WriteAllBytes(picker.FileName, plugin.Export());
             } catch (Exception ex) { MessageBox.Show(this, ex.Message, "无法导出插件"); }
             finally { modal = false; }

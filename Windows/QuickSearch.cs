@@ -91,7 +91,7 @@ namespace OrbitRing
             foreach (var item in DesktopLayouts.Commands)
                 catalog.Add(new SearchEntry("actions", item.name, "组合布局", () => run(item)));
             foreach (var page in new[] { "偏好设置", "轮盘编辑", "轮盘方案", "场景", "脚本管理", "插件", "效率工具" })
-                catalog.Add(new SearchEntry("actions", page, "OrbitRing", () => navigate(page),
+                catalog.Add(new SearchEntry("actions", page, "Vekori", () => navigate(page),
                     page == "脚本管理" ? "本机脚本 脚本库 script" : ""));
             foreach (var path in Options.favorites.Where(p => !string.IsNullOrWhiteSpace(p))) {
                 var title = Sector.ValidWeb(path) ? path : Path.GetFileName(path);

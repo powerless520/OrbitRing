@@ -19,7 +19,7 @@ namespace OrbitRing
     {
         internal static ToolOptions Options = new ToolOptions();
         internal static Action Save = () => { };
-        internal static Action<string> Notify = s => MessageBox.Show(s, "OrbitRing");
+        internal static Action<string> Notify = s => MessageBox.Show(s, "Vekori");
         internal static Button Btn(string title, Action run)
         {
             var b = new Button
@@ -37,13 +37,13 @@ namespace OrbitRing
         }
         internal static void Guard(Action run)
         {
-            try { run(); } catch (Exception ex) { MessageBox.Show(ex.Message, "OrbitRing"); }
+            try { run(); } catch (Exception ex) { MessageBox.Show(ex.Message, "Vekori"); }
         }
         internal static Window Panel(string title, double width, double height)
         {
             var w = new Window
             {
-                Title = "OrbitRing · " + title,
+                Title = "Vekori · " + title,
                 Width = Math.Min(width, SystemParameters.WorkArea.Width),
                 Height = Math.Min(height, SystemParameters.WorkArea.Height),
                 WindowStartupLocation = WindowStartupLocation.CenterScreen,

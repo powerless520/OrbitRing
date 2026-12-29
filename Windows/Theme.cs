@@ -54,7 +54,7 @@ namespace OrbitRing
                 var value = Json.Read<ThemeSpec>(bytes, MaxBytes);
                 if (!value.Valid) throw new InvalidDataException("主题版本、颜色或动效参数无效。");
                 return value;
-            } catch (SerializationException) { throw new InvalidDataException("无法识别主题，请使用 OrbitRing 主题 JSON 文件。"); }
+            } catch (SerializationException) { throw new InvalidDataException("无法识别主题，请使用 Vekori 主题 JSON 文件。"); }
         }
 
         public byte[] Export()

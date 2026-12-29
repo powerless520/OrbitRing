@@ -20,7 +20,7 @@ struct ThemeArchive: Codable, Equatable, Identifiable {
         var errorDescription: String? {
             switch self {
             case .size: return "请选择不超过 16 KB 的主题文件。"
-            case .unsupported: return "无法识别主题。请使用 OrbitRing 主题 JSON，轮盘方案请在「轮盘方案」页导入。"
+            case .unsupported: return "无法识别主题。请使用 Vekori 主题 JSON，轮盘方案请在「轮盘方案」页导入。"
             case .parameters: return "主题的颜色、不透明度或动画时长超出范围。"
             }
         }
