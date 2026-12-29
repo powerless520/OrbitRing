@@ -8,6 +8,8 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(SettingsCategory.matches("跟随访达当前目录"), [.files])
         XCTAssertEqual(SettingsCategory.matches("左半屏"), [.windows])
         XCTAssertEqual(SettingsCategory.matches("OCR"), [.screenshots])
+        XCTAssertEqual(SettingsCategory.matches("截图 预览 时长"), [.screenshots])
+        XCTAssertEqual(SettingsCategory.matches("划词 JSON"), [.textTools])
         XCTAssertEqual(SettingsCategory.matches("分屏"), [.windows])
         XCTAssertEqual(SettingsCategory.matches("Option  快速"), [.gestures])
         XCTAssertEqual(SettingsCategory.matches("历史"), [.screenshots, .clipboard])

@@ -103,8 +103,12 @@ struct SearchItem: Identifiable {
             scope == $0.scope || (scope == .all && $0.scope != .clips && $0.scope != .files)
         }
         guard !terms.isEmpty else { return Array(candidates.prefix(60)) }
+        // ClipBuffer already orders by pin and recency. A query only filters that order.
+        if scope == .clips {
+            return Array(candidates.lazy.filter { item in terms.allSatisfy { item.score($0) != nil } }.prefix(60))
+        }
         #if canImport(OrbitCore)
-        if GestureEngine.rust && scope != .clips && scope != .files {
+        if GestureEngine.rust && scope != .files {
             let rows = candidates.map { [$0.name, $0.spelling, $0.initials, $0.aliases] }
             if let data = try? JSONEncoder().encode([terms.map(String.init)] + rows),
                let output = try? CoreConfig.transform(.searchRank, data),

@@ -82,12 +82,13 @@ final class ProjectWindows {
         return (link, path)
     }
 
-    private func candidates(_ path: String) throws -> [Window] {
+    private func candidates(_ path: String, bound: Window? = nil) throws -> [Window] {
         guard AXIsProcessTrusted() else { throw LayoutIssue.permission }
         var result: [Window] = []
         for app in NSWorkspace.shared.runningApplications where !app.isTerminated &&
             app.bundleURL?.resolvingSymlinksInPath().path == path {
-            let elements = try FocusedWindow.standardWindows(app.processIdentifier)
+            let elements = try FocusedWindow.standardWindows(app.processIdentifier,
+                includingMinimized: app == bound?.app ? bound?.element : nil)
             for element in elements {
                 var value: CFTypeRef?
                 guard AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &value) == .success,
@@ -140,14 +141,25 @@ final class ProjectWindows {
         let window = binding.chosen
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(window.element, kAXTitleAttribute as CFString, &value)
-        guard let now = try? candidates(path) else { return .uncertain }
+        guard let now = try? candidates(path, bound: window) else { return .uncertain }
         let alive = !window.app.isTerminated && status != .invalidUIElement
         let verified = status == .success && value as? String == window.title && !window.app.isHidden &&
-            now.contains(where: window.agrees) &&
-            AXUIElementCopyAttributeValue(window.element, kAXMinimizedAttribute as CFString, &value) == .success &&
-            value as? Bool == false
+            now.contains(where: window.agrees) && FocusedWindow.minimized(window.element) != nil
         return ProjectCommand.observed(alive: alive, verified: verified,
             unchangedOthers: !alive && now.allSatisfy { item in binding.others.contains(where: item.agrees) })
+    }
+
+    static func restoreIfNeeded(_ window: AXUIElement) async -> Bool {
+        guard let minimized = FocusedWindow.minimized(window) else { return false }
+        guard minimized else { return true }
+        let result = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        guard result == .success || result == .cannotComplete else { return false }
+        // During the Dock animation AX may temporarily time out, including after a successful write.
+        for _ in 0..<10 {
+            do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return false }
+            if FocusedWindow.minimized(window) == false { return true }
+        }
+        return false
     }
 
     func hint(_ target: String) -> String? {
@@ -168,10 +180,17 @@ final class ProjectWindows {
             notice(current == .closed ? "窗口已关闭，可选择「补开" + command.role + "」。" :
                    command.hint(current) + "，请在组合布局中重新绑定窗口。")
         case .focus:
-            // Raise the selected document before activating an app that may own several projects.
-            guard AXUIElementPerformAction(window.element, kAXRaiseAction as CFString) == .success,
-                  window.app.isActive || window.app.activate(options: []) else { notice("窗口无法置前，请检查辅助功能权限。"); return }
             Task {
+                guard bindings[id]?.chosen.agrees(window) == true,
+                      await Self.restoreIfNeeded(window.element),
+                      bindings[id]?.chosen.agrees(window) == true, state(group, command) == .ready else {
+                    notice("未能确认项目窗口已恢复，请检查窗口和绑定。"); return
+                }
+                // Raise the selected document before activating an app that may own several projects.
+                guard AXUIElementPerformAction(window.element, kAXRaiseAction as CFString) == .success,
+                      window.app.isActive || window.app.activate(options: []) else {
+                    notice("窗口无法置前，请检查辅助功能权限。"); return
+                }
                 try? await Task.sleep(nanoseconds: 160_000_000)
                 let app = AXUIElementCreateApplication(window.app.processIdentifier)
                 var value: CFTypeRef?

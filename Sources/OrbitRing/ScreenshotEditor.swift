@@ -11,7 +11,12 @@ struct ScreenshotEditor: View {
     @State private var color = Color.red
     @State private var coverColor = Color.black
     @State private var marks: [ScreenshotMark] = []
-    @State private var undone: [ScreenshotMark] = []
+    @State private var history: [[ScreenshotMark]] = []
+    @State private var undone: [[ScreenshotMark]] = []
+    @State private var selection: Int?
+    @State private var adjusting: MarkAdjustment?
+    @State private var movePreview: CGImage?
+    @State private var previewTime: TimeInterval = 0
     @State private var rendered: CGImage?
     @State private var draft: ScreenshotMark?
     @State private var message: String?
@@ -19,20 +24,25 @@ struct ScreenshotEditor: View {
     @State private var textPoint: CGPoint?
     @State private var fontSize: CGFloat = 22
     @State private var textScale: CGFloat = 1
-    @FocusState private var typing: Bool
+    private var drawing: Bool { draft != nil || adjusting != nil }
+    private var hint: String {
+        if selection != nil { return "拖动标注移动，拖动圆点缩放 · 点其他标注切换 · ⌘Z 撤销" }
+        return tool.hint + " · 点已有标注可调整"
+    }
     private var current: CGImage { rendered ?? image }
     private var viewport: CGRect { ScreenshotMark.viewport(image, marks) }
 
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
+            toolbar.disabled(drawing)
             Divider()
             GeometryReader { proxy in
                 let scale = min(proxy.size.width / viewport.width, proxy.size.height / viewport.height)
                 if scale > 0 {
-                    Image(decorative: current, scale: 1).resizable()
+                    Image(decorative: movePreview ?? current, scale: 1).resizable()
                         .frame(width: viewport.width * scale, height: viewport.height * scale)
-                        .overlay { preview(scale) }
+                        .overlay(alignment: .topLeading) { preview(scale) }
+                        .overlay(alignment: .topLeading) { controls(scale) }
                         .clipped()
                         .contentShape(Rectangle())
                         .gesture(draw(scale: scale))
@@ -44,7 +54,7 @@ struct ScreenshotEditor: View {
             HStack {
                 Text("\(current.width) × \(current.height)").monospacedDigit()
                 Spacer()
-                Text(message ?? tool.hint).lineLimit(2)
+                Text(message ?? hint).lineLimit(2)
             }.font(.callout).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.top, 10)
             HStack {
                 Button { recognize(current) } label: { Label("识字", systemImage: "text.viewfinder") }
@@ -52,7 +62,7 @@ struct ScreenshotEditor: View {
                 Spacer()
                 Button("另存为…", action: save).keyboardShortcut("s")
                 Button("复制并关闭", action: copyImage).keyboardShortcut("c").buttonStyle(.borderedProminent)
-            }.padding(12)
+            }.padding(12).disabled(drawing)
         }
         .sheet(isPresented: Binding(get: { textPoint != nil }, set: { if !$0 { textPoint = nil } })) {
             VStack(alignment: .leading, spacing: 12) {
@@ -62,22 +72,26 @@ struct ScreenshotEditor: View {
                     ColorPicker("颜色", selection: $color, supportsOpacity: false).labelsHidden()
                     Stepper("字号 \(Int(fontSize))", value: $fontSize, in: 10...72, step: 2).fixedSize()
                 }
-                TextEditor(text: $text).focused($typing).font(.system(size: 16))
+                MarkTextInput(value: $text, submit: addText)
                     .frame(width: 350, height: 94).padding(6)
                     .background(.background, in: RoundedRectangle(cornerRadius: 7))
                 HStack {
+                    Text("回车添加 · ⇧ 回车换行").font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button("取消") { textPoint = nil }.keyboardShortcut(.cancelAction)
-                    Button("添加") {
-                        guard let point = textPoint else { return }
-                        commit(ScreenshotMark(tool: .text, color: color, width: max(1, fontSize / textScale),
-                                              points: [point], text: text))
-                        textPoint = nil
-                    }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .keyboardShortcut(.return, modifiers: .command).buttonStyle(.borderedProminent)
+                    Button("添加", action: addText)
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .buttonStyle(.borderedProminent)
                 }
-            }.padding(20).onAppear { typing = true }
+            }.padding(20)
         }
+    }
+
+    private func addText() {
+        guard let point = textPoint, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        commit(ScreenshotMark(tool: .text, color: color, width: max(1, fontSize / textScale),
+                              points: [point], text: text))
+        textPoint = nil
     }
 
     private var toolbar: some View {
@@ -85,6 +99,7 @@ struct ScreenshotEditor: View {
             ForEach(DrawingTool.allCases, id: \.self) { item in
                 Button {
                     tool = item
+                    selection = nil
                     message = nil
                 } label: {
                     VStack(spacing: 4) {
@@ -102,11 +117,19 @@ struct ScreenshotEditor: View {
                 .labelsHidden().disabled(tool == .crop || tool == .mosaic)
             Divider().frame(height: 20)
             Button {
-                if let last = marks.last, update(Array(marks.dropLast())) { undone.append(last) }
+                let old = marks
+                if let previous = history.last, update(previous) {
+                    history.removeLast()
+                    undone.append(old)
+                }
             } label: { Image(systemName: "arrow.uturn.backward") }
-            .help("撤销").disabled(marks.isEmpty).keyboardShortcut("z")
+            .help("撤销").disabled(history.isEmpty).keyboardShortcut("z")
             Button {
-                if let last = undone.last, update(marks + [last]) { undone.removeLast() }
+                let old = marks
+                if let next = undone.last, update(next) {
+                    undone.removeLast()
+                    history.append(old)
+                }
             } label: { Image(systemName: "arrow.uturn.forward") }
             .help("重做").disabled(undone.isEmpty).keyboardShortcut("z", modifiers: [.command, .shift])
         }.padding(10)
@@ -135,6 +158,50 @@ struct ScreenshotEditor: View {
         }
     }
 
+    private func area(at index: Int) -> CGRect {
+        marks[..<index].last { $0.tool == .crop }?.bounds ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
+    }
+
+    @ViewBuilder private func controls(_ scale: CGFloat) -> some View {
+        if let i = selection, marks.indices.contains(i) {
+            let mark = adjusting?.mark ?? marks[i]
+            let rect = mark.frame(in: area(at: i))
+            ZStack(alignment: .topLeading) {
+                if mark.tool != .arrow {
+                    Rectangle().stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        .frame(width: rect.width * scale, height: rect.height * scale)
+                        .offset(x: (rect.minX - viewport.minX) * scale, y: (rect.minY - viewport.minY) * scale)
+                }
+                ForEach(Array(mark.handles(in: area(at: i)).enumerated()), id: \.offset) { _, point in
+                    Circle().fill(.white).overlay(Circle().stroke(Color.accentColor, lineWidth: 2))
+                        .frame(width: 10, height: 10)
+                        .position(x: (point.x - viewport.minX) * scale, y: (point.y - viewport.minY) * scale)
+                }
+            }.allowsHitTesting(false)
+        }
+    }
+
+    private func hit(_ point: CGPoint, scale: CGFloat) -> MarkAdjustment? {
+        if let i = selection, marks.indices.contains(i) {
+            let handles = marks[i].handles(in: area(at: i))
+            if let h = handles.firstIndex(where: { hypot(point.x - $0.x, point.y - $0.y) <= 9 / scale }) {
+                return MarkAdjustment(index: i, handle: h, area: area(at: i), mark: marks[i])
+            }
+        }
+        let visible = viewport
+        for i in marks.indices.reversed() {
+            let canvas = marks[i].tool == .text ? area(at: i) : visible
+            if marks[i].contains(point, in: canvas, tolerance: 5 / scale) {
+                return MarkAdjustment(index: i, handle: nil, area: canvas, mark: marks[i])
+            }
+        }
+        return nil
+    }
+
+    private func adjusted(_ edit: MarkAdjustment, from: CGPoint, to: CGPoint) -> ScreenshotMark {
+        marks[edit.index].adjusted(from: from, to: to, handle: edit.handle, in: edit.area, visible: viewport)
+    }
+
     private func draw(scale: CGFloat) -> some Gesture {
         func pixel(_ point: CGPoint) -> CGPoint {
             CGPoint(x: viewport.minX + min(viewport.width, max(0, point.x / scale)),
@@ -142,6 +209,27 @@ struct ScreenshotEditor: View {
         }
         return DragGesture(minimumDistance: 0)
             .onChanged { value in
+                let start = pixel(value.startLocation)
+                if draft == nil && adjusting == nil && selection != nil {
+                    let target = hit(start, scale: scale)
+                    // Allow overlapping strokes. Only drag a selected object, otherwise a tap selects it.
+                    if let target, target.index == selection {
+                        adjusting = target
+                    }
+                }
+                if var edit = adjusting {
+                    guard hypot(value.translation.width, value.translation.height) >= 2 else { return }
+                    edit.mark = adjusted(edit, from: start, to: pixel(value.location))
+                    adjusting = edit
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if now - previewTime >= 1.0 / 30 {
+                        previewTime = now
+                        if let next = ScreenshotMark.replacing(edit.index, with: edit.mark, in: marks, image: image) {
+                            movePreview = ScreenshotMark.render(image, next)
+                        }
+                    }
+                    return
+                }
                 guard tool != .text else { return }
                 if draft == nil {
                     draft = ScreenshotMark(tool: tool, color: tool == .cover ? coverColor : color,
@@ -151,12 +239,35 @@ struct ScreenshotEditor: View {
                 draft?.points.append(pixel(value.location))
             }
             .onEnded { value in
+                let start = pixel(value.startLocation)
+                let tapped = hypot(value.translation.width, value.translation.height) < 2
+                if let edit = adjusting {
+                    adjusting = nil
+                    movePreview = nil
+                    guard !tapped else { return }
+                    let changed = adjusted(edit, from: start, to: pixel(value.location))
+                    guard changed.points != marks[edit.index].points || changed.width != marks[edit.index].width else { return }
+                    guard let next = ScreenshotMark.replacing(edit.index, with: changed, in: marks, image: image) else {
+                        message = "处理失败，已保留上一步图片"
+                        return
+                    }
+                    record(next, selected: edit.index)
+                    return
+                }
+                if tapped, let target = hit(start, scale: scale) {
+                    draft = nil
+                    message = nil
+                    selection = target.index
+                    return
+                }
+                selection = nil
                 if tool == .text {
                     text = ""
                     textScale = scale
                     textPoint = pixel(value.startLocation)
                     return
                 }
+                if tapped && tool != .pen { draft = nil; return }
                 guard var mark = draft else { return }
                 draft = nil
                 if [.mosaic, .crop, .cover, .rectangle].contains(mark.tool),
@@ -170,7 +281,16 @@ struct ScreenshotEditor: View {
     }
 
     private func commit(_ mark: ScreenshotMark) {
-        if update(marks + [mark]) { undone.removeAll() }
+        record(marks + [mark], selected: mark.tool == .crop ? nil : marks.count)
+    }
+
+    private func record(_ next: [ScreenshotMark], selected: Int?) {
+        let old = marks
+        guard update(next) else { return }
+        history.append(old)
+        if history.count > 64 { history.removeFirst() }
+        undone.removeAll()
+        selection = selected
     }
 
     private func update(_ next: [ScreenshotMark]) -> Bool {
@@ -178,6 +298,9 @@ struct ScreenshotEditor: View {
             message = "处理失败，已保留上一步图片"
             return false
         }
+        adjusting = nil
+        movePreview = nil
+        selection = nil
         marks = next
         rendered = result
         message = nil

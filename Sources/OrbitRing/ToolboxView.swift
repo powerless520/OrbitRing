@@ -263,7 +263,7 @@ struct ToolBrowser: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.faint, in: RoundedRectangle(cornerRadius: 13))
         .dropDestination(for: URL.self) { urls, _ in
-            guard section == .favorites, !quick else { return false }
+            guard section == .favorites else { return false }
             return store.collect(urls)
         }
     }
@@ -297,7 +297,7 @@ struct ToolBrowser: View {
     private var emptyDetail: String {
         if !search.isEmpty { return "试试其他关键词，或清空搜索框。" }
         switch section {
-        case .favorites: return quick ? "前往管理工具，添加常用文件和网址。" : "拖入文件、文件夹或应用，也可以点击上方按钮添加网址。"
+        case .favorites: return quick ? "拖入文件、文件夹或应用。网址可在管理工具中添加。" : "拖入文件、文件夹或应用，也可以点击上方按钮添加网址。"
         case .recent: return store.recentError ?? "仅显示最近 30 天在桌面、文稿和下载目录中使用过的 Spotlight 索引文件。"
         case .clipboard:
             if !history.enabled { return quick ? "前往管理工具，开启记录剪贴板历史。" : "开启左侧的「记录剪贴板历史」后，将在内存中保留新复制的纯文本。" }

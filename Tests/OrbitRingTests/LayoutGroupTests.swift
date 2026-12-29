@@ -107,7 +107,10 @@ final class LayoutGroupTests: XCTestCase {
             var saved = item
             saved.placement = .maximize
             try saved.record(frame, in: area, screenID: "A")
-            XCTAssertEqual(saved, item)
+            XCTAssertEqual(saved.rect(in: area), frame)
+            XCTAssertEqual([saved.x, saved.y, saved.width, saved.height], [item.x, item.y, item.width, item.height])
+            XCTAssertNil(saved.placement)
+            XCTAssertEqual(saved.screen, item.screen)
             for (left, right) in [(WindowPlacement.leftThird, WindowPlacement.rightTwoThirds), (.leftTwoThirds, .rightThird)] {
                 let a = WindowDesktop.tile(left, window: area, in: area)
                 let b = WindowDesktop.tile(right, window: area, in: area)
@@ -115,6 +118,23 @@ final class LayoutGroupTests: XCTestCase {
                 XCTAssertEqual(a.union(b), area)
             }
         }
+    }
+
+    func testRecordedLayoutPreservesEdgesUntilEdited() throws {
+        let area = CGRect(x: -1470, y: 25, width: 1470, height: 900)
+        let frame = CGRect(x: -490, y: 25, width: 490, height: 900)
+        var slot = LayoutSlot(path: "/Applications/Example.app")
+        try slot.record(frame, in: area, screenID: "A")
+        var copy = try JSONDecoder().decode(LayoutSlot.self, from: JSONEncoder().encode(slot))
+        XCTAssertEqual(copy.rect(in: area), frame)
+        XCTAssertEqual(copy.rect(in: CGRect(x: 10, y: -800, width: 1000, height: 800)),
+                       CGRect(x: 677, y: -800, width: 333, height: 800))
+        copy.width = 30
+        XCTAssertNil(copy.recorded)
+        XCTAssertEqual(copy.rect(in: area).width, 441)
+        slot.placement = .left
+        XCTAssertNil(slot.recorded)
+        XCTAssertThrowsError(try slot.record(.zero, in: .zero, screenID: "A"))
     }
 
     func testLocalRulesRejectOverflowsAndAmbiguity() throws {

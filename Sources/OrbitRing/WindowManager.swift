@@ -134,7 +134,14 @@ final class FocusedWindow: LayoutWindow {
     private let titleRule: String?
     var currentTitle: String? { attribute(kAXTitleAttribute) as? String }
 
-    static func standardWindows(_ pid: pid_t, rule: String? = nil) throws -> [AXUIElement] {
+    static func minimized(_ window: AXUIElement) -> Bool? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &value) == .success else { return nil }
+        return value as? Bool
+    }
+
+    static func standardWindows(_ pid: pid_t, rule: String? = nil,
+                                includingMinimized bound: AXUIElement? = nil) throws -> [AXUIElement] {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.08)
         var result: CFTypeRef?
@@ -145,10 +152,12 @@ final class FocusedWindow: LayoutWindow {
             AXUIElementSetMessagingTimeout(window, 0.08)
             guard AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &role) == .success,
                   let subrole = role as? String else { throw LayoutIssue.noWindow }
+            // AppKit can report a minimized standard window as AXDialog. Only a previously
+            // bound window may use this exception, never an arbitrary dialog or a new match.
             if subrole == kAXDialogSubrole as String || subrole == kAXSystemDialogSubrole as String {
-                throw LayoutFailure("请先关闭对话框。")
-            }
-            guard subrole == kAXStandardWindowSubrole as String else { return false }
+                guard subrole == kAXDialogSubrole as String, let bound, CFEqual(bound, window),
+                      minimized(window) == true else { throw LayoutFailure("请先关闭对话框。") }
+            } else if subrole != kAXStandardWindowSubrole as String { return false }
             guard let rule, !rule.isEmpty else { return true }
             var title: CFTypeRef?
             guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title) == .success,

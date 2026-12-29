@@ -25,13 +25,18 @@ namespace OrbitRing
             return Math.Min(normal, Math.Max(240, normal * (1 - .18 * blend)));
         }
 
+        private static double FlickThreshold(double size) => Math.Max(80, size * .28);
+
+        internal static string FlickHint(int size, int delay) =>
+            $"按下后立即向目标划出至少 {Math.Ceiling(FlickThreshold(size))} DIP，在 55–{Math.Min(delay, 280)} 毫秒内松键可提前执行。慢一些仍可长按选择，靠近屏幕边缘请长按。";
+
         public static bool Flick(long ms, double dx, double dy, double size, double spanFactor,
                                  double clearance, bool sameScreen)
         {
             if (!sameScreen || clearance < size * spanFactor / 2 + 1) return false;
             if (RustCore.Enabled) return RustCore.Flick(ms, dx, dy, size) == 1;
             if (ms < 55 || ms > 280) return false;
-            double threshold = Math.Max(80, size * .28);
+            double threshold = FlickThreshold(size);
             return dx * dx + dy * dy >= threshold * threshold;
         }
     }

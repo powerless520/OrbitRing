@@ -125,6 +125,20 @@ struct PreferencesEditor: View {
                 Text("移动和调整其他应用的窗口需要辅助功能权限。")
                 Button("打开辅助功能设置…") { KeySender.openPrivacySettings() }.buttonStyle(.link)
             }
+        case .textTools:
+            card("选中文字时") {
+                HStack {
+                    fieldTitle("启用划词轮盘")
+                    Spacer()
+                    SelectionWheelToggle(store: model.tools)
+                }
+                Text("需要辅助功能权限。关闭后仍可在划词工具中手动输入，进行翻译、搜索、大小写、JSON 和时间戳转换。")
+                    .font(.caption).foregroundStyle(Color.secondaryInk)
+                Button("打开划词工具…") {
+                    model.tools.showingText = true
+                    model.page = .tools
+                }.buttonStyle(.link)
+            }
         case .screenshots:
             card("截图完成后") {
                 HStack {
@@ -233,7 +247,7 @@ struct PreferencesEditor: View {
             }
             card(GestureEngine.rust ? "划选 · Rust 引擎" : "划选 · Swift 引擎") {
                 SettingsToggle("快速划选", isOn: $model.config.quickFlick)
-                Text("开启后，按住触发键迅速划出即可松键执行，无需等满按住时长。")
+                Text(Flick.hint(size: model.config.size, delay: model.config.delay))
                     .font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
                     .fixedSize(horizontal: false, vertical: true)
                 slider("分组停留", value: $model.config.gestures.dwellMs, range: 100...600, step: 10,
