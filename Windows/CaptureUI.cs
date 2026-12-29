@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -117,17 +118,23 @@ namespace OrbitRing
         internal static async void Recognize(BitmapSource image, bool translate)
         {
             var w = Panel(translate ? "截图翻译" : "截图识字", 580, 380);
+            await ShowReader(w, image, translate, ReadText);
+        }
+
+        private static async Task ShowReader(Window w, BitmapSource image, bool translate,
+            Func<BitmapSource, CancellationToken, Task<string>> read)
+        {
             var dock = new DockPanel { Margin = new Thickness(15) }; w.Content = dock;
             var text = new TextBox
             {
-                Text = "正在使用 Windows 本地文字识别…",
+                Text = "正在本机识别文字… 按 Esc 可取消，不会改动剪贴板。",
                 IsReadOnly = true,
                 AcceptsReturn = true,
                 TextWrapping = TextWrapping.Wrap,
                 Padding = new Thickness(9),
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto
             };
-            var bar = new WrapPanel { IsEnabled = false };
+            var bar = new WrapPanel { Visibility = Visibility.Collapsed };
             bar.Children.Add(Btn("复制并关闭", () => { Clipboard.SetText(text.Text); w.Close(); }));
             bar.Children.Add(Btn("网页翻译…", () =>
             {
@@ -137,27 +144,71 @@ namespace OrbitRing
                     Open("https://translate.google.com/?sl=auto&tl=zh-CN&text=" + Uri.EscapeDataString(text.Text) + "&op=translate");
             }));
             if (translate) bar.Children.Add(new TextBlock { Text = "校对后点击网页翻译", VerticalAlignment = VerticalAlignment.Center });
-            DockPanel.SetDock(bar, Dock.Bottom); dock.Children.Add(bar); dock.Children.Add(text); w.Show();
-            try
-            {
-                var result = await Task.Run(() => ReadText(image));
-                text.Text = string.IsNullOrWhiteSpace(result) ? "未识别到文字，请重新框选。" : result;
-                text.IsReadOnly = false; bar.IsEnabled = !string.IsNullOrWhiteSpace(result);
+            var cancel = Btn("取消识别", w.Close);
+            cancel.HorizontalAlignment = HorizontalAlignment.Right;
+            DockPanel.SetDock(bar, Dock.Bottom); dock.Children.Add(bar);
+            DockPanel.SetDock(cancel, Dock.Bottom); dock.Children.Add(cancel);
+            dock.Children.Add(text);
+            using (var stop = new CancellationTokenSource()) {
+                var token = stop.Token;
+                void Closed(object sender, EventArgs args) => stop.Cancel();
+                w.Closed += Closed;
+                try {
+                    w.Show();
+                    var result = await Task.Run(() => read(image, token), token);
+                    if (token.IsCancellationRequested) return;
+                    text.Text = string.IsNullOrWhiteSpace(result) ? "未识别到文字，请重新框选。" : result;
+                    text.IsReadOnly = false;
+                    bar.IsEnabled = !string.IsNullOrWhiteSpace(result);
+                } catch (Exception ex) {
+                    if (token.IsCancellationRequested) return;
+                    text.Text = "无法识别，请检查 Windows 语言包中的 OCR 组件。\n" + ex.GetBaseException().Message;
+                    bar.IsEnabled = false;
+                } finally {
+                    w.Closed -= Closed;
+                }
             }
-            catch (Exception ex) { text.Text = "无法识别，请检查 Windows 语言包中的 OCR 组件。\n" + ex.GetBaseException().Message; }
+            dock.Children.Remove(cancel);
+            bar.Visibility = Visibility.Visible;
+        }
+
+        // Exercise the real window in --self-test without desktop pixels, OCR
+        // language packs, a clipboard write, or a translation request.
+        internal static async Task CheckReaderCancellation()
+        {
+            var input = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[4], 4);
+            input.Freeze();
+            var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = Panel("识字自检", 580, 380);
+            var reader = ShowReader(window, input, true, (image, token) => {
+                started.SetResult(token);
+                return pending.Task;
+            });
+            if (await Task.WhenAny(started.Task, reader, Task.Delay(5000)) != started.Task)
+                throw new InvalidOperationException("Reader did not start");
+            var dock = (DockPanel)window.Content;
+            dock.Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            pending.SetResult("late result");
+            await reader;
+            if (!(await started.Task).IsCancellationRequested || window.IsVisible ||
+                dock.Children.OfType<TextBox>().Single().Text == "late result")
+                throw new InvalidOperationException("Closing the reader must discard the pending result");
         }
 
         // Use the system WinRT projection at runtime; builds don't require the Windows UWP SDK.
-        internal static async Task<string> ReadText(BitmapSource image)
+        internal static async Task<string> ReadText(BitmapSource image, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             var runtime = Assembly.Load("System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
             Type Win(string type) => Type.GetType("Windows." + type + ", Windows.Foundation, ContentType=WindowsRuntime", true);
             var asTask = runtime.GetType("System.WindowsRuntimeSystemExtensions").GetMethods().Single(m => m.Name == "AsTask" &&
-                m.IsGenericMethodDefinition && m.GetGenericArguments().Length == 1 && m.GetParameters().Length == 1 &&
+                m.IsGenericMethodDefinition && m.GetGenericArguments().Length == 1 && m.GetParameters().Length == 2 &&
+                m.GetParameters()[1].ParameterType == typeof(CancellationToken) &&
                 m.GetParameters()[0].ParameterType.Name == "IAsyncOperation" + (char)96 + "1");
             async Task<object> Wait(object operation, Type result)
             {
-                var job = (Task)asTask.MakeGenericMethod(result).Invoke(null, new[] { operation });
+                var job = (Task)asTask.MakeGenericMethod(result).Invoke(null, new object[] { operation, token });
                 await job.ConfigureAwait(false);
                 return job.GetType().GetProperty("Result").GetValue(job);
             }
@@ -166,16 +217,20 @@ namespace OrbitRing
             if (ocr == null) throw new InvalidOperationException("未安装可用的文字识别语言。");
             using (var bytes = new MemoryStream())
             {
+                token.ThrowIfCancellationRequested();
                 Write(image, bytes); bytes.Position = 0;
+                token.ThrowIfCancellationRequested();
                 var extension = runtime.GetType("System.IO.WindowsRuntimeStreamExtensions");
                 using (var random = (IDisposable)extension.GetMethod("AsRandomAccessStream").Invoke(null, new object[] { bytes }))
                 {
                     var decoder = Win("Graphics.Imaging.BitmapDecoder");
                     var fromStream = decoder.GetMethods().Single(m => m.Name == "CreateAsync" && m.GetParameters().Length == 1);
                     var decoded = await Wait(fromStream.Invoke(null, new object[] { random }), decoder);
+                    token.ThrowIfCancellationRequested();
                     var software = Win("Graphics.Imaging.SoftwareBitmap");
                     using (var pixels = (IDisposable)await Wait(decoder.GetMethod("GetSoftwareBitmapAsync", Type.EmptyTypes).Invoke(decoded, null), software))
                     {
+                        token.ThrowIfCancellationRequested();
                         var output = Win("Media.Ocr.OcrResult");
                         var result = await Wait(engine.GetMethod("RecognizeAsync").Invoke(ocr, new object[] { pixels }), output);
                         return (string)output.GetProperty("Text").GetValue(result);

@@ -14,9 +14,9 @@ using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("Vekori · 维刻")]
 [assembly: AssemblyProduct("Vekori · 维刻")]
-[assembly: AssemblyVersion("3.1.0.0")]
-[assembly: AssemblyFileVersion("3.1.0.0")]
-[assembly: AssemblyInformationalVersion("3.1.0")]
+[assembly: AssemblyVersion("3.1.1.0")]
+[assembly: AssemblyFileVersion("3.1.1.0")]
+[assembly: AssemblyInformationalVersion("3.1.1-dev")]
 
 namespace OrbitRing
 {
@@ -216,6 +216,7 @@ namespace OrbitRing
             };
             studio.Timing = monitor.Timing;
             studio.StartProbe = () => diagnose.PerformClick();
+            studio.RecheckListener = monitor.RecheckListener;
             studio.Probing = () => monitor.Diagnosing;
             studio.ListenerStatus = () => monitor.ListenerStatus;
             ShowEditor();
@@ -526,6 +527,7 @@ namespace OrbitRing
                         CheckFailureDialog(test);
                         CheckWindowEditor(test, config);
                         MarkupWindow.CheckEditing();
+                        await CaptureUI.CheckReaderCancellation();
                         var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
                         var nested = Profile.Default().actions;

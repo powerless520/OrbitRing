@@ -74,6 +74,8 @@ final class ConfigurationRecoveryTests: XCTestCase {
         defaults.set(bytes, forKey: backup)
         defaults.set(try JSONEncoder().encode(Configuration()), forKey: old)
         XCTAssertNil(try store.open { _ in false })
+        XCTAssertFalse(Configuration().save(to: defaults))
+        XCTAssertEqual(defaults.data(forKey: backup), bytes)
         XCTAssertNil(defaults.object(forKey: current))
         XCTAssertEqual(try store.open { $0 == .backup }, snapshot)
         XCTAssertEqual(store.read().recovery, nil)

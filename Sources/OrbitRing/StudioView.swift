@@ -312,7 +312,14 @@ private struct WheelCanvas: View {
                     .help("从主轮盘开始练习按键或鼠标选择，不会执行实际动作")
                 }
                 Spacer()
-                if let toast = model.toast {
+                if model.settingsSaveFailed {
+                    HStack(spacing: 12) {
+                        Label("设置未保存，请先导出需要的方案", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(Color(hex: 0xad4627))
+                        Button("重试保存") { model.retrySavingSettings() }
+                            .buttonStyle(StudioButton())
+                    }
+                } else if let toast = model.toast {
                     Text(toast)
                         .lineLimit(1)
                         .foregroundStyle(.white)

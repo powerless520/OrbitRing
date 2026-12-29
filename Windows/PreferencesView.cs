@@ -10,6 +10,7 @@ namespace OrbitRing
     {
         internal GestureTiming Timing = new GestureTiming();
         internal Action StartProbe;
+        internal Action RecheckListener;
         internal Func<bool> Probing;
         internal Func<string> ListenerStatus;
         private string probeResult = "";
@@ -25,8 +26,9 @@ namespace OrbitRing
         private string Diagnostics()
         {
             return "Vekori · Windows " + Product.Version + " · 轮盘 v7 · 引擎 " + (RustCore.Enabled ? "Rust" : "C#") +
-                "\n" + (ListenerStatus?.Invoke() ?? "状态未知") + " · 长按 " + model.delay + " ms · 边界保护 " + model.boundaryDegrees + "°" +
-                (Probing?.Invoke() == true ? "\n请在 12 秒内切到目标应用试按一次。" : probeResult == "" ? "" : "\n" + probeResult) +
+                "\n" + (ListenerStatus?.Invoke() ?? "状态未知") + " · 触发键 " + TriggerBinding.Labels[model.trigger] +
+                " · 长按 " + model.delay + " ms · 边界保护 " + model.boundaryDegrees + "°" +
+                (Probing?.Invoke() == true ? "\n请在 12 秒内切到目标应用，单独按住触发键再松开。" : probeResult == "" ? "" : "\n" + probeResult) +
                 (practice.Total == 0 ? "" : "\n" + practice.Summary) + (Timing.Summary == "" ? "" : "\n" + Timing.Summary);
         }
 
@@ -47,8 +49,9 @@ namespace OrbitRing
                 StartProbe?.Invoke(); Render();
             }), Gap(Button("应用规则", ShowRules), 0, 8)), 10));
             panel.Children.Add(Gap(Line(Button("复制诊断摘要", () => CopyValue(Diagnostics(), "已复制诊断摘要。")),
-                Gap(Button("刷新", Render), 0, 8), Gap(Button("清除记录", () => { practice = new GesturePractice(); probeResult = ""; Timing.Clear(); Render(); }), 0, 8)), 10));
-            panel.Children.Add(Gap(Body("仅保留本次试按、练习计数及每段最近 256 次耗时。直接快划无窗口更新。点击刷新查看，不记录按键、轨迹或路径。"), 8));
+                Gap(Button("重新检测", () => { RecheckListener?.Invoke(); Render(); }), 0, 8),
+                Gap(Button("清除记录", () => { practice = new GesturePractice(); probeResult = ""; Timing.Clear(); Render(); }), 0, 8)), 10));
+            panel.Children.Add(Gap(Body("重新检测会尝试恢复未连接的鼠标监听，不会开启已暂停的监听。仅保留本次试按、练习计数及每段最近 256 次耗时，不记录按键内容、轨迹或路径。"), 8));
         }
 
         private void PracticeBoundaries()

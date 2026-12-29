@@ -1533,6 +1533,14 @@ internal static class Tests
         Check(Poll(101, paused: true) == 0, "stop from idle");
         last = 101;
         Check(Poll(102) == 32, "resume samples immediately");
+        last = 0;
+        Check(Poll(50000) == 64, "idle before diagnosis");
+        int beforeTrial = samples;
+        Check(polling.Interval(false, false, false, 220, 50001, diagnosing: true) == 16 &&
+            samples == beforeTrial, "a manual trial overrides idle without extra sampling");
+        Check(Poll(50002) == 64, "trial completion restores idle policy immediately");
+        Check(polling.Interval(true, false, false, 220, 50003, diagnosing: true) == 0,
+            "suspension still wins during a manual trial");
     }
 
     private static void SettingsWriterTests()
@@ -1634,6 +1642,10 @@ internal static class Tests
                 catch (IOException) { count++; }
             }
             File.WriteAllText(path, "{");
+            byte[] knownGood = File.ReadAllBytes(backup);
+            Invalid(() => SettingsWriter.SaveFile(path, new Settings { size = 400 }));
+            Check(File.ReadAllText(path) == "{" && File.ReadAllBytes(backup).SequenceEqual(knownGood),
+                "autosave must not rotate a broken primary over the last good backup");
             Check(SettingsWriter.LoadFile(path, _ => false) == null && File.ReadAllText(path) == "{" &&
                 Directory.GetFiles(directory).Length == 2, "declining recovery changes nothing");
             Check(SettingsWriter.LoadFile(path, _ => true).size == 410 && SettingsWriter.LoadFile(path, Unexpected).size == 410 &&
@@ -1641,6 +1653,9 @@ internal static class Tests
             Check(File.ReadAllText(Directory.GetFiles(directory, "settings.json.corrupt-*").Single()) == "{",
                 "preserve corrupt primary for manual recovery");
             File.Delete(path);
+            Invalid(() => SettingsWriter.SaveFile(path, new Settings { size = 400 }));
+            Check(!File.Exists(path) && File.ReadAllBytes(backup).SequenceEqual(knownGood),
+                "a missing primary with a backup requires consent before any save");
             Check(SettingsWriter.LoadFile(path, _ => true).size == 410 && File.Exists(path), "restore missing primary");
             SettingsWriter.SaveFile(path, new Settings { size = 370 });
             Check(SettingsWriter.LoadFile(path, Unexpected).size == 370 && Settings.Load(File.ReadAllBytes(backup)).size == 410,

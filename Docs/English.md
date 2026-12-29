@@ -188,6 +188,8 @@ The SwiftUI/AppKit and WPF interfaces stay native. The optional Rust engine shar
 
 ## Build and run
 
+**v3.1.1 is under development.** You can recheck the listener from Diagnostics and press Escape to cancel text recognition. Settings recovery also protects the last readable backup. The public downloads above remain at v3.1.0. [Verification checklist in Chinese](Parity.md#311-稳定性回归)
+
 For macOS, install Xcode or the command line tools with Swift 5.9 or later. System translation requires a Swift 6 toolchain with the Translation framework.
 
 ```sh

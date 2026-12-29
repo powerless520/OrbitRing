@@ -50,12 +50,12 @@ namespace OrbitRing
 
         public TriggerPolling(Func<uint?> lastInput) { this.lastInput = lastInput; }
 
-        public int Interval(bool paused, bool held, bool quick, int delay, uint now)
+        public int Interval(bool paused, bool held, bool quick, int delay, uint now, bool diagnosing = false)
         {
-            if (paused || held || quick || delay < 200) {
+            if (paused || held || quick || diagnosing || delay < 200) {
                 sampledAt = null;
                 idle = false;
-                return paused ? 0 : held || quick ? 16 : 32;
+                return paused ? 0 : held || quick || diagnosing ? 16 : 32;
             }
 
             // Sample at most once a second while active and four times a second while idle.

@@ -174,7 +174,14 @@ namespace OrbitRing
 
         public static void SaveFile(string path, Settings snapshot)
         {
-            Commit(path, Encode(snapshot), File.Exists(path) ? path + ".bak" : null);
+            var bytes = Encode(snapshot);
+            // The primary may have changed since startup. Never turn an unreadable
+            // primary into the recovery copy, or silently skip a pending restore.
+            var previous = ReadFile(path, out bool invalid);
+            string backup = path + ".bak";
+            if (invalid || (previous == null && File.Exists(backup)))
+                throw new InvalidDataException("当前设置文件已损坏或缺失。已保留原文件和备份，请重新打开 Vekori 进行恢复。");
+            Commit(path, bytes, previous == null ? null : backup);
         }
 
         private static void Commit(string path, byte[] bytes, string previousPath)

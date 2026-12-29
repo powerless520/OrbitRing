@@ -28,6 +28,9 @@ final class AppModel: ObservableObject {
         didSet {
             guard oldValue != config else { return }
             if recentImport != nil { recentImport = nil }
+            if oldValue.trigger != config.trigger || oldValue.delay != config.delay || oldValue.enabled != config.enabled {
+                resetProbeResult()
+            }
             if persists && !committingImport { saver.schedule(config) }
             if persists && oldValue.profiles != config.profiles {
                 retiredIcons.formUnion(oldValue.customIconIDs.subtracting(config.customIconIDs))
@@ -42,7 +45,17 @@ final class AppModel: ObservableObject {
     @Published private(set) var parentID: UUID?
     @Published var drop: PendingDrop?
     private let persists: Bool
-    private lazy var saver = ConfigurationSaver()
+    @Published private(set) var settingsSaveFailed = false
+    private lazy var saver: ConfigurationSaver = {
+        let writer = ConfigurationSaver()
+        writer.didSave = { [weak self] success in
+            let failed = !success
+            guard let self, settingsSaveFailed != failed else { return }
+            settingsSaveFailed = failed
+            if failed { overlay.notice("设置未保存，原配置和备份仍保留。请先导出需要的方案。") }
+        }
+        return writer
+    }()
     private var retiredIcons = Set<UUID>()
     @Published var page = Page.wheel
     @Published var settingsCategory = SettingsCategory.gestures
@@ -187,6 +200,12 @@ final class AppModel: ObservableObject {
         if persists { saver.submit() }
     }
 
+    func retrySavingSettings() {
+        guard persists, settingsSaveFailed else { return }
+        saver.schedule(config)
+        saver.submit()
+    }
+
     func stop() {
         sceneShortcuts?.stop()
         sceneShortcuts = nil
@@ -226,18 +245,29 @@ final class AppModel: ObservableObject {
     }
     func clearDiagnostics() {
         practice = GesturePractice()
-        probeSummary = ""
+        resetProbeResult()
         overlay.timing.clear()
     }
-    func refreshDiagnostics() { refreshAccess(); objectWillChange.send() }
+    func refreshDiagnostics() { checkAccessOnReturn(); objectWillChange.send() }
     @Published var probeSummary = ""
+    private var probeGeneration: UInt = 0
+
+    private func resetProbeResult() {
+        probeGeneration &+= 1
+        if !probeSummary.isEmpty { probeSummary = "" }
+    }
 
     func diagnoseTrigger() {
         guard !localInputActive, !overlay.isPreview else { return }
-        probeSummary = "请在 12 秒内切到目标应用并试按一次，期间不会执行轮盘动作。"
+        if !diagnosing {
+            probeGeneration &+= 1
+            probeSummary = "请在 12 秒内切到目标应用，单独按住「\(config.trigger.title)」再松开。试按不会执行轮盘动作。"
+        }
+        let generation = probeGeneration
         monitor.diagnose { [weak self] message in
-            self?.probeSummary = message
-            self?.overlay.notice(message)
+            guard let self, generation == self.probeGeneration else { return }
+            self.probeSummary = message
+            self.overlay.notice(message)
         }
     }
 
@@ -254,7 +284,7 @@ final class AppModel: ObservableObject {
         let input = CGPreflightListenEventAccess() ? "已允许" : "未允许"
         let ax = KeySender.hasAccess ? "已允许" : "未允许"
         return ["Vekori · 维刻 · macOS · 配置 v13 · 引擎 " + engine, status + " · 输入监控 " + input + " · 辅助功能 " + ax,
-                "长按 \(Int((config.delay * 1000).rounded())) ms · 边界保护 \(config.boundaryDegrees ?? 0)°",
+                "触发键 \(config.trigger.title) · 长按 \(Int((config.delay * 1000).rounded())) ms · 边界保护 \(config.boundaryDegrees ?? 0)°",
                 probeSummary, practice.total == 0 ? "" : practice.summary, overlay.timing.summary].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -387,14 +417,13 @@ final class AppModel: ObservableObject {
 
     func checkAccessOnReturn() {
         guard !overlay.isPreview, !localInputActive else { return }
-        if config.enabled { monitor.recheck() }
-        refreshAccess()
+        refreshAccess(knownPermission: config.enabled ? monitor.recheck() : nil)
     }
 
     func refreshAccess(knownPermission: TriggerPermission? = nil) {
         guard !overlay.isPreview, !localInputActive else { return }
         let next: AccessState
-        if !config.enabled { next = .paused }
+        if !config.enabled || monitor.suspended { next = .paused }
         else if monitor.isListening { next = .running }
         else { next = .disconnected(knownPermission ?? monitor.permission) }
         if next != access { access = next }

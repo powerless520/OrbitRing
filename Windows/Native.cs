@@ -471,6 +471,7 @@ namespace OrbitRing
         private readonly DispatcherTimer probeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
         private Action<string> probe;
         private int probeMouse;
+        private int probeDelay;
         private IntPtr probeWindow;
         private readonly Stopwatch probeWatch = new Stopwatch();
         private string probeProblem;
@@ -478,21 +479,32 @@ namespace OrbitRing
         internal string ListenerStatus => settings.paused || !timer.IsEnabled ? "已暂停" :
             TriggerBinding.IsMouse(configured) && buttonHook == IntPtr.Zero ? "鼠标监听未连接" : "正在监听";
 
+        internal void RecheckListener()
+        {
+            if (disposed || !timer.IsEnabled || settings.paused || sessionLocked || sleeping || Diagnosing) return;
+            if (TriggerBinding.IsMouse(configured) && buttonHook == IntPtr.Zero)
+                buttonHook = SetWindowsHookExW(14, buttonCallback, GetModuleHandle(null), 0);
+        }
+
         internal void Diagnose(Action<string> result)
         {
             if (Diagnosing) { FinishProbe("已取消试按。"); return; }
             if (settings.paused || !timer.IsEnabled) { result("监听已暂停，请先恢复监听。"); return; }
             if (held || capturedButton != 0 || blocked()) { result("请先松开触发键并结束当前操作。"); return; }
+            RecheckListener();
             if (TriggerBinding.IsMouse(configured) && buttonHook == IntPtr.Zero) {
                 result("未能连接鼠标监听，请重新启用监听。"); return;
             }
+            gesture++; // Ignore results still pending from a previous quick flick.
             probe = result;
+            probeDelay = settings.delay;
             probeWatch.Reset();
             probeWindow = IntPtr.Zero;
             probeMouse = 0;
             probeProblem = null;
             interrupted = false;
             gate.Reset(PressedMask() != 0);
+            SetInterval(PollInterval());
             probeTimer.Start();
         }
 
@@ -506,6 +518,8 @@ namespace OrbitRing
             probeMouse = 0;
             probeWatch.Reset();
             gate.Reset(PressedMask() != 0);
+            var interval = PollInterval();
+            if (interval > 0) SetInterval(interval);
             notify(message);
         }
 
@@ -526,10 +540,12 @@ namespace OrbitRing
                 keyHook = SetWindowsHookExW(13, keyboard, GetModuleHandle(null), 0);
                 if (!TriggerBinding.IsMouse(configured))
                     mouseHook = SetWindowsHookExW(14, mouse, GetModuleHandle(null), 0);
-                if (keyHook == IntPtr.Zero) probeProblem = "键盘监听未连接，请重新启用监听。";
+                if (keyHook == IntPtr.Zero) probeProblem ??= "键盘监听未连接，请重新启用监听。";
+                if (!TriggerBinding.IsMouse(configured) && mouseHook == IntPtr.Zero)
+                    probeProblem ??= "鼠标监听未连接，请重新启用监听。";
             }
-            if (Native.GetForegroundWindow() != probeWindow) probeProblem = "试按期间前台窗口发生变化。";
-            if (interrupted || (mask & ~wanted) != 0) probeProblem = "其他按键或鼠标操作打断了长按。";
+            if (Native.GetForegroundWindow() != probeWindow) probeProblem ??= "试按期间前台窗口发生变化。";
+            if (interrupted || (mask & ~wanted) != 0) probeProblem ??= "其他按键或鼠标操作打断了长按。";
             if ((mask & wanted) == wanted) return;
             long ms = probeWatch.ElapsedMilliseconds;
             FinishProbe(probeProblem ?? (ms < settings.delay ?
@@ -614,6 +630,7 @@ namespace OrbitRing
         public void Refresh()
         {
             if (disposed) return;
+            if (Diagnosing && probeDelay != settings.delay) FinishProbe("长按时间已改变，请重新试按。");
             int ms = PollInterval();
             if (ms == 0 || configured != settings.trigger) {
                 DesktopTools.CancelDrag();
@@ -640,7 +657,7 @@ namespace OrbitRing
         }
 
         private int PollInterval() => polling.Interval(settings.paused || sessionLocked || sleeping,
-            held, settings.quickFlick, settings.delay, unchecked((uint)Environment.TickCount));
+            held, settings.quickFlick, settings.delay, unchecked((uint)Environment.TickCount), Diagnosing);
 
         private void SetInterval(int ms)
         {

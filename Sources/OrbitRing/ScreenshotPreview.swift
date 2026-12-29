@@ -55,6 +55,7 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
     private var panel: NSPanel?
     private var timeout: DispatchWorkItem?
     private var documents: [NSWindow] = []
+    private var recognitions: [ObjectIdentifier: ScreenshotRecognition] = [:]
     let history = ScreenshotHistory()
     static let timeoutKey = "orbit.screenshot.previewSeconds"
     static let durations = [4, 8, 15, 30]
@@ -194,9 +195,12 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
     }
 
     private func recognize(_ image: CGImage, translateImmediately: Bool = false) {
+        let recognition = ScreenshotRecognition(image)
         let previous = NSWorkspace.shared.frontmostApplication
         let window = document(translateImmediately ? "截图翻译" : "截图识字", width: 640, height: 510)
-        let reader = ScreenshotText(image: image, translateImmediately: translateImmediately,
+        recognitions[ObjectIdentifier(window)] = recognition
+        let reader = ScreenshotText(recognition: recognition,
+                                    close: { [weak window] in window?.close() }, translateImmediately: translateImmediately,
                                     translate: { [weak self, weak window] text in
             guard let window, window.isVisible else { return }
             window.close()
@@ -222,6 +226,7 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
+        recognitions.removeValue(forKey: ObjectIdentifier(window))?.cancel()
         if window === recentWindow { recentWindow = nil }
         documents.removeAll { $0 === window }
     }
