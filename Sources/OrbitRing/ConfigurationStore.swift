@@ -80,11 +80,35 @@ struct ConfigurationStore {
     private func rollbackCopy(_ value: Configuration) -> Configuration {
         var legacy = value
         legacy.removeScenes()
+        func compatible(_ item: RingAction) -> RingAction {
+            if item.kind == .search || item.kind == .scriptRef || item.kind == .layoutRef ||
+                item.placement?.isThird == true || item.placement?.changesState == true {
+                return RingAction(id: item.id, kind: .unassigned, name: item.displayName, symbol: item.displaySymbol)
+            }
+            var copy = item
+            copy.children = item.children?.map(compatible)
+            return copy
+        }
+        for i in legacy.profiles.indices {
+            legacy.profiles[i].actions = legacy.profiles[i].actions.map(compatible)
+        }
         switch legacy.trigger {
         case .option, .control, .shift, .optionCommand: break
         default: legacy.trigger = .option; legacy.enabled = false
         }
         return legacy
+    }
+
+    func upgradeWheel(_ config: inout Configuration) throws {
+        let key = "orbit.search.wheelMigrated"
+        let windowKey = "orbit.windowMenu.stateMigrated"
+        let filesChanged = config.upgradeFileSlots()
+        let windowsChanged = !defaults.bool(forKey: windowKey) && config.upgradeWindowMenu()
+        // Never put the sector back after the user removes it.
+        let searchChanged = !defaults.bool(forKey: key) && config.upgradeSearchSlot()
+        if (filesChanged || windowsChanged || searchChanged) && !save(config) { throw CocoaError(.fileWriteUnknown) }
+        if !defaults.bool(forKey: windowKey) { defaults.set(true, forKey: windowKey) }
+        if !defaults.bool(forKey: key) { defaults.set(true, forKey: key) }
     }
 
     /// Refusing recovery must leave every key unchanged, even across a restart.

@@ -51,10 +51,10 @@ namespace OrbitRing
                 text.AppendLine("场景从「场景」创建，编辑时可选 Ctrl+Alt+1 到 9；文本可复制后手动粘贴。");
             } else if (assistantMode == 1) {
                 text.AppendLine("为我设计一个符合用途的场景。最终结果只返回一份 JSON，严格使用下面的字段和版本。");
-                text.AppendLine("name 为 1–32 字。steps 含 1–8 步，每步仅有 kind 和 value 两个字符串。");
+                text.AppendLine("name 为 1–32 字。steps 含 1–32 步，每步仅有 kind 和 value 两个字符串。");
                 text.AppendLine("website 用公开完整 HTTPS 地址；browser 用空字符串；folder 和 terminal 只能用 ~、~/Desktop、~/Documents、~/Downloads。");
                 text.AppendLine("application 用英文小写字母开头的代号（最多32位，仅小写字母、数字、-、_），由我在本机选择程序。不同程序用不同代号。");
-                text.AppendLine("wait 用 1–3000 的毫秒数字字符串，累计不超过 5000，最后一步不能等待。text 是可选内容的必填字符串（空串或最多4000字纯文本），不会自动发送。");
+                text.AppendLine("wait 用 1–30000 的毫秒数字字符串，累计不超过 120000，最后一步不能等待。text 是可选内容的必填字符串（空串或最多4000字纯文本），不会自动发送。");
                 text.AppendLine("不要添加命令、脚本、热键或本机绑定。示例：");
                 text.AppendLine(SceneRecipe.Templates()[1].Export());
             } else {
@@ -155,20 +155,26 @@ namespace OrbitRing
                 try { if (dialog.ShowDialog() == true) { request = note.Text; UpdatePrompt(); } }
                 finally { modal = false; }
             });
-            left.Children.Add(Gap(Line(Button("复制提示词", () => CopyValue(prompt.Text, "已复制，请粘贴到常用的 AI 对话中。"), true, 143),
-                Gap(extra, 0, 9)), 11));
+            left.Children.Add(Gap(Line(Button("复制提示词", () => CopyValue(prompt.Text, "已复制，请粘贴到常用的 AI 对话中。"), true, 130),
+                Gap(extra, 0, 9), Gap(Button("AI 脚本", ShowScriptCatalog), 0, 8)), 11));
 
             var right = new StackPanel { Margin = new Thickness(26, 24, 28, 18) };
             Grid.SetColumn(right, 1); grid.Children.Add(right);
-            right.Children.Add(Label("02    交给 AI 助手", 21, Paint.Dark, true));
-            right.Children.Add(Gap(Body("把左侧提示词复制到常用的 AI 对话里。学习教程直接看回答即可，无需填写下方内容。", 13), 7));
+            right.Children.Add(Label("02    本地草稿与导入预览", 21, Paint.Dark, true));
+            right.Children.Add(Gap(Body("输入中文步骤，例如「" + SceneTools.Example + "」。也可粘贴 AI 返回的 JSON 或导入链接。", 13), 7));
             right.Children.Add(Gap(Label("导入场景或轮盘（可选）", 14, Paint.Dark, true), 18));
             right.Children.Add(Gap(Body("复制 JSON 或导入链接，点「粘贴并预览」，确认后再保存。"), 4));
             var result = CodeBox(answer, false);
-            result.Height = 154; result.AcceptsTab = false; result.MaxLength = Archive.Limit;
+            result.Height = 128; result.AcceptsTab = false; result.MaxLength = Archive.Limit;
             result.TextChanged += (s, e) => answer = result.Text;
             right.Children.Add(Gap(result, 16));
             var message = Body("仅在本机校验。导入不会执行动作，快捷键默认关闭。", 13);
+            right.Children.Add(Gap(Button("从中文步骤生成场景 · 仅本机", () => {
+                try {
+                    if (PreviewImport(ImportDraft.Parse(SceneTools.Draft(result.Text).Export(), model))) answer = "";
+                } catch (InvalidDataException e) { message.Text = e.Message; }
+                  catch (Exception) { message.Text = "无法创建场景，请检查设置目录或保存权限。"; }
+            }), 8));
             void Preview()
             {
                 try {

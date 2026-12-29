@@ -2,7 +2,7 @@ import AppKit
 
 struct SceneCheck {
     enum Problem: Equatable {
-        case application(String), directory, terminal, browser, permission, excluded
+        case application(String), directory, terminal, browser, permission, excluded, script
 
         var message: String {
             switch self {
@@ -11,6 +11,7 @@ struct SceneCheck {
             case .terminal: return "找不到默认终端，请在偏好设置中重新选择。"
             case .browser: return "请在系统设置中选择可用的默认浏览器。"
             case .permission: return "预填需要辅助功能权限。授权后请重新检查，或编辑场景改用手动复制。"
+            case .script: return "本机脚本未启用、已移除或参数无效，请检查脚本管理。"
             case .excluded: return "此应用已排除，无法预填。请编辑场景改用手动复制。"
             }
         }
@@ -36,14 +37,17 @@ struct SceneCheck {
     @MainActor
     static func inspect(_ scene: SavedScene, terminalID: String, prefill: ScenePrefill = .live) async throws -> SceneCheck {
         try Task.checkCancellation()
-        try scene.recipe.validate()
+        try scene.recipe.checkLocal()
         guard scene.validPrefill else { throw SceneRecipe.Issue.prefill }
         let paths = Set(scene.recipe.slots.compactMap { scene.bindings[$0] })
         let installed = await Task.detached(priority: .userInitiated) { paths.filter(isApplication) }.value
         var issues: [Int: Problem] = [:]
-        var operations: [InstalledPlugin.Operation] = []
+        var candidates = [Int: InstalledPlugin.Operation]()
+        var checks = Array(repeating: -2, count: scene.recipe.steps.count)
         for (index, step) in scene.recipe.steps.enumerated() {
+            if !step.enabled { continue }
             try Task.checkCancellation()
+            checks[index] = -1
             let operation: InstalledPlugin.Operation
             do {
                 operation = try InstalledPlugin.resolve(step, bindings: scene.bindings, exists: installed.contains)
@@ -52,7 +56,12 @@ struct SceneCheck {
                 continue
             }
             switch operation {
-            case .local: throw PluginManifest.Issue.localOnly
+            case .local:
+                guard step.kind == .script else { throw PluginManifest.Issue.localOnly }
+                guard let item = ScriptShelf.shared.find(step.value), item.enabled, (try? item.prepared()) != nil else {
+                    issues[index + 1] = .script
+                    continue
+                }
             case .open(.folder, let path), .open(.terminal, let path):
                 let terminal = step.kind == .terminal
                 let action = RingAction(kind: terminal ? .terminal : .folder, target: path,
@@ -66,17 +75,40 @@ struct SceneCheck {
                 do { _ = try await BrowserCatalog.resolve(RingAction(kind: .browser)) }
                 catch { issues[index + 1] = .browser }
             case .open(.application, let path):
-                if scene.delivery == .prefill, index + 1 == scene.recipe.steps.count {
+                if scene.delivery == .prefill, index == scene.recipe.steps.lastIndex(where: \.enabled) {
                     issues[index + 1] = prefill.problem(path)
                 }
             case .open(.website, _), .delay:
                 // URLs are validated by the recipe. Do not probe a website or wait during inspection.
                 break
             }
-            operations.append(operation)
+            if issues[index + 1] == nil {
+                candidates[index + 1] = operation
+                if case .delay(let ms) = operation { checks[index] = ms } else { checks[index] = 0 }
+            }
         }
         try Task.checkCancellation()
-        return SceneCheck(issues: issues, plan: issues.isEmpty ? operations : nil)
+        let order = try Self.order(for: checks)
+        if !issues.isEmpty {
+            guard order == issues.keys.sorted().map({ -$0 }) else { throw SceneRecipe.Issue.steps }
+            return SceneCheck(issues: issues, plan: nil)
+        }
+        guard !order.isEmpty, order == candidates.keys.sorted() else { throw SceneRecipe.Issue.steps }
+        return SceneCheck(issues: [:], plan: order.compactMap { candidates[$0] })
+    }
+
+    static func order(for checks: [Int]) throws -> [Int] {
+        #if canImport(OrbitCore)
+        if CoreConfig.supportsPlan {
+            let bytes = try CoreConfig.transform(.planScene, JSONEncoder().encode(checks))
+            return try JSONDecoder().decode([Int].self, from: bytes)
+        }
+        #endif
+        guard (1...32).contains(checks.count), checks.allSatisfy({ (-2...30000).contains($0) }),
+              checks.contains(where: { $0 != -2 }), checks.filter({ $0 > 0 }).reduce(0, +) <= 120000
+        else { throw SceneRecipe.Issue.steps }
+        let missing = checks.indices.filter { checks[$0] == -1 }.map { -($0 + 1) }
+        return missing.isEmpty ? checks.indices.filter { checks[$0] >= 0 }.map { $0 + 1 } : missing
     }
 }
 

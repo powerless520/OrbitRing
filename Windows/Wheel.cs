@@ -25,13 +25,30 @@ namespace OrbitRing
             {"camera.viewfinder","\uE722"}, {"folder","\uE838"}, {"terminal","\uE756"},
             {"globe","\uE774"}, {"doc.on.clipboard","\uE77F"}, {"tray.and.arrow.down","\uE896"},
             {"app","\uE71D"}, {"star","\uE734"}, {"house","\uE80F"}, {"trash","\uE74D"},
-            {"music.note","\uE8D6"}, {"gearshape","\uE713"}
+            {"magnifyingglass","\uE721"}, {"music.note","\uE8D6"}, {"gearshape","\uE713"}
         };
         public static string Glyph(Sector item)
         {
             if (item.kind == "unassigned") return "\uE7BA";
             if (item.symbol != null && Symbols.ContainsKey(item.symbol)) return Symbols[item.symbol];
             switch (item.kind) {
+                case "search":
+                    switch (item.searchScope) {
+                        case "apps": return "\uE71D";
+                        case "actions": return "\uE945";
+                        case "files": return "\uE838";
+                        case "favorites": return "\uE734";
+                        case "clips": return "\uE77F";
+                        default: return "\uE721";
+                    }
+                case "shortcut": return "\uE765";
+                case "utility":
+                    if (item.symbol == "text.up") return "\uE74A";
+                    if (item.symbol == "text.down") return "\uE74B";
+                    if (item.symbol == "json") return "\uE943";
+                    if (item.symbol == "clock") return "\uE823";
+                    return item.target == "clips" ? "\uE77F" :
+                    item.target == "favorites" ? "\uE734" : item.target == "color" ? "\uE790" : "\uE713";
                 case "screenshot": return "\uE74E";
                 case "captureClipboard": return "\uE722";
                 case "folder": return "\uE838";
@@ -40,6 +57,7 @@ namespace OrbitRing
                 case "application": return "\uE71D";
                 case "window": return "\uE8A7";
                 case "scene": return "\uE768";
+                case LocalScript.Reference: return "\uE756";
                 case "plugin": return "\uE945";
                 case "trash": return "\uE74D";
                 case "group": return "\uE712";
@@ -51,8 +69,11 @@ namespace OrbitRing
     internal sealed class Dial : FrameworkElement
     {
         public List<Sector> Items;
+        private string lastTarget, sessionHint;
+        public bool Live;
+        internal string ProjectName;
         public int Selected = -1, Branch = -1, Leaf = -1;
-        public bool Editor, Continuous;
+        public bool Editor, Continuous, Cancelled;
         public string Trigger;
         public double Diameter;
         public ThemeSpec Look;
@@ -127,9 +148,10 @@ namespace OrbitRing
             InvalidateVisual();
         }
 
-        public void Update(Aim aim)
+        public void Update(Aim aim, bool cancelled=false)
         {
-            if (Selected == aim.Index && Branch == aim.Branch && Leaf == aim.Child) return;
+            if (Selected == aim.Index && Branch == aim.Branch && Leaf == aim.Child && Cancelled==cancelled) return;
+            Cancelled=cancelled;
             Selected = aim.Index; Branch = aim.Branch; Leaf = aim.Child;
             InvalidateVisual();
         }
@@ -174,20 +196,30 @@ namespace OrbitRing
             double s = Diameter;
             for (int i = 0; i < entries.Count; ++i) {
                 bool hot = i == selected;
-                double a = Math.PI * 2 * i / entries.Count - Math.PI / 2 + phase;
+                int slots = outer ? WheelMenus.Slots : entries.Count;
+                double a = Math.PI * 2 * (outer ? WheelMenus.Slot(i, entries.Count) : i) / slots - Math.PI / 2 + phase;
                 double inner = s * (outer ? .51 : .17);
                 double radius = s * ((outer ? .79 : .50) - (hot ? 0 : .015));
-                var shape = Slice(a, entries.Count, inner, radius, s * .005);
+                var shape = Slice(a, slots, inner, radius, s * .005);
                 style.Draw(dc, shape, hot, a);
                 if (dragging && i == destination && i != source)
                     dc.DrawGeometry(null, new Pen(Paint.Accent, 4), shape);
                 Point center = At(a, s * (outer ? .64 : hot ? .339 : .327));
-                if (s < 210) {
-                    if (s > 88) Text(dc, Paint.Glyph(entries[i]), center, s * .098, style.Foreground(hot, true), s * .15, true);
-                    continue;
-                }
-                Text(dc, Paint.Glyph(entries[i]), new Point(center.X, center.Y - s * .027),
-                     s * (outer ? .059 : .070), style.Foreground(hot, true), s * .14, true);
+                var entry = entries[i];
+                if (s <= 88) continue;
+                var icon = s < 210 ? center : new Point(center.X, center.Y - s * .027);
+                double iconSize = s * (s < 210 ? .098 : outer ? .059 : .070);
+                var ink = style.Foreground(hot, true);
+                bool minimizeGroup = entry.kind == "group" && entry.symbol == "minus.rectangle" &&
+                    entry.Primary?.placement == "minimize";
+                var artwork = SectorIcons.Resolve(entry, this);
+                if (artwork != null) {
+                    dc.DrawImage(artwork, new Rect(icon.X - iconSize / 2, icon.Y - iconSize / 2, iconSize, iconSize));
+                } else if (minimizeGroup || (entry.kind == "window" && string.IsNullOrEmpty(entry.symbol))) {
+                    dc.DrawImage(LayoutDiagram.Icon(minimizeGroup ? "minimize" : entry.placement, ink), new Rect(icon.X - iconSize * .5,
+                        icon.Y - iconSize * .4, iconSize, iconSize * .8));
+                } else Text(dc, Paint.Glyph(entry), icon, iconSize, ink, s * .15, true);
+                if (s < 210) continue;
                 Text(dc, entries[i].Label, new Point(center.X, center.Y + s * .055),
                      Math.Max(10, s * .037), style.Foreground(hot), s * (entries.Count > 6 && !outer ? .18 : .22));
                 if (entries[i].kind == "group") dc.DrawEllipse(style.Foreground(hot), null, At(a, s * .45), 2.4, 2.4);
@@ -215,10 +247,21 @@ namespace OrbitRing
             int children = target?.children?.Count ?? 0;
             style.Hub(dc, s * .151, Items.Count, Selected, Leaf, children);
             if (Leaf >= 0 && Leaf < children) target = target.children[Leaf];
-            string center = Editor ? Trigger : target == null ? "取消" : target.kind == "unassigned" ? "待配置" :
-                target.kind == "group" ? (Branch < 0 ? (Continuous ? "转弯或停留" : "停留展开") : "滑向外圈") : Trigger;
+            string center = Editor ? Trigger : Cancelled || target == null ? "取消" : target.kind == "unassigned" ? "待配置" :
+                target.kind == "group" ? (target.Primary?.Label ?? (Branch < 0 ? (Continuous ? "转弯或停留" : "停留展开") : "滑向外圈")) : Trigger;
+            var session = target?.Primary ?? target;
+            var key = Live && !Cancelled && session?.kind == "layoutRef" ? session.target : null;
+            if (key != lastTarget) {
+                lastTarget = key;
+                sessionHint = ProjectWindows.Hint(key);
+            }
+            if (sessionHint != null) center = sessionHint;
             if (dragging) center = destination < 0 ? "取消" : destination == source ? "拖动交换" : "松开交换";
-            if (s > 88) Text(dc, center, new Point(), s * (dragging ? .043 : Editor ? (Trigger.Length > 6 ? .029 : .053) : .036), style.Text, s * .265);
+            if (ProjectName != null && s > 88) {
+                Text(dc, ProjectName, new Point(0, -s * .026), s * .044, style.Text, s * .25);
+                Text(dc, Cancelled || target == null ? "项目轮盘" : target.Label,
+                    new Point(0, s * .029), s * .033, style.Text, s * .245);
+            } else if (s > 88) Text(dc, center, new Point(), s * (dragging ? .043 : Editor ? (Trigger.Length > 6 ? .029 : .053) : .036), style.Text, s * .265);
             dc.Pop();
         }
     }
@@ -228,6 +271,8 @@ namespace OrbitRing
         private readonly Aim aim;
         private readonly Dial dial;
         private readonly bool preview, bounded, shifted;
+        private readonly int boundaryDegrees;
+        internal double PreviewMargin { get; private set; }
         private readonly double scale;
         private readonly System.Drawing.Rectangle screen;
         private System.Drawing.Point? previous;
@@ -236,13 +281,38 @@ namespace OrbitRing
         private readonly DispatcherTimer timer;
         private readonly Action<Sector> finish;
         private bool closed;
+        private long? switching;
+        private Point anchor;
+        private int crossing = -1;
+        private bool cancel;
+        private Sector direct;
+        private readonly IntPtr original;
+        private readonly ThemeSpec guideLook;
+        private WindowGuide guide;
         private readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
 
-        public Overlay(List<Sector> items, Settings settings, bool preview, CuePlayer audio, Action<Sector> finish, System.Drawing.Point? flick = null)
+        public Overlay(List<Sector> items, Settings settings, bool preview, CuePlayer audio, Action<Sector> finish, System.Drawing.Point? flick = null, IntPtr original = default, string projectName = null)
         {
+            boundaryDegrees = settings.boundaryDegrees;
             this.preview = preview; this.finish = finish; this.audio = audio;
+            this.original = original;
+            if (preview || !settings.tools.noWindowPreview) guideLook = settings.look;
+            Closed += (s, e) => guide?.Close();
             // Keep rendering, hit testing and the selected action on the same layout.
-            items = items.Select(item => item.Snapshot()).ToList();
+            bool multi = Forms.Screen.AllScreens.Length > 1;
+            if (projectName == null) items = WheelMenus.Present(items, settings.tools, multi);
+            if (projectName == null && !preview && original != IntPtr.Zero) {
+                DesktopTools.Context(items, settings, original, multi);
+                bool restore = Native.CanRestore(original), pinned = Native.IsTopmost(original);
+                foreach (var item in items.Concat(items.Where(i => i.children != null).SelectMany(i => i.children))) {
+                    if (item.kind != "window") continue;
+                    if (pinned && item.placement == "toggleTopmost") item.name = "取消置顶";
+                    if (restore && item.placement == "maximize" && item.toggleZoom) {
+                        item.placement = "restore";
+                        item.name = "";
+                    }
+                }
+            }
             aim = new Aim(settings: settings, fixedItems: items);
             int size = settings.size;
             var point = flick ?? Forms.Cursor.Position;
@@ -255,7 +325,7 @@ namespace OrbitRing
             double room = Math.Min(Math.Min(point.X - work.Left, work.Right - point.X),
                                    Math.Min(point.Y - work.Top, work.Bottom - point.Y)) / scale;
             double diameter = WheelMotion.Fit(size, factor, work.Width / scale, work.Height / scale, room);
-            dial = new Dial(items, diameter, false, preview ? "点击体验" : "松开执行", settings.look);
+            dial = new Dial(items, diameter, false, preview ? "点击体验" : "松开执行", settings.look) { Live = !preview, ProjectName = projectName };
             WindowStyle = WindowStyle.None; AllowsTransparency = true;
             ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = preview;
             Background = preview ? Paint.Ink("#01000000") : Brushes.Transparent;
@@ -296,17 +366,19 @@ namespace OrbitRing
         {
             if (timer == null) return;
             timer.Stop();
-            if (!aim.OpenAt.HasValue) return;
-            timer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, aim.OpenAt.Value - now));
+            var next = switching ?? aim.OpenAt;
+            if (!next.HasValue) return;
+            timer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, next.Value - now));
             timer.Start();
         }
 
-        internal void Track(bool releasing = false)
+        internal void Track(bool releasing = false) => TrackAt(Forms.Cursor.Position, releasing);
+
+        internal void TrackAt(System.Drawing.Point p, bool releasing = false)
         {
             if (closed || !IsLoaded) return;
-            var p = Forms.Cursor.Position;
             long now = clock.ElapsedMilliseconds;
-            if (previous == p && (!aim.OpenAt.HasValue || now < aim.OpenAt.Value)) {
+            if (previous == p && (!switching.HasValue || now < switching.Value) && (!aim.OpenAt.HasValue || now < aim.OpenAt.Value)) {
                 if (timer != null && !timer.IsEnabled && aim.OpenAt.HasValue) ScheduleDwell(now);
                 return;
             }
@@ -317,15 +389,43 @@ namespace OrbitRing
             double dx = (local.X - dial.ActualWidth/2) / dial.Diameter;
             double dy = (local.Y - dial.ActualHeight/2) / dial.Diameter;
             double travel = Math.Sqrt(Math.Pow(p.X-startX, 2) + Math.Pow(p.Y-startY, 2));
+            double radius = Math.Sqrt(dx*dx+dy*dy);
+            int branch = aim.Branch, leaf = aim.Child;
+            int root = Aim.Direction(dx,dy,dial.Items.Count);
+            if (branch >= 0 && radius > .17 && radius < .49 && root != branch &&
+                WheelMenus.Hit(dx,dy,branch,dial.Items.Count,dial.Items[branch].children.Count,-1) >= 0) {
+                if (crossing != root || (anchor-local).Length > 4) {
+                    switching = now+180; anchor = local; crossing = root;
+                }
+                if (releasing || now < switching) {
+                    cancel = true; aim.Child = -1; dial.Update(aim,true); guide?.Update(null); ScheduleDwell(now); return;
+                }
+            }
+            crossing = -1; switching = null; cancel = false; direct = null;
             aim.Track(dial.Items, dx, dy, screen.Contains(p) ? travel / scale : 0, bounded,
                       now, dial.Diameter, shifted);
+            if (aim.Branch >= 0 && radius >= .49) {
+                int parent = aim.Branch;
+                aim.Child = radius < .51 ? -1 : WheelMenus.Hit(dx,dy,parent,dial.Items.Count,
+                    dial.Items[parent].children.Count, parent == branch ? leaf : -1);
+                cancel = aim.Child < 0;
+            } else if (aim.Index < 0 && !bounded && radius > .5 && screen.Contains(p) && travel/scale >= 10) {
+                direct = dial.Items[root].Primary;
+            }
             if (deadline != aim.OpenAt) ScheduleDwell(now);
             if (releasing && !preview) return;
             bool entered = aim.Index != dial.Selected || (aim.Child >= 0 && aim.Child != dial.Leaf);
             if (!releasing && aim.Index >= 0 && entered &&
                 (aim.Selected(dial.Items) != null || (aim.Child < 0 && dial.Items[aim.Index].kind == "group")))
                 audio.Play(SoundSlot.Hover);
-            dial.Update(aim);
+            dial.Update(aim,cancel);
+            if (guideLook != null && !releasing) {
+                var choice = cancel ? null : direct ?? aim.Selected(dial.Items);
+                if (guide == null && choice?.kind == "window")
+                    guide = new WindowGuide(guideLook, original, preview ? new System.Drawing.Point(startX, startY) :
+                        (System.Drawing.Point?)null, new WindowInteropHelper(this).Handle);
+                guide?.Update(choice);
+            }
         }
 
         public void Complete(bool commit)
@@ -333,11 +433,17 @@ namespace OrbitRing
             if (closed) return;
             if (commit) {
                 Track(true);
-                if (preview && aim.Index >= 0 && aim.Child < 0 && dial.Items[aim.Index].kind == "group") return;
+                if (preview && !cancel && aim.Index >= 0 && aim.Child < 0 && dial.Items[aim.Index].kind == "group" && dial.Items[aim.Index].Primary == null) return;
             }
             closed = true;
             timer?.Stop();
-            var choice = commit ? aim.Selected(dial.Items) : null;
+            var choice = commit && !cancel ? (direct ?? aim.Selected(dial.Items)) : null;
+            if (choice != null && (preview || boundaryDegrees > 0) && aim.Child < 0 && previous.HasValue) {
+                var point = PointFromScreen(new Point(previous.Value.X, previous.Value.Y));
+                var margin = GesturePractice.Margin(point.X - dial.ActualWidth/2, point.Y - dial.ActualHeight/2, dial.Items.Count);
+                if (preview) PreviewMargin = margin;
+                else if (GesturePractice.Blocks(boundaryDegrees, margin)) choice = null;
+            }
             Close();
             audio.Play(choice == null ? SoundSlot.Cancel : SoundSlot.Confirm);
             finish(choice);

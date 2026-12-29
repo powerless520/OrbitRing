@@ -37,6 +37,8 @@ struct PluginManifest: Codable, Identifiable, Equatable {
         var usesProject: Bool { kind == .projectApp || kind == .projectTerminal || kind == .projectFolder }
         var kind: Kind
         var value: String
+        var rule: LocalStep?
+        var enabled: Bool { rule?.disabled != true }
 
         var title: String {
             switch kind {
@@ -62,7 +64,7 @@ struct PluginManifest: Codable, Identifiable, Equatable {
         }
 
         func validate(local: Bool = false) throws -> Int {
-            if !local && !Kind.portable.contains(kind) { throw Issue.localOnly }
+            if !local && (!Kind.portable.contains(kind) || rule != nil) { throw Issue.localOnly }
             if kind == .script {
                 let text = value.components(separatedBy: CharacterSet(charactersIn: "\n\r\t")).joined()
                 guard !text.trimmingCharacters(in: .whitespaces).isEmpty, value.utf8.count <= 16384,
@@ -81,13 +83,14 @@ struct PluginManifest: Codable, Identifiable, Equatable {
                       RingAction(kind: .website, target: value).websiteURL != nil else { throw Issue.step }
             case .script: throw Issue.script
             case .scriptFile:
-                guard value.hasPrefix("/"), value.hasSuffix(".sh") else { throw Issue.script }
+                guard value.hasPrefix("/"), rule?.setup?.python == true ? value.hasSuffix(".py") :
+                    (value.hasSuffix(".sh") || value.hasSuffix(".zsh")) else { throw Issue.script }
             case .projectFolder, .projectTerminal:
                 guard value.isEmpty else { throw Issue.step }
             case .projectApp, .application:
                 guard PluginManifest.token(value) else { throw Issue.step }
             case .wait:
-                guard let n = Int(value), (1...3000).contains(n), String(n) == value else { throw Issue.duration }
+                guard let n = Int(value), (1...30000).contains(n), String(n) == value else { throw Issue.duration }
                 return n
             }
             return 0
@@ -103,8 +106,8 @@ struct PluginManifest: Codable, Identifiable, Equatable {
             case .size: return "插件 JSON 文件大小须在 1 字节至 64 KB 之间。"
             case .malformed: return "无法识别插件，请检查 JSON 格式、步骤类型和字段名称。"
             case .metadata: return "请检查插件标识、版本、名称与修订号。"
-            case .command: return "每个插件支持 1–12 个动作，每个动作需有唯一标识和 1–8 个步骤。"
-            case .duration: return "每次等待 1–3000 毫秒，总计最多 5 秒，最后一步不能是等待。"
+            case .command: return "每个插件支持 1–12 个动作，每个动作需有唯一标识和 1–32 个步骤。"
+            case .duration: return "每次等待 1–30000 毫秒，总计最多 120 秒，最后一步不能是等待。"
             case .step: return "步骤参数无效。请使用 HTTPS 网址、常用目录或本机应用代号。"
             case .unavailable: return "插件未安装、已停用或动作不存在。请检查插件管理。"
             case .busy: return "已有工作流正在运行，请从菜单栏停止或等待执行结束。"
@@ -134,7 +137,7 @@ struct PluginManifest: Codable, Identifiable, Equatable {
     }
     """
 
-    var localOnly: Bool { commands.flatMap(\.steps).contains { !Step.Kind.portable.contains($0.kind) } }
+    var localOnly: Bool { commands.flatMap(\.steps).contains { !Step.Kind.portable.contains($0.kind) || $0.rule != nil } }
 
     var slots: [String] {
         Set(commands.flatMap(\.steps).filter { $0.isApp }.map(\.value)).sorted()
@@ -177,7 +180,7 @@ struct PluginManifest: Codable, Identifiable, Equatable {
         #endif
         try validate(local: true)
         guard let command = commands.first(where: { $0.id == id }) else { throw Issue.unavailable }
-        return command.steps
+        return command.steps.filter(\.enabled)
     }
 
     func validate(local: Bool = false) throws {
@@ -195,9 +198,12 @@ struct PluginManifest: Codable, Identifiable, Equatable {
               (1...999999).contains(revision), caption(name) else { throw Issue.metadata }
         guard (1...12).contains(commands.count), Set(commands.map(\.id)).count == commands.count else { throw Issue.command }
         for command in commands {
-            guard Self.token(command.id), caption(command.name), (1...8).contains(command.steps.count) else { throw Issue.command }
-            let wait = try command.steps.reduce(0) { try $0 + $1.validate(local: local) }
-            guard wait <= 5000, command.steps.last?.kind != .wait else { throw Issue.duration }
+            guard Self.token(command.id), caption(command.name), (1...32).contains(command.steps.count) else { throw Issue.command }
+            try LocalStep.validate(command.steps)
+            let active = command.steps.filter(\.enabled)
+            guard !active.isEmpty else { throw Issue.command }
+            let wait = try active.reduce(0) { try $0 + $1.validate(local: local) }
+            guard wait <= 120000, active.last?.kind != .wait else { throw Issue.duration }
         }
     }
 

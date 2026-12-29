@@ -39,6 +39,8 @@ struct Profile {
 struct Item<T> {
     id: String,
     kind: String,
+    #[serde(rename = "searchScope", skip_serializing_if = "Option::is_none")]
+    search_scope: Option<String>,
     name: String,
     symbol: String,
     target: String,
@@ -108,6 +110,12 @@ fn placement(value: Option<&str>) -> bool {
                 | "previousDisplay"
                 | "nextDisplay"
                 | "restore"
+                | "minimize"
+                | "toggleTopmost"
+                | "leftThird"
+                | "rightThird"
+                | "leftTwoThirds"
+                | "rightTwoThirds"
         )
     )
 }
@@ -134,7 +142,21 @@ fn level<T>(items: &mut [Item<T>]) -> Result<(), Error> {
             item.target.as_str(),
             "~" | "~/Desktop" | "~/Documents" | "~/Downloads"
         );
+        if item.kind != "search" {
+            item.search_scope = None;
+        }
         let keep = match item.kind.as_str() {
+            "search" => {
+                if !item.target.is_empty()
+                    || !matches!(
+                        item.search_scope.as_deref(),
+                        None | Some("all" | "apps" | "actions" | "files" | "favorites" | "clips")
+                    )
+                {
+                    return Err(Invalid);
+                }
+                true
+            }
             "group" => {
                 if item.browser.is_some() {
                     return Err(Invalid);
@@ -159,6 +181,7 @@ fn level<T>(items: &mut [Item<T>]) -> Result<(), Error> {
             _ => false,
         };
         if !keep || item.browser.is_some() {
+            item.search_scope = None;
             item.kind = "unassigned".into();
             if item.name.trim().is_empty() {
                 item.name = "待配置".into();

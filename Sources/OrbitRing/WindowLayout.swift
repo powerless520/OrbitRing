@@ -2,7 +2,10 @@ import Foundation
 
 enum WindowPlacement: String, CaseIterable, Codable, Identifiable {
     case topLeft, top, topRight, left, maximize, right, bottomLeft, bottom, bottomRight
-    case previousDisplay, center, nextDisplay, restore
+    case previousDisplay, center, nextDisplay, restore, minimize, toggleTopmost
+
+    case leftThird, rightThird, leftTwoThirds, rightTwoThirds
+    var isThird: Bool { [.leftThird, .rightThird, .leftTwoThirds, .rightTwoThirds].contains(self) }
 
     var id: String { rawValue }
     var title: String {
@@ -20,6 +23,12 @@ enum WindowPlacement: String, CaseIterable, Codable, Identifiable {
         case .center: return "居中"
         case .nextDisplay: return "下一屏"
         case .restore: return "还原窗口"
+        case .minimize: return "最小化"
+        case .toggleTopmost: return "置顶"
+        case .leftThird: return "左 1/3"
+        case .rightThird: return "右 1/3"
+        case .leftTwoThirds: return "左 2/3"
+        case .rightTwoThirds: return "右 2/3"
         }
     }
 
@@ -38,25 +47,38 @@ enum WindowPlacement: String, CaseIterable, Codable, Identifiable {
         case .center: return "rectangle.center.inset.filled"
         case .nextDisplay: return "arrow.right.to.line"
         case .restore: return "arrow.uturn.backward"
+        case .minimize: return "minus.rectangle"
+        case .toggleTopmost: return "pin"
+        case .leftThird, .leftTwoThirds: return "rectangle.lefthalf.filled"
+        case .rightThird, .rightTwoThirds: return "rectangle.righthalf.filled"
         }
     }
 
+    var isHalf: Bool { self == .left || self == .right || self == .top || self == .bottom }
+
+    var changesState: Bool { self == .minimize || self == .toggleTopmost }
     var changesDisplay: Bool { self == .previousDisplay || self == .nextDisplay }
 
     static func preset() -> [RingAction] {
         func item(_ placement: Self) -> RingAction { RingAction(kind: .window, placement: placement) }
-        var more = RingAction(kind: .group, name: "更多", symbol: "ellipsis.circle")
-        // The child ring's first item points down because this group is at six o'clock.
-        more.children = [item(.restore), item(.previousDisplay), item(.center), item(.nextDisplay)]
-        return [item(.maximize), item(.topRight), item(.right), item(.bottomRight),
+        var zoom = item(.maximize)
+        zoom.togglesMaximize = true
+        let minimize = item(.minimize)
+        var more = RingAction(kind: .group, name: "最小化", symbol: "minus.rectangle")
+        more.children = [minimize, item(.previousDisplay), item(.center), item(.restore),
+                         item(.nextDisplay), item(.toggleTopmost)]
+        more.primaryID = minimize.id
+        return [zoom, item(.topRight), item(.right), item(.bottomRight),
                 more, item(.bottomLeft), item(.left), item(.topLeft)]
     }
 }
 
 enum LayoutIssue: Error, Equatable {
     case permission, ownWindow, noWindow, fullScreen, unsupported, oneDisplay, noHistory, focusChanged, failed
+    case noPinCommand
     var message: String {
         switch self {
+        case .noPinCommand: return "当前应用没有可用的窗口置顶菜单命令。"
         case .permission: return "窗口管理需要辅助功能权限。请在系统设置中允许 OrbitRing。"
         case .ownWindow: return "请在要整理的应用中唤出轮盘。"
         case .noWindow: return "没有可整理的前台窗口。"
@@ -114,6 +136,7 @@ struct WindowDesktop: Equatable {
     }
 
     func destination(_ placement: WindowPlacement, window: CGRect, original: CGRect? = nil) throws -> CGRect {
+        guard !placement.changesState else { throw LayoutIssue.unsupported }
         let index = try screenIndex(for: window)
         let area = screens[index].visible
         if placement == .restore {
@@ -148,6 +171,13 @@ struct WindowDesktop: Equatable {
 
     static func tile(_ placement: WindowPlacement, window: CGRect, in area: CGRect) -> CGRect {
         if placement == .center { return centered(window.size, in: area) }
+        if placement.isThird {
+            let left = placement == .leftThird || placement == .leftTwoThirds
+            let units: CGFloat = placement == .leftThird || placement == .rightTwoThirds ? 1 : 2
+            let edge = area.minX + (area.width * units / 3).rounded()
+            return CGRect(x: left ? area.minX : edge, y: area.minY,
+                          width: left ? edge - area.minX : area.maxX - edge, height: area.height)
+        }
         let splitX = area.minX + floor(area.width/2), splitY = area.minY + floor(area.height/2)
         let left = [.left, .topLeft, .bottomLeft].contains(placement)
         let right = [.right, .topRight, .bottomRight].contains(placement)
@@ -183,6 +213,7 @@ struct WindowHistory<Key: Equatable> {
         let original: CGRect
         let applied: CGRect
         let maximized: Bool
+        let requestedHalf: CGRect?
     }
     private var records: [Record] = []
     var count: Int { records.count }
@@ -195,12 +226,20 @@ struct WindowHistory<Key: Equatable> {
         return WindowDesktop.matches(record.applied, frame)
     }
 
-    mutating func remember(_ key: Key, before: CGRect, after: CGRect, maximized: Bool = false) {
+    func requestedHalf(for key: Key, frame: CGRect) -> CGRect? {
+        guard let record = records.first(where: { $0.key == key }),
+              WindowDesktop.matches(record.applied, frame) else { return nil }
+        return record.requestedHalf
+    }
+
+    mutating func remember(_ key: Key, before: CGRect, after: CGRect, maximized: Bool = false,
+                           requestedHalf: CGRect? = nil) {
         guard !WindowDesktop.matches(before, after) else { return }
         let old = records.first { $0.key == key }
         let original = old.flatMap { WindowDesktop.matches($0.applied, before) ? $0.original : nil } ?? before
         clear(key)
-        records.insert(Record(key: key, original: original, applied: after, maximized: maximized), at: 0)
+        records.insert(Record(key: key, original: original, applied: after, maximized: maximized,
+                              requestedHalf: requestedHalf), at: 0)
         if records.count > 32 { records.removeLast() }
     }
 

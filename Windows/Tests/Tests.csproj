@@ -4,7 +4,14 @@
     <TargetFramework>net8.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../Examples/Scenes/*.json" LogicalName="Scenes.%(Filename)%(Extension)" />
     <Compile Include="../Core.cs" />
+    <Compile Include="../TextOperations.cs" />
+    <Compile Include="../WheelMenus.cs" />
+    <Compile Include="../WindowLayout.cs" />
+    <Compile Include="../LayoutGroup.cs" />
+    <Compile Include="../ProjectWheel.cs" />
+    <Compile Include="../SearchIndex.cs" />
     <Compile Include="../RustCore.cs" />
     <Compile Include="../SettingsWriter.cs" />
     <Compile Include="../WheelMotion.cs" />
@@ -14,8 +21,16 @@
     <Compile Include="../Plugins.cs" />
     <Compile Include="../Scenes.cs" />
     <Compile Include="../ConfigImport.cs" />
+    <Compile Include="../ScenePack.cs" />
+    <Compile Include="../SceneTools.cs" />
+    <Compile Include="../GesturePractice.cs" />
     <Compile Include="../WorkflowDraft.cs" />
     <Compile Include="../DirectionReview.cs" />
     <Compile Include="../WorkflowScript.cs" />
+    <Compile Include="../StepRecovery.cs" />
+    <Compile Include="../LocalScript.cs" />
+    <Compile Include="../ScriptOptions.cs" />
+    <Compile Include="../ScriptCatalog.cs" />
+    <Compile Include="../StepGraph.cs" />
   </ItemGroup>
 </Project>

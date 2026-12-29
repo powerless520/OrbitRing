@@ -108,6 +108,8 @@ struct Configuration: Codable, Equatable {
     }
 
     var quickFlick = false
+    // Absent on older installations. Never exported with a wheel.
+    var boundaryDegrees: Int?
     private var gestureSettings: GestureSettings?
     var gestures: GestureSettings {
         get { gestureSettings ?? GestureSettings() }
@@ -167,6 +169,14 @@ struct Configuration: Codable, Equatable {
         let enabled: Bool
     }
 
+    func referencesScript(_ id: UUID) -> Bool {
+        profiles.contains { profile in
+            (profile.actions + profile.actions.flatMap { $0.children ?? [] }).contains {
+                $0.kind == .scriptRef && $0.target == id.uuidString
+            }
+        }
+    }
+
     var validLayout: Bool {
         !profiles.isEmpty && profiles.allSatisfy(\.isValid) &&
         Set(profiles.map(\.id)).count == profiles.count &&
@@ -205,6 +215,7 @@ struct Configuration: Codable, Equatable {
         config.volume = min(1, max(0, config.volume))
         config.look.normalize()
         config.gestures.normalize()
+        if let value = config.boundaryDegrees, !GesturePractice.thresholds.contains(value) { config.boundaryDegrees = nil }
         return config
     }
 

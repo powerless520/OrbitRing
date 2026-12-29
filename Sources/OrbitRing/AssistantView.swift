@@ -31,9 +31,9 @@ struct AssistantRequest {
         case .scene:
             lines += [
                 "只返回一份 OrbitRingScene v1 JSON，严格沿用示例字段。name 最多 32 字，text 为手动复制的纯文本，最多 4000 字，可留空。",
-                "steps 包含 1–8 步，每步仅有 kind 和 value 两个字符串。website 用公开 HTTPS 地址，browser 用空串。",
+                "steps 包含 1–32 步，每步仅有 kind 和 value 两个字符串。website 用公开 HTTPS 地址，browser 用空串。",
                 "application 用小写字母开头的代号，最多 32 位，仅小写字母、数字、短横线和下划线，我会在本机绑定。",
-                "wait 为 1–3000 毫秒的数字字符串，合计不超过 5000，末步不能等待。不要添加命令、路径、热键或授权。"
+                "wait 为 1–30000 毫秒的数字字符串，合计不超过 120000，末步不能等待。不要添加命令、路径、热键或授权。"
             ]
         case .wheel, .improve:
             if task == .improve {
@@ -67,12 +67,19 @@ struct AssistantView: View {
                 .padding(26).frame(width: 480).frame(maxHeight: .infinity).background(Color.faint)
             Color.line.frame(width: 1)
             VStack(alignment: .leading, spacing: 15) {
-                Text("预览 AI 返回的配置").font(.system(size: 19, weight: .bold))
-                Text("把提示词粘贴到常用的 AI 对话。入门练习直接看回答即可，生成的 JSON 或导入链接可以在这里预览。")
+                Text("本地草稿与导入预览").font(.system(size: 19, weight: .bold))
+                Text("输入中文步骤，例如「\(SceneTools.example)」。也可粘贴 AI 返回的 JSON 或导入链接。")
                     .foregroundStyle(Color.secondaryInk).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                 TextEditor(text: $source).font(.system(size: 12, design: .monospaced)).padding(8)
                     .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.line))
-                    .accessibilityLabel("场景、轮盘 JSON 或链接")
+                    .accessibilityLabel("中文步骤、场景、轮盘 JSON 或链接")
+                Button("从中文步骤生成场景 · 仅本机") {
+                    do {
+                        let recipe = try SceneTools.draft(source)
+                        model.pendingImport = try PortableImport.preview(String(decoding: recipe.encoded(), as: UTF8.self), config: model.config)
+                        message = ""
+                    } catch { problem = error.localizedDescription }
+                }.buttonStyle(.link).disabled(source.isEmpty)
                 HStack {
                     Button("粘贴并预览") {
                         preview(NSPasteboard.general.string(forType: .string) ?? "")
@@ -84,7 +91,7 @@ struct AssistantView: View {
                     Button("复制导入链接") { copyLink() }.disabled(source.isEmpty)
                     UndoImportButton(model: model)
                     Spacer()
-                    Button("导入链接设置") { model.page = .preferences }
+                    Button("导入链接设置") { model.openSettings(.plugins) }
                 }.buttonStyle(.link)
                 Text(message.isEmpty ? "仅在本机校验。确认前不写入配置，保存不会运行任何步骤。" : message)
                     .foregroundStyle(Color.secondaryInk).font(.caption).frame(minHeight: 30)

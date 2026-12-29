@@ -99,7 +99,7 @@ struct ActionEditor: View {
                 } else {
                     Button {
                         if selected.kind == .browser {
-                            model.runBrowser(selected, command: model.parent == nil ? .newTab : selected.browserCommand ?? .activate)
+                            model.runBrowser(selected, command: selected.browserCommand ?? (model.parent == nil ? .newTab : .activate))
                         } else { model.run(selected) }
                     } label: {
                         HStack(spacing: 7) {
@@ -161,7 +161,7 @@ private struct ActionFields: View {
                     fieldTitle("动作类型")
                     Spacer()
                     if allowGroup && action.kind != .group && action.kind != .unassigned {
-                        Button(action.kind == .browser ? "自定义二级菜单" : "添加二级菜单") {
+                        Button(action.hasBuiltInMenu ? "自定义二级菜单" : "添加二级菜单") {
                             focused = nil
                             action = action.addingMenu()
                         }
@@ -223,6 +223,27 @@ private struct ActionFields: View {
                 }
                 if action.kind == .group {
                     menuOptions
+                } else if action.kind == .search {
+                    Picker("搜索范围", selection: Binding(get: { action.searchScope ?? .all }, set: {
+                        action.searchScope = $0 == .all ? nil : $0
+                    })) {
+                        ForEach(SearchScope.allCases) { Text($0.title).tag($0) }
+                    }.controlSize(.small)
+                    if allowGroup && action.hasBuiltInMenu {
+                        Text("松键搜索全部，停留后向外划选分类。")
+                            .font(.caption).foregroundStyle(Color.secondaryInk)
+                    }
+                } else if action.kind == .captureClipboard && !allowGroup {
+                    Picker("截图操作", selection: Binding(get: { action.captureCommand ?? .copy }, set: { command in
+                        var item = action
+                        let old = item.captureCommand ?? .copy
+                        if item.name.isEmpty || item.name == old.title || item.name == "选区截图" { item.name = command.title }
+                        if item.symbol.isEmpty || item.symbol == old.symbol { item.symbol = command.symbol }
+                        item.captureCommand = command
+                        action = item
+                    })) {
+                        ForEach(CaptureCommand.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }.controlSize(.small)
                 } else if !action.kind.needsTarget && ![.browser, .keyPress, .window].contains(action.kind) {
                     Text(hint)
                         .font(.system(size: 12))
@@ -230,7 +251,11 @@ private struct ActionFields: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if action.kind == .scene {
+            if action.kind == .layoutRef {
+                LayoutActionPicker(action: $action)
+            } else if action.kind == .scriptRef {
+                ScriptActionPicker(action: $action)
+            } else if action.kind == .scene {
                 ScenePicker(action: $action, scenes: scenes, manage: showScenes)
             } else if action.kind == .plugin {
                 PluginPicker(action: $action, library: plugins, manage: showPlugins)
@@ -242,21 +267,20 @@ private struct ActionFields: View {
                 VStack(alignment: .leading, spacing: 7) {
                     fieldTitle("浏览器")
                     BrowserPicker(action: $action)
-                    if allowGroup {
-                        Text("松开新建标签页，停留可切换到浏览器或新建窗口。")
-                            .font(.system(size: 11)).foregroundStyle(Color.secondaryInk)
-                    } else {
-                        Picker("浏览器操作", selection: Binding(get: { action.browserCommand ?? .activate }, set: { command in
-                            var item = action
-                            let old = item.browserCommand ?? .activate
+                    Picker(allowGroup ? "松开时" : "浏览器操作", selection: Binding(get: {
+                        action.browserCommand ?? (allowGroup ? .newTab : .activate)
+                    }, set: { command in
+                        var item = action
+                        let old = item.browserCommand ?? (allowGroup ? .newTab : .activate)
+                        if !allowGroup {
                             if item.name == old.title { item.name = command.title }
                             if item.symbol == old.symbol { item.symbol = command.symbol }
-                            item.browserCommand = command
-                            action = item
-                        })) {
-                            ForEach(BrowserWheel.Command.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }.controlSize(.small)
-                    }
+                        }
+                        item.browserCommand = allowGroup && command == .newTab ? nil : command
+                        action = item
+                    })) {
+                        ForEach(BrowserWheel.Command.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }.controlSize(.small)
                 }
             } else if action.kind.needsTarget {
                 VStack(alignment: .leading, spacing: 7) {
@@ -346,7 +370,7 @@ private struct ActionFields: View {
 
     private var hint: String {
         switch action.kind {
-        case .captureClipboard: return "框选后按 ⌘V 粘贴，或点右下角的缩略图标注。"
+        case .captureClipboard: return "直接松键截图到剪贴板，停留可选贴图、识字、翻译或直接标注。"
         case .clipboardHistory: return "打开剪贴板历史，选择文字重新复制。需在效率工具中开启。"
         case .favorites: return "打开本机收藏的文件、文件夹、应用和网址。"
         case .textTools: return "打开手动输入面板。在效率工具中可另行启用选中文字后的专属轮盘。"
@@ -409,5 +433,27 @@ extension View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(active ? Color.accent : Color(hex: 0xdbdce7),
                                                              lineWidth: active ? 1.5 : 1))
             .contentShape(Rectangle())
+    }
+}
+
+private struct ScriptActionPicker: View {
+    @Binding var action: RingAction
+    @ObservedObject private var shelf = ScriptShelf.shared
+
+    var body: some View {
+        let scripts = shelf.items.filter(\.enabled)
+        Picker("本机脚本", selection: Binding(get: {
+            scripts.first { $0.id.uuidString == action.target }?.id.uuidString ?? ""
+        }, set: { id in
+            guard let item = scripts.first(where: { $0.id.uuidString == id }) else { return }
+            var next = action
+            if next.name.isEmpty || next.name == shelf.find(next.target)?.name { next.name = item.name }
+            next.target = id
+            action = next
+        })) {
+            Text(scripts.isEmpty ? "请在脚本库启用脚本" : "请选择脚本").tag("")
+            ForEach(scripts) { Text($0.name).tag($0.id.uuidString) }
+        }
+        Text("每次运行前需确认。导出方案时不会分享脚本。").font(.caption).foregroundStyle(Color.secondaryInk)
     }
 }

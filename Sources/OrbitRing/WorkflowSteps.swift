@@ -21,6 +21,7 @@ struct WorkflowSteps: View {
     let run: (Int) -> Void
     @State private var removed: (Int, Step)?
     @State private var session = UUID()
+    @State private var graph = false
 
     private var steps: [Step] { draft.current.steps }
     private var index: Int { min(selected, steps.count - 1) }
@@ -29,7 +30,7 @@ struct WorkflowSteps: View {
         HStack(spacing: 0) {
             VStack(spacing: 10) {
                 HStack {
-                    Text("执行顺序  \(steps.count) / 8").fontWeight(.semibold)
+                    Text("执行顺序  \(steps.count) / 32").fontWeight(.semibold)
                     Spacer()
                     Menu("＋ 添加步骤") {
                         ForEach(Step.Kind.editor, id: \.self) { kind in
@@ -40,7 +41,7 @@ struct WorkflowSteps: View {
                                 if item.isApp { chooseApp() }
                             } label: { Label(item.title, systemImage: item.icon) }
                         }
-                    }.fixedSize().disabled(steps.count >= 8)
+                    }.fixedSize().disabled(steps.count >= 32)
                 }
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -51,7 +52,7 @@ struct WorkflowSteps: View {
                         }
                     }.onChange(of: selected) { _, i in proxy.scrollTo(i) }
                 }
-                if let removed, steps.count < 8 {
+                if let removed, steps.count < 32 {
                     Button("撤销删除") {
                         let i = min(removed.0, steps.count)
                         draft.current.steps.insert(removed.1, at: i)
@@ -62,6 +63,22 @@ struct WorkflowSteps: View {
             }.padding(14).frame(width: 263).background(Color.faint)
             VStack(alignment: .leading, spacing: 16) {
                 controls
+                HStack {
+                    Button("流程图") { graph = true }
+                    Button("插入") {
+                        let at = index + 1
+                        draft.current.steps.insert(WorkflowDraft.make(.browser), at: at)
+                        selected = at
+                    }.disabled(steps.count >= 32)
+                    Button("复制") {
+                        let at = index + 1
+                        let copy = steps[index].duplicateStep()
+                        draft.current.steps.insert(copy, at: at)
+                        selected = at
+                    }.disabled(steps.count >= 32)
+                    Button(steps[index].enabled ? "停用" : "启用") { draft.current.steps[index].configure { $0.disabled.toggle() } }
+                    Spacer()
+                }.sheet(isPresented: $graph) { AutomationGraph(steps: steps) { draft.current.steps = $0 } }
                 ScrollView {
                     inspector(steps[index], at: index)
                         .frame(maxWidth: .infinity, alignment: .leading).id(index)
@@ -77,7 +94,7 @@ struct WorkflowSteps: View {
                 .draggable(token + String(i)).help("拖动序号排序")
             Image(systemName: step.icon).frame(width: 20).foregroundStyle(Color.accent)
             VStack(alignment: .leading, spacing: 4) {
-                Text(step.title).fontWeight(.semibold)
+                Text((step.enabled ? "" : "已停用 · ") + step.title).fontWeight(.semibold)
                 Text(verbatim: draft.target(step)).font(.caption).foregroundStyle(Color.secondaryInk)
                     .lineLimit(1).truncationMode(.middle).help(draft.target(step))
             }
@@ -116,7 +133,7 @@ struct WorkflowSteps: View {
                 selected = min(i, steps.count - 1)
             }.disabled(steps.count <= 1)
             Spacer()
-            Button("单步试运行") { run(i) }.buttonStyle(StudioButton())
+            Button("单步试运行") { run(i) }.buttonStyle(StudioButton()).disabled(!step.enabled)
         }
     }
 
@@ -180,11 +197,15 @@ struct WorkflowSteps: View {
 
     private func selectFile(_ i: Int) {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.shellScript]
+        panel.allowedContentTypes = [.shellScript, UTType(filenameExtension: "py") ?? .plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        guard url.pathExtension == "sh" else { NSAlert(error: PluginManifest.Issue.script).runModal(); return }
+        guard ["sh", "zsh", "py"].contains(url.pathExtension) else { NSAlert(error: PluginManifest.Issue.script).runModal(); return }
         if steps[i].kind == .script && !steps[i].value.isEmpty && !confirm("用文件替换当前代码？") { return }
-        draft.current.steps[i] = Step(kind: .scriptFile, value: url.path)
+        var next = Step(kind: .scriptFile, value: url.path, rule: steps[i].rule)
+        var setup = next.rule?.setup ?? ScriptSetup()
+        setup.python = url.pathExtension == "py"
+        next.configure { $0.setup = setup }
+        draft.current.steps[i] = next
     }
 
     private func inspector(_ step: Step, at i: Int) -> some View {
@@ -236,14 +257,19 @@ struct WorkflowSteps: View {
             case .website: TextField("完整的 HTTPS 网址", text: value)
             case .browser: Text("使用系统默认浏览器")
             case .wait:
-                TextField("1–3000", text: value).frame(width: 120)
-                Text("毫秒 · 总计最多 5 秒，最后一步不能等待。")
+                TextField("1–30000", text: value).frame(width: 120)
+                Text("毫秒 · 总计最多 120 秒，最后一步不能等待。")
             case .script, .scriptFile:
                 HStack {
-                    Text("zsh · 30 秒 · 每次运行前确认").foregroundStyle(Color.secondaryInk)
+                    Text("每次运行前确认").foregroundStyle(Color.secondaryInk)
                     Spacer()
-                    Button("选择 .sh…") { selectFile(i) }
+                    Button("选择文件…") { selectFile(i) }
                 }
+                ScriptSetupView(setup: Binding(get: {
+                    steps.indices.contains(i) ? steps[i].rule?.setup ?? ScriptSetup() : ScriptSetup()
+                }, set: { value in
+                    if steps.indices.contains(i) { draft.current.steps[i].configure { $0.setup = value } }
+                }), external: step.kind == .scriptFile)
                 if step.kind == .script {
                     PluginSourceEditor(source: value).frame(height: 120)
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.line))

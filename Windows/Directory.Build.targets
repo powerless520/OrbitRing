@@ -1,4 +1,7 @@
 <Project>
+  <ItemGroup>
+    <PackageReference Include="TinyPinyin.Net" Version="1.0.2" />
+  </ItemGroup>
   <!-- Explicit opt-in also works for the test runner and isolated benchmark. -->
   <PropertyGroup Condition="'$(OrbitRust)' == 'true'">
     <DefineConstants>$(DefineConstants);ORBIT_RUST</DefineConstants>

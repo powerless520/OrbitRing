@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -38,8 +37,8 @@ namespace OrbitRing
             var dialog = Dialog("确认本次脚本执行");
             dialog.Owner = owner.IsVisible ? owner : null;
             var panel = (StackPanel)dialog.Content;
-            panel.Children.Add(Body("脚本将使用当前用户的文件与网络权限。请核对全部内容，取消不会运行任何步骤。每个脚本限时 30 秒。", 13));
-            var code = CodeBox(WorkflowScript.Interpreter + "\n\n" + preview, true);
+            panel.Children.Add(Body("脚本将使用当前用户的文件与网络权限。请核对内容、目录和超时，取消不会运行任何步骤。", 13));
+            var code = CodeBox(preview, true);
             code.MaxLength = 0;
             panel.Children.Add(Gap(code, 12));
             panel.Children.Add(Gap(Line(Button("取消", () => dialog.DialogResult = false),
@@ -48,7 +47,7 @@ namespace OrbitRing
         }
 
         private async Task<string> ExecuteWorkflow(Window owner, WorkflowDraft draft, int? only,
-            string temporaryApp, bool checkOnly, Action<string> report)
+            string temporaryApp, bool checkOnly, Action<string> report, IntPtr original = default, Action completed = null)
         {
             if (PluginRunning) throw new InvalidOperationException("已有工作流在运行。");
             var steps = draft.Current.steps;
@@ -64,20 +63,25 @@ namespace OrbitRing
             workflow = new CancellationTokenSource();
             var token = workflow.Token;
             try {
-                if (steps.Count < 1 || steps.Count > 8 || first < 0 || first >= steps.Count)
-                    throw new InvalidDataException("动作需要 1–8 步。");
+                if (steps.Count < 1 || steps.Count > StepLimits.Count || first < 0 || first >= steps.Count)
+                    throw new InvalidDataException("动作需要 1–32 步。");
+                if (!only.HasValue) StepGraph.Validate(steps);
                 void Problem(int index, string text) {
                     broken.Add(index);
                     errors.Add("第 " + (index + 1) + " 步 · " + text);
                 }
-                if (!only.HasValue && steps.Last().kind == "wait") Problem(steps.Count - 1, "最后一步不能等待。");
+                int last = steps.FindLastIndex(s => !s.disabled);
+                if (last < 0 || (only.HasValue && steps[first].disabled)) Problem(first, "没有可执行的步骤。");
+                else if (!only.HasValue && steps[last].kind == "wait") Problem(last, "最后一步不能等待。");
                 for (int i = first; i < first + count; i++) {
                     try {
                         var step = steps[i];
+                        if (step.disabled) continue;
                         foreach (var issue in draft.ProjectProblems(step, temporaryApp, File.Exists, Directory.Exists))
                             Problem(i, issue);
                         if (broken.Contains(i)) continue;
                         var item = draft.TrialStep(i, temporaryApp, File.Exists);
+                        item.EditorIndex = i;
                         string problem = SceneLaunch.CheckDestination(item, terminal);
                         if (problem != null) throw new InvalidDataException(problem);
                         if (step.kind == "projectTerminal") Terminal.StartInfo(terminal, project, IntPtr.Zero);
@@ -86,49 +90,78 @@ namespace OrbitRing
                         plan.Add(item);
                     } catch (Exception ex) { Problem(i, ex.Message); }
                 }
-                if (plan.Sum(item => item.Delay) > 5000) Problem(steps.FindLastIndex(s => s.kind == "wait"), "累计等待不能超过 5 秒。");
+                if (plan.Sum(item => item.Delay) > StepLimits.Total) Problem(steps.FindLastIndex(s => !s.disabled && s.kind == "wait"), "累计等待不能超过 120 秒。");
                 if (errors.Count > 0) throw new WorkflowIssue("未执行任何步骤。\n" + string.Join("\n", errors), broken);
                 if (checkOnly) return "本机检查通过，未执行任何步骤。" + (scripts.Count != 0 ? "运行脚本仍需确认。" : "") +
                     "\n" + string.Join("\n", targets.OrderBy(pair => pair.Key).Select(pair => pair.Value));
+                foreach (var pair in scripts.OrderBy(p => p.Key)) {
+                    token.ThrowIfCancellationRequested();
+                    CollectParameters(owner, pair.Value, draft.Current.name + (only.HasValue ? "" : " · 第 " + (pair.Key + 1) + " 步"), original);
+                }
                 if (scripts.Count != 0 && !ConfirmScripts(owner, string.Join("\n\n", scripts.OrderBy(p => p.Key)
-                    .Select(p => "第 " + (p.Key + 1) + " 步\n" + p.Value.Preview)))) throw new OperationCanceledException();
+                    .Select(p => "第 " + (p.Key + 1) + " 步" + (only.HasValue ? "  ·  仅试一次" :
+                        "  ·  " + FailurePreview(steps[p.Key]) + "  " + StepGraph.Caption(steps[p.Key], steps)) +
+                        "\n" + p.Value.Preview)))) throw new OperationCanceledException();
+                var recovery = new StepRecovery(error => PromptFailure(owner, error, false, token));
+                var graph = new StepGraph();
                 int position = first;
                 var states = targets.Keys.ToDictionary(i => i, i => "待执行");
                 string Summary() => string.Join("\n", Enumerable.Range(first, count)
-                    .Select(i => states[i] + "  ·  " + targets[i]));
+                    .Select(i => steps[i].disabled ? "已停用  ·  第 " + (i + 1) + " 步" : states[i] + "  ·  " + targets[i]));
+                async Task Dispatch(Sector action)
+                {
+                    if (scripts.TryGetValue(position, out var script)) {
+                        string result = await script.Run(token);
+                        states[position] = "已完成";
+                        output.Add("第 " + (position + 1) + " 步 · " + result);
+                        return;
+                    }
+                    bool active;
+                    if (action.kind == "projectApp") {
+                        active = await Native.Launch(Native.ProjectEditor(action.target, project), token);
+                    } else if (action.kind == "projectTerminal") {
+                        active = await Native.Launch(Terminal.StartInfo(terminal, project, IntPtr.Zero), token, terminal: true);
+                    } else if (action.kind == "projectFolder") {
+                        active = await Native.OpenFolder(project, token);
+                    } else active = await Native.Run(action, IntPtr.Zero, terminal, token: token);
+                    states[position] = active ? "已置前" : "已发送，未确认前台";
+                }
                 try {
                     await PluginFlow.ExecuteAsync(plan, async action => {
-                        if (scripts.TryGetValue(position, out var script)) {
-                            string result = await script.Run(token);
-                            states[position] = "已完成";
-                            output.Add("第 " + (position + 1) + " 步 · " + result);
-                            return;
-                        }
-                        if (action.kind == "projectApp") {
-                            var argument = "\"" + project.TrimEnd('\\') + (project.EndsWith("\\") && project.Length == 3 ? "\\\\" : "") + "\"";
-                            Process.Start(Native.DesktopApp(action.target, argument))?.Dispose();
-                        } else if (action.kind == "projectTerminal") {
-                            Process.Start(Terminal.StartInfo(terminal, project, IntPtr.Zero))?.Dispose();
-                        } else if (action.kind == "projectFolder") {
-                            Process.Start(new ProcessStartInfo(project) { UseShellExecute = true })?.Dispose();
-                        } else Native.Run(action, IntPtr.Zero, terminal);
-                        states[position] = "已发送";
+                        if (only.HasValue) { await Dispatch(action); return; }
+                        var step = steps[position];
+                        if (!graph.Allows(step, position, out var input)) { states[position] = "条件未满足"; return; }
+                        scripts.TryGetValue(position, out var runner);
+                        if (runner != null && input != null) runner.Values["ORBIT_INPUT"] = input;
+                        string name = step.kind == "script" ? draft.Current.name + (step.options?.python == true ? " · 内联 Python" : " · 内联 PowerShell") :
+                            step.kind == "scriptFile" ? Path.GetFileName(step.value) :
+                            step.IsApp ? Path.GetFileName(action.target) : step.Summary;
+                        bool ok = await recovery.Run(step, position, name, () => Dispatch(action), token,
+                            attempt => { states[position] = "重试中"; report(Summary()); });
+                        graph.Record(step, ok, runner?.Output);
+                        if (!ok) states[position] = "失败，已跳过";
                     }, token, first, index => {
-                        position = first + index;
-                        if (index > 0 && steps[position - 1].kind == "wait") states[position - 1] = "已完成";
+                        if (index > 0 && steps[position].kind == "wait") states[position] = "已完成";
+                        position = plan[index].EditorIndex.Value;
                         states[position] = "执行中";
                         report(Summary());
                     });
                 } catch (Exception ex) {
                     bool cancelled = ex is OperationCanceledException;
-                    if (states[position] == "执行中") states[position] = cancelled ? "已取消" : "失败";
+                    states[position] = cancelled && recovery.StoppedAt == null ? "已取消" : "失败";
                     for (int j = position + 1; j < first + count; j++) states[j] = "已跳过";
                     report(Summary());
+                    if (recovery.StoppedAt != null)
+                        return Summary() + "\n工作流结束，第 " + recovery.StoppedAt.Number + " 步失败，已停止。\n" +
+                            recovery.StoppedAt.Details;
                     if (cancelled) throw;
                     throw new WorkflowIssue(Summary() + "\n\n" + ex.Message, new[] { position }, true);
                 }
                 if (steps[position].kind == "wait") states[position] = "已完成";
-                return Summary() + "\n" + (only.HasValue ? "单步试运行结束。" : "工作流已完成。") +
+                token.ThrowIfCancellationRequested();
+                if (!only.HasValue && recovery.Skipped.Count == 0 && graph.Omitted.Count == 0) completed?.Invoke();
+                return Summary() + "\n" + (only.HasValue ? "单步试运行结束。" : recovery.Skipped.Count == 0 ?
+                    "工作流已完成。" : "工作流结束，第 " + string.Join("、", recovery.Skipped) + " 步失败，已跳过。") +
                     (output.Count == 0 ? "" : "\n\n" + string.Join("\n", output));
             } finally {
                 foreach (var script in scripts.Values) script.Dispose();
@@ -136,11 +169,14 @@ namespace OrbitRing
             }
         }
 
-        private void TestWorkflow(Window owner, WorkflowDraft draft, int? only = null, bool check = false, Action<int> edit = null)
+        private void TestWorkflow(Window owner, WorkflowDraft draft, int? only = null, bool check = false, Action<int> edit = null,
+            string scriptId = null, IntPtr original = default)
         {
             if (PluginRunning) { MessageBox.Show(owner, "已有工作流在运行。"); return; }
             var dialog = Dialog(check ? "检查当前动作" : only.HasValue ? "单步试运行" : "运行当前动作");
-            dialog.Owner = owner;
+            if (scriptId != null) dialog.Title = check ? "检查本机脚本" : "运行本机脚本";
+            dialog.Owner = owner.IsVisible ? owner : null;
+            if (dialog.Owner == null) dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             var panel = (StackPanel)dialog.Content;
             var title = Label(draft.Current.name, 16, Paint.Dark, true);
             var output = CodeBox("正在检查本机配置…", true);
@@ -165,7 +201,7 @@ namespace OrbitRing
                     string result = await ExecuteWorkflow(dialog, draft, step, null, check, message => {
                         progress = message;
                         output.Text = prefix + message;
-                    });
+                    }, original);
                     output.Text = prefix + result;
                 } catch (OperationCanceledException) {
                     output.Text = prefix + (progress.Length == 0 ? "已取消，未执行任何步骤。" :
@@ -185,9 +221,13 @@ namespace OrbitRing
                         buttons.Children.Add(Gap(Button("定位问题步骤", () => { dialog.Close(); edit(target); }), 0, 8));
                     }
                 } catch (Exception ex) { output.Text = prefix + ex.Message; }
-                finally { close.Content = "返回编辑"; busy = false; }
+                finally {
+                    if (!string.IsNullOrEmpty(scriptId) && !check) scriptResults[scriptId] = output.Text;
+                    close.Content = scriptId == null ? "返回编辑" : "关闭";
+                    busy = false;
+                }
             }
-            dialog.ContentRendered += async (_, __) => await Run(only);
+            dialog.ContentRendered += async (_, __) => await Run(scriptId != null ? 0 : only);
             dialog.ShowDialog();
         }
     }

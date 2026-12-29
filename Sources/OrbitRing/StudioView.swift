@@ -5,16 +5,38 @@ struct StudioView: View {
     static let width: CGFloat = 980
     static let height: CGFloat = 650
 
+    // Preserve the editor's fixed control and drag coordinates. On tall half-screens
+    // give both columns the full height instead of letterboxing a 980 x 650 view.
+    static func fit(_ size: CGSize) -> (canvas: CGSize, scale: CGFloat) {
+        let scale = max(0.01, min(1, size.width / width, size.height / height))
+        return (CGSize(width: max(width, size.width / scale),
+                       height: max(height, size.height / scale)), scale)
+    }
+
     var body: some View {
+        GeometryReader { proxy in
+            let layout = Self.fit(proxy.size)
+            workspace(scale: layout.scale)
+                .frame(width: layout.canvas.width, height: layout.canvas.height)
+                .scaleEffect(layout.scale, anchor: .topLeading)
+        }
+        .ignoresSafeArea()
+    }
+
+    private func workspace(scale: CGFloat) -> some View {
         VStack(spacing: 0) {
-            header
+            header(scale: scale)
             Color.line.frame(height: 1)
             if model.page == .profiles {
                 ProfilesView(model: model)
             } else if model.page == .scenes {
                 SceneCenter(model: model, library: model.plugins)
+            } else if model.page == .scripts {
+                ScriptCenter(model: model)
             } else if model.page == .assistant {
                 AssistantView(model: model)
+            } else if model.page == .preferences {
+                PreferencesEditor(model: model)
             } else if model.page == .tools {
                 ToolboxView(store: model.tools)
             } else {
@@ -24,10 +46,8 @@ struct StudioView: View {
                     Group {
                         if model.page == .wheel {
                             ActionEditor(model: model)
-                        } else if model.page == .appearance {
-                            AppearanceEditor(model: model)
                         } else {
-                            ScrollView { PreferencesEditor(model: model).padding(.trailing, 6) }
+                            AppearanceEditor(model: model)
                         }
                     }
                     .padding(.horizontal, 25)
@@ -36,7 +56,7 @@ struct StudioView: View {
                 }
             }
         }
-        .frame(width: Self.width, height: Self.height)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.white)
         .foregroundStyle(Color.ink)
         .font(.system(size: 13))
@@ -85,13 +105,15 @@ struct StudioView: View {
         .ignoresSafeArea()
     }
 
-    private var header: some View {
+    private func header(scale: CGFloat) -> some View {
         ZStack {
             HStack(spacing: 9) {
-                OrbitMark()
-                    .frame(width: 26, height: 26)
-                Text("OrbitRing")
-                    .font(.system(size: 19, weight: .bold, design: .rounded))
+                if scale >= 0.9 {
+                    OrbitMark()
+                        .frame(width: 26, height: 26)
+                    Text("OrbitRing")
+                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                }
                 Spacer()
                 AccessButton(model: model)
             }
@@ -100,20 +122,21 @@ struct StudioView: View {
                 tab(.wheel, "轮盘编辑", icon: "circle.grid.2x2")
                 tab(.profiles, "轮盘方案", icon: "square.stack")
                 tab(.scenes, "场景", icon: "play.rectangle")
+                tab(.scripts, "脚本", icon: "terminal")
                 tab(.tools, "效率工具", icon: "tray.2")
                 tab(.appearance, "外观动效", icon: "paintpalette")
                 tab(.preferences, "偏好设置", icon: "slider.horizontal.3")
             }
             .padding(4)
             .background(Color(hex: 0xf1f1f6), in: RoundedRectangle(cornerRadius: 11))
-        }.frame(height: 66)
+        }.frame(height: max(66, 38 / scale))
     }
 
     private func tab(_ page: Page, _ label: String, icon: String) -> some View {
         let chosen = page == model.page
         return Button {
             NSApp.keyWindow?.makeFirstResponder(nil)
-            if page != .wheel && page != .scenes && model.parent != nil { model.exitGroup() }
+            if page != .wheel && page != .scenes && page != .scripts && model.parent != nil { model.exitGroup() }
             model.page = page
         } label: {
             HStack(spacing: 6) {
@@ -121,7 +144,7 @@ struct StudioView: View {
                 Text(label)
             }
             .font(.system(size: 13, weight: .semibold))
-            .frame(width: page == .scenes ? 61 : 90, height: 30)
+            .frame(width: page == .scenes || page == .scripts ? 56 : 82, height: 30)
             .foregroundStyle(chosen ? Color.ink : Color.secondaryInk)
             .background {
                 if chosen {

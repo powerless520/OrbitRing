@@ -33,21 +33,30 @@ namespace OrbitRing
         [DataMember] public string name = "";
         [DataMember] public string target = "";
         [DataMember] public string symbol = "";
+        [DataMember(EmitDefaultValue = false)] public string iconMode, customIconId;
         [DataMember(EmitDefaultValue = false)] public string browserID = null;
         [DataMember(EmitDefaultValue = false)] public string placement;
         [DataMember(EmitDefaultValue = false)] public List<Sector> children;
+        [DataMember(EmitDefaultValue = false)] public string primaryId, terminalOverride, browserMode, searchScope;
+        // Only for a displayed search fan. Editable groups use a real child as primary.
+        internal Sector release;
+        [DataMember(EmitDefaultValue = false)] public bool noDwell, toggleZoom;
+        internal string[] selection = null;
+        internal Sector Primary => release ?? children?.FirstOrDefault(c => c.id == primaryId && c.kind != "unassigned");
 
         public static readonly Dictionary<string, string> Titles = new Dictionary<string, string> {
             {"captureClipboard","截图到剪贴板"}, {"screenshot","截图存桌面"}, {"folder","打开文件夹"},
-            {"terminal","打开终端"}, {"application","打开应用"}, {"browser","打开浏览器"},
+            {"search","超级搜索"}, {"terminal","打开终端"}, {"application","打开应用"}, {"browser","打开浏览器"},
             {"website","打开网址"}, {"window","窗口管理"}, {"trash","回收站"},
-            {"scene","启动场景"}, {"plugin","插件动作"}, {"group","二级轮盘"}, {"unassigned","待配置"}
+            {"scene","启动场景"}, {LocalScript.Reference,"运行脚本"}, {"layoutRef","组合布局"}, {"plugin","插件动作"}, {"group","二级轮盘"}, {"shortcut","快捷键"},{"utility","效率工具"}, {"unassigned","待配置"}
         };
         public static readonly Dictionary<string, string> Placements = new Dictionary<string, string> {
             {"left","左半屏"}, {"right","右半屏"}, {"top","上半屏"}, {"bottom","下半屏"},
             {"topLeft","左上角"}, {"topRight","右上角"}, {"bottomLeft","左下角"}, {"bottomRight","右下角"},
             {"maximize","最大化"}, {"center","居中"}, {"previousDisplay","上一屏"},
-            {"nextDisplay","下一屏"}, {"restore","还原窗口"}
+            {"nextDisplay","下一屏"}, {"restore","还原窗口"},
+            {"minimize","最小化"}, {"toggleTopmost","置顶"},
+            {"leftThird","左 1/3"}, {"rightThird","右 1/3"}, {"leftTwoThirds","左 2/3"}, {"rightTwoThirds","右 2/3"}
         };
 
         public Sector(string type, string label = "", string path = "")
@@ -66,6 +75,9 @@ namespace OrbitRing
             get {
                 if (!string.IsNullOrWhiteSpace(name)) return name.Trim();
                 if (kind == "window" && placement != null && Placements.ContainsKey(placement)) return Placements[placement];
+                if (kind == "search") return SearchScopes.Label(searchScope);
+                if (kind == "shortcut" && Chord.Valid(target)) return Chord.Pretty(target);
+                if (kind == "utility" && WheelMenus.Tools.TryGetValue(target, out var title)) return title;
                 return kind != null && Titles.ContainsKey(kind) ? Titles[kind] : "待配置";
             }
         }
@@ -97,6 +109,10 @@ namespace OrbitRing
             var copy = (Sector)MemberwiseClone();
             copy.id = Guid.NewGuid().ToString();
             copy.children = children?.Select(child => child.Duplicate()).ToList();
+            if (release != null) {
+                copy.release = release.Snapshot();
+                copy.release.id = copy.id;
+            } else if (Primary != null) copy.primaryId = copy.children[children.IndexOf(Primary)].id;
             return copy;
         }
 
@@ -122,9 +138,13 @@ namespace OrbitRing
 
         public string InvalidReason {
             get {
+                if (kind == "search" && (!SearchScopes.Valid(searchScope) || target != "")) return "搜索范围无效。";
+                if (kind == "shortcut" && !Chord.Valid(target)) return "请录制有效的组合键。";
                 if (kind == "unassigned") return "请重新选择此分区的动作。";
                 if (kind == "plugin" && !Plugin.Reference(target)) return "请选择已启用的插件动作。";
                 if (kind == "scene" && !Guid.TryParse(target, out _)) return "请选择场景。";
+                if (kind == "layoutRef" && target != "undo" && !Guid.TryParseExact(target, "D", out _) && ProjectCommand.Parse(target, out _) == null) return "请选择组合布局。";
+                if (kind == LocalScript.Reference && !Guid.TryParseExact(target, "D", out _)) return "请选择本机脚本。";
                 if (!string.IsNullOrEmpty(browserID) && (!UsesBrowser || LocalApp.Canonical(browserID) == null))
                     return "指定浏览器路径无效，请重新选择。";
                 if (kind == "website") return ValidWeb(target) ? null : "请输入有效的 HTTP 或 HTTPS 网址。";
@@ -146,7 +166,7 @@ namespace OrbitRing
         {
             bool supported = Titles.ContainsKey(kind) && string.IsNullOrEmpty(browserID);
             switch (kind) {
-                case "scene": case "plugin": case "application": supported = false; break;
+                case "shortcut": case "layoutRef": case LocalScript.Reference: case "utility": case "scene": case "plugin": case "application": supported = false; break;
                 case "folder": supported &= CommonPath(target); break;
                 case "terminal": supported &= target.Length == 0 || CommonPath(target); break;
                 case "window": supported &= placement != null && Placements.ContainsKey(placement); break;
@@ -160,7 +180,7 @@ namespace OrbitRing
                 return placeholder;
             }
             return new Sector(kind, name, NeedsPath ? target : "") {
-                symbol = symbol, placement = kind == "window" ? placement : null,
+                symbol = symbol, searchScope = kind == "search" ? searchScope : null, placement = kind == "window" ? placement : null,
                 children = children?.Select(child => child.Portable()).ToList()
             };
         }
@@ -290,6 +310,7 @@ namespace OrbitRing
                     throw new InvalidDataException("分区内容无效。");
                 if (item.kind == "group" && !nested) ValidateItems(item.children, true, imported);
                 else if (item.kind == "group" || item.children != null) throw new InvalidDataException("只支持两层轮盘。");
+                if (item.kind == "search" && item.InvalidReason != null) throw new InvalidDataException("搜索分区无效。");
                 if (!imported && (!Sector.Titles.ContainsKey(item.kind) ||
                     (item.kind == "window" && (item.placement == null || !Sector.Placements.ContainsKey(item.placement)))))
                     throw new InvalidDataException("未知本机动作。");
@@ -327,6 +348,9 @@ namespace OrbitRing
                 return new Profile(archive.profile.name, archive.profile.actions.Select(item => item.Portable()).ToList());
             // Rust returned a portable tree. Keep platform URL checks and create fresh local identities.
             var profile = archive.profile;
+            foreach (var item in profile.All) item.iconMode = item.customIconId = null;
+            if (profile.All.Any(item => item.kind == "shortcut" || item.kind == LocalScript.Reference || item.kind == "layoutRef"))
+                throw new InvalidDataException("不能从方案导入本机快捷键、布局或脚本引用。");
             profile.Validate(false);
             if (profile.All.Any(item => item.kind == "website" && !Sector.ValidWeb(item.target)))
                 throw new InvalidDataException("方案包含无效网址。");
@@ -343,11 +367,17 @@ namespace OrbitRing
         public static byte[] Export(Profile profile)
         {
             profile.Validate(false);
-            if (profile.All.Any(item => item.kind != "unassigned" && item.kind != "plugin" && item.kind != "scene" && item.InvalidReason != null))
+            if (profile.All.Any(item => item.kind != "unassigned" && item.kind != "plugin" && item.kind != "scene" &&
+                item.kind != LocalScript.Reference && item.kind != "layoutRef" && item.InvalidReason != null))
                 throw new InvalidDataException("请先完善方案中的目标地址。");
             if (RustCore.Enabled) {
                 var copy = profile.Snapshot();
-                foreach (var scene in copy.All.Where(s => s.kind == "scene")) {
+                foreach (var item in copy.All) {
+                    item.iconMode = item.customIconId = null;
+                    item.terminalOverride = item.primaryId = item.browserMode = null;
+                    item.noDwell = item.toggleZoom = false;
+                }
+                foreach (var scene in copy.All.Where(s => s.kind == "scene" || s.kind == "shortcut" || s.kind == "utility" || s.kind == LocalScript.Reference || s.kind == "layoutRef")) {
                     scene.kind = "unassigned";
                     scene.target = "";
                 }
@@ -427,6 +457,7 @@ namespace OrbitRing
         // Local preference only. Older settings use the first available terminal.
         [DataMember(EmitDefaultValue = false)] public string terminalPath;
         [DataMember] public bool continuous;
+        [DataMember(EmitDefaultValue = false)] public int boundaryDegrees;
         [DataMember] public int dwellMs = 250;
         [DataMember] public int turnAngle = 60;
         [DataMember] public int turnDistance = 44;
@@ -435,9 +466,13 @@ namespace OrbitRing
         [DataMember(EmitDefaultValue = false)] public InstalledPlugin workflowDraft;
         [DataMember] public List<InstalledPlugin> plugins = new List<InstalledPlugin>();
         [DataMember] public List<Scene> scenes = new List<Scene>();
+        [DataMember] public List<LocalScript> scripts = new List<LocalScript>();
         [DataMember] public int? volume = 42;
         [DataMember] public bool quickFlick = false;
         [DataMember] public bool paused = false;
+        [DataMember] public bool windowMenuMigrated;
+        [DataMember] public bool searchMigrated, searchHotkey = false;
+        [DataMember] public ToolOptions tools = new ToolOptions();
         public Profile Active => profiles[current];
         public Profile DefaultProfile => profiles.FirstOrDefault(p => p.id == defaultID) ?? profiles[0];
 
@@ -449,8 +484,10 @@ namespace OrbitRing
             copy.profiles = profiles.Select(p => p.Snapshot()).ToList();
             copy.rules = rules.Select(r => new AppRule { executable = r.executable, profileID = r.profileID }).ToList();
             copy.look = look.Copy();
+            copy.tools = tools.Snapshot();
             // Saved scenes are replaced as a unit. The editor mutates a detached draft.
             copy.scenes = scenes.ToList();
+            copy.scripts = scripts.Select(script => script.Copy()).ToList();
             // Installed manifests are replaced as a unit. Editing always uses a detached WorkflowDraft.
             copy.plugins = plugins.Select(p => new InstalledPlugin {
                 manifest = p.manifest, enabled = p.enabled, project = p.project, bindings = new Dictionary<string, string>(p.bindings)
@@ -528,6 +565,8 @@ namespace OrbitRing
         public static Settings Load(byte[] bytes)
         {
             var data = Json.Read<Settings>(bytes, MaxBytes);
+            data.tools = data.tools ?? new ToolOptions();
+            data.tools.Normalize();
             if (data.profiles == null || data.profiles.Count == 0 || data.current < 0 || data.current >= data.profiles.Count)
                 throw new InvalidDataException("本机方案无效。");
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -548,8 +587,11 @@ namespace OrbitRing
             if (!TriggerBinding.Valid(data.trigger)) data.trigger = 0;
             data.scenes = data.scenes ?? new List<Scene>();
             Scene.ValidateAll(data.scenes);
+            data.scripts = data.scripts ?? new List<LocalScript>();
+            LocalScript.ValidateAll(data.scripts);
             data.terminalPath = LocalApp.Canonical(data.terminalPath);
             // DataContract supplies zero for missing fields in pre-gesture settings.
+            if (!GesturePractice.Thresholds.Contains(data.boundaryDegrees)) data.boundaryDegrees = 0;
             if (data.dwellMs < 100 || data.dwellMs > 600) data.dwellMs = 250;
             if (data.turnAngle < 35 || data.turnAngle > 90) data.turnAngle = 60;
             if (data.turnDistance < 24 || data.turnDistance > 80) data.turnDistance = 44;
@@ -694,7 +736,7 @@ namespace OrbitRing
         {
             if (Index < 0) return null;
             var target = items[Index];
-            if (target.kind == "group") target = Child < 0 ? null : target.children[Child];
+            if (target.kind == "group") target = Child < 0 ? target.Primary : target.children[Child];
             return target?.kind == "unassigned" ? null : target;
         }
     }

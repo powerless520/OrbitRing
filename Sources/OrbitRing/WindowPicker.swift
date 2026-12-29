@@ -18,17 +18,19 @@ struct WindowPicker: View {
                 }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 3), spacing: 7) {
-                ForEach(WindowPlacement.allCases.filter { $0 != .restore }) { placement in
+                ForEach(WindowPlacement.allCases.filter { !$0.isThird }) { placement in
                     button(placement)
                 }
             }
-            HStack {
-                button(.restore)
-                if action.placement == .maximize {
-                    Toggle("再次划选还原", isOn: Binding(get: { action.togglesMaximize == true }, set: {
-                        action.togglesMaximize = $0 ? true : nil
-                    })).controlSize(.small)
-                }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4)) {
+                ForEach(WindowPlacement.allCases.filter(\.isThird)) { placement in button(placement) }
+            }
+            if action.placement == .maximize {
+                Toggle("再次划选还原", isOn: Binding(get: { action.togglesMaximize == true }, set: {
+                    action.togglesMaximize = $0 ? true : nil
+                })).controlSize(.small)
+            } else if action.placement == .toggleTopmost {
+                Text("支持主窗口和菜单中提供置顶命令的应用。").font(.caption).foregroundStyle(Color.secondaryInk)
             }
         }
         .onAppear { trusted = AXIsProcessTrusted() }
@@ -40,17 +42,17 @@ struct WindowPicker: View {
     private func button(_ placement: WindowPlacement) -> some View {
         let chosen = action.placement == placement
         return Button { action.placement = placement } label: {
-            HStack(spacing: 6) {
-                if placement.changesDisplay || placement == .restore {
+            HStack(spacing: placement.isThird ? 3 : 6) {
+                if placement.changesDisplay || placement.changesState || placement == .restore {
                     Image(systemName: placement.symbol).frame(width: 20)
                 } else {
                     WindowDiagram(placement: placement, selected: chosen)
-                        .frame(width: 22, height: 16)
+                        .frame(width: placement.isThird ? 16 : 22, height: 16)
                 }
                 Text(placement.title).font(.system(size: 12, weight: .medium))
             }
             .foregroundStyle(chosen ? Color.accent : Color.ink)
-            .frame(maxWidth: .infinity).frame(height: 35)
+            .frame(maxWidth: .infinity).frame(height: 28)
             .background(chosen ? Color.accent.opacity(0.10) : Color.faint, in: RoundedRectangle(cornerRadius: 8))
             .overlay {
                 if chosen { RoundedRectangle(cornerRadius: 8).stroke(Color.accent, lineWidth: 1.3) }

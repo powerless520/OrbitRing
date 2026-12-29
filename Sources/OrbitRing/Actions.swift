@@ -1,8 +1,8 @@
 import AppKit
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
-    case captureClipboard, screenshot, window, clipboardHistory, recentFiles, favorites, textTools
-    case folder, terminal, application, browser, website, keyPress, shortcut, scene, plugin, trash, group, unassigned
+    case captureClipboard, screenshot, search, window, clipboardHistory, recentFiles, favorites, textTools
+    case folder, terminal, application, browser, website, keyPress, shortcut, scene, scriptRef, layoutRef, plugin, trash, group, unassigned
 
     var id: String { rawValue }
     var usesBrowser: Bool { self == .browser || self == .website }
@@ -17,6 +17,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .search: return SearchScope.all.wheelTitle
         case .screenshot: return "截图存桌面"
         case .captureClipboard: return "截图到剪贴板"
         case .window: return "窗口管理"
@@ -32,6 +33,8 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .keyPress: return "按下快捷键"
         case .shortcut: return "运行快捷指令"
         case .plugin: return "插件动作"
+        case .layoutRef: return "组合布局"
+        case .scriptRef: return "运行脚本"
         case .scene: return "启动场景"
         case .trash: return "打开废纸篓"
         case .group: return "二级轮盘"
@@ -41,6 +44,7 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .search: return SearchScope.all.symbol
         case .screenshot: return "square.and.arrow.down"
         case .captureClipboard: return "camera.viewfinder"
         case .window: return "macwindow"
@@ -56,6 +60,8 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
         case .keyPress: return "keyboard"
         case .shortcut: return "square.stack.3d.up"
         case .plugin: return "puzzlepiece.extension"
+        case .layoutRef: return "rectangle.3.group"
+        case .scriptRef: return "terminal.fill"
         case .scene: return "play.rectangle"
         case .trash: return "trash"
         case .group: return "circle.grid.2x2"
@@ -66,21 +72,23 @@ enum ActionKind: String, Codable, CaseIterable, Identifiable {
     var needsTarget: Bool {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
-             .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned: return false
-        case .folder, .terminal, .application, .website, .shortcut, .plugin, .scene: return true
+             .favorites, .recentFiles, .clipboardHistory, .textTools, .search, .window, .unassigned: return false
+        case .folder, .terminal, .application, .website, .shortcut, .plugin, .scene, .scriptRef, .layoutRef: return true
         }
     }
 
     var placeholder: String {
         switch self {
         case .screenshot, .captureClipboard, .trash, .group, .browser, .keyPress,
-             .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned: return ""
+             .favorites, .recentFiles, .clipboardHistory, .textTools, .search, .window, .unassigned: return ""
         case .folder: return "~/Downloads"
         case .terminal: return "留空时可跟随访达当前目录"
         case .application: return "/Applications/Example.app"
         case .website: return "https://example.com"
         case .shortcut: return "快捷指令的完整名称"
         case .plugin: return "选择插件动作"
+        case .layoutRef: return "选择本机布局"
+        case .scriptRef: return "选择本机脚本"
         case .scene: return "选择场景"
         }
     }
@@ -108,6 +116,8 @@ struct RingAction: Codable, Identifiable, Equatable {
     var submenuDisabled: Bool?
     var togglesMaximize: Bool?
     var browserCommand: BrowserWheel.Command?
+    var captureCommand: CaptureCommand?
+    var searchScope: SearchScope?
 
     init(id: UUID = UUID(), kind: ActionKind, name: String = "", symbol: String = "", target: String = "",
          browserID: String? = nil, terminalID: String? = nil, chord: KeyChord? = nil, placement: WindowPlacement? = nil) {
@@ -222,6 +232,7 @@ struct RingAction: Codable, Identifiable, Equatable {
     var displayName: String {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !label.isEmpty { return label }
+        if kind == .search { return (searchScope ?? .all).wheelTitle }
         if kind == .browser { return "浏览器" }
         if kind == .window { return placement?.title ?? kind.title }
         if kind == .keyPress {
@@ -240,7 +251,10 @@ struct RingAction: Codable, Identifiable, Equatable {
 
     var displaySymbol: String {
         guard !symbol.isEmpty, NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil
-        else { return kind == .window ? (placement?.symbol ?? kind.symbol) : kind.symbol }
+        else {
+            if kind == .search { return (searchScope ?? .all).symbol }
+            return kind == .window ? (placement?.symbol ?? kind.symbol) : kind.symbol
+        }
         return symbol
     }
 
@@ -269,6 +283,8 @@ struct RingAction: Codable, Identifiable, Equatable {
 
     // Keep validation cheap while editing. Only access the actual file on execution.
     var validationMessage: String? {
+        if searchScope != nil && kind != .search || kind == .search && !target.isEmpty { return "搜索范围与动作类型不匹配。" }
+        if captureCommand != nil && kind != .captureClipboard { return "截图操作与动作类型不匹配。" }
         if kind == .unassigned && !target.isEmpty { return "待配置分区不能包含操作目标。" }
         if (kind == .window) != (placement != nil) || (kind == .window && !target.isEmpty) {
             return "请重新选择窗口布局。"
@@ -298,6 +314,10 @@ struct RingAction: Codable, Identifiable, Equatable {
             if value.isEmpty || value.hasPrefix("-") { return "请输入有效的快捷指令名称。" }
         case .plugin:
             if PluginManifest.reference(target) == nil { return "请选择插件动作。" }
+        case .layoutRef:
+            if target != "undo" && UUID(uuidString: target) == nil && ProjectCommand.parse(target) == nil { return "请选择组合布局。" }
+        case .scriptRef:
+            if UUID(uuidString: target) == nil { return "请选择本机脚本。" }
         case .scene:
             if UUID(uuidString: target) == nil { return "请选择已保存的场景。" }
         default: break
@@ -316,12 +336,17 @@ final class ActionRunner {
             onError(message)
             return
         }
-        guard action.kind != .keyPress && action.kind != .window && action.kind != .plugin && action.kind != .scene else { return }
+        guard action.kind != .keyPress && action.kind != .window && action.kind != .plugin && action.kind != .scene && action.kind != .scriptRef && action.kind != .layoutRef else { return }
         switch action.kind {
         case .unassigned:
             onError("此分区尚未配置。请打开轮盘编辑器选择本机动作。")
         case .screenshot, .captureClipboard:
-            capture(toClipboard: action.kind == .captureClipboard, notify: onCapture, onError: onError)
+            if action.captureCommand == .recent {
+                onCapture(.recent)
+                return
+            }
+            let command: CaptureCommand? = action.kind == .captureClipboard ? (action.captureCommand ?? .copy) : nil
+            capture(command: command, notify: onCapture, onError: onError)
         case .shortcut:
             launch("/usr/bin/shortcuts", arguments: ["run", action.value], onError: onError) { status in
                 if status != 0 { onError("运行失败，请检查快捷指令「\(action.value)」的名称和权限。") }
@@ -372,13 +397,13 @@ final class ActionRunner {
             }
         case .trash:
             try await workspace.open(URL.trashDirectory, configuration: config)
-        case .screenshot, .captureClipboard, .shortcut, .group, .keyPress, .plugin, .scene,
-             .favorites, .recentFiles, .clipboardHistory, .textTools, .window, .unassigned:
+        case .screenshot, .captureClipboard, .shortcut, .group, .keyPress, .plugin, .scene, .scriptRef, .layoutRef,
+             .favorites, .recentFiles, .clipboardHistory, .textTools, .search, .window, .unassigned:
             break
         }
     }
 
-    private func capture(toClipboard: Bool, notify: @escaping (CaptureFeedback) -> Void, onError: @escaping (String) -> Void) {
+    private func capture(command: CaptureCommand?, notify: @escaping (CaptureFeedback) -> Void, onError: @escaping (String) -> Void) {
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
             onError("请在「系统设置 → 隐私与安全性 → 屏幕与系统录音」允许 OrbitRing 录制屏幕，再重新打开应用。")
             return
@@ -386,7 +411,7 @@ final class ActionRunner {
         // Use the captured PNG for both outputs without reading other apps' clipboard data.
         let temporary: URL?
         let destination: URL
-        if toClipboard {
+        if command != nil {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -428,7 +453,9 @@ final class ActionRunner {
                 }
                 return
             }
-            if toClipboard {
+            if let command, command != .copy {
+                notify(.process(image, command))
+            } else if command == .copy {
                 let copied = CaptureFeedback.copyPNG(data)
                 notify(.preview(image, copied ? "已复制到剪贴板" : "复制失败，点此重试", copied))
             } else {

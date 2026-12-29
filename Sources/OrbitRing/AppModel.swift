@@ -20,7 +20,7 @@ enum AccessState: Equatable {
         }
     }
 }
-enum Page { case wheel, profiles, scenes, assistant, tools, appearance, preferences }
+enum Page { case wheel, profiles, scenes, scripts, assistant, tools, appearance, preferences }
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -45,6 +45,8 @@ final class AppModel: ObservableObject {
     private lazy var saver = ConfigurationSaver()
     private var retiredIcons = Set<UUID>()
     @Published var page = Page.wheel
+    @Published var settingsCategory = SettingsCategory.gestures
+
     @Published var assistant = AssistantRequest()
     @Published var access = AccessState.needsPermission
     enum GuideStep: Equatable {
@@ -64,11 +66,20 @@ final class AppModel: ObservableObject {
         let before: Configuration
         let wheel: UUID
         let scene: UUID?
+        var projects = [InstalledPlugin]()
     }
     @Published private(set) var recentImport: RecentImport?
     @Published var selectedScene: UUID?
     @Published private(set) var unavailableShortcuts: Set<Int> = []
     private var sceneShortcuts: SceneShortcuts?
+    private static let searchKey = "orbit.search.hotkey"
+    @Published var searchShortcut = false {
+        didSet {
+            if persists { UserDefaults.standard.set(searchShortcut, forKey: Self.searchKey) }
+            refreshSceneShortcuts()
+        }
+    }
+    var showSearch: ((SearchScope) -> Void)?
     let plugins: PluginLibrary
     @Published private(set) var replayID = 0
     @Published var toast: String?
@@ -79,19 +90,25 @@ final class AppModel: ObservableObject {
     private var browserTask: Task<Void, Never>?
     private let windows = WindowManager()
     private var localInputActive = false
+    private let fileDropWheel = FileDropWheel()
     let audio: RingAudio
     let updates = UpdateChecker()
     let tools: Toolbox
+    let projectWheel: ProjectWheelSelection
     var showTool: ((ToolSection) -> Void)?
     var revealScenes: (() -> Void)?
     var showTextPanel: ((TextRequest) -> Void)?
 
     private lazy var monitor = TriggerMonitor(
         onShow: { [weak self] point, quick, end in
+            self?.overlay.timing.trigger(direct: end != nil)
             self?.begin(at: point, preview: false, quick: quick, releasedAt: end)
         },
         onMove: { [weak self] point in self?.overlay.move(to: point) },
-        onRelease: { [weak self] point in self?.overlay.release(at: point) },
+        onRelease: { [weak self] point in
+            self?.overlay.timing.release()
+            self?.overlay.release(at: point)
+        },
         onCancel: { [weak self] in self?.overlay.dismiss() }
     )
     private lazy var overlay = WheelOverlay(audio: audio)
@@ -99,28 +116,62 @@ final class AppModel: ObservableObject {
     init(config: Configuration, persists: Bool = true) {
         self.persists = persists
         self.plugins = PluginLibrary(defaults: persists ? .standard : nil)
+        self.projectWheel = ProjectWheelSelection(defaults: persists ? .standard : nil)
         self.tools = Toolbox(defaults: persists ? .standard : nil)
         self.audio = RingAudio(loadFiles: persists)
+        self.searchShortcut = persists && UserDefaults.standard.bool(forKey: Self.searchKey)
         self.editingID = config.defaultID
         self.config = config
+        screenshotPreview.translate = { [weak self] text in
+            self?.showTextPanel?(TextRequest(source: text, operation: .translate))
+        }
     }
 
     func start() {
         let shortcuts = SceneShortcuts()
-        shortcuts.fire = { [weak self] number in self?.triggerScene(number) }
+        shortcuts.fire = { [weak self] number in
+            guard let self else { return }
+            if number == SceneShortcuts.searchID {
+                if searchShortcut && monitor.isEnabled && config.profile(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) != nil {
+                    showSearch?(.all)
+                }
+            } else { triggerScene(number) }
+        }
         sceneShortcuts = shortcuts
         tools.start()
+        monitor.fileDragRequested = { [weak self] in
+            guard let self, monitor.isEnabled, !monitor.suspended, !monitor.diagnosing,
+                  UserDefaults.standard.bool(forKey: ContextWheel.dragKey),
+                  let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == "com.apple.finder",
+                  config.profile(for: app.bundleIdentifier) != nil else { return }
+            fileDropWheel.present(config: config, app: app) { [weak self] command, files in
+                guard let self, monitor.isEnabled, !monitor.suspended else { return }
+                let notice: (String) -> Void = { [weak self] in self?.overlay.notice($0) }
+                Task { await command.perform(files, tools: self.tools, notice: notice) }
+            }
+        }
         tools.previewText = { [weak self] completion in self?.previewText(completion) }
         monitor.onConnection = { [weak self] permission in
             self?.refreshAccess(knownPermission: permission)
         }
         monitor.interruptDelivery = { [weak self] in self?.sender.cancel() }
         monitor.contextChanged = { [weak self] in self?.refreshSceneShortcuts() }
+        monitor.onArm = { [weak self] app in
+            guard let self else { return }
+            overlay.timing.arm()
+            projectWheel.arm(app, config: config)
+        }
         monitor.layoutDiameter = { [weak self] bundle in
             guard let self, let profile = config.profile(for: bundle) else { return nil }
-            return WheelGesture.diameter(config.size, items: profile.actions, expandBrowsers: true)
+            if projectWheel.active(in: config, bundle: bundle) != nil { return config.size }
+            return WheelGesture.diameter(config.size, items: profile.actions, expandBuiltInMenus: true)
         }
         synchronize()
+        if persists {
+            ProjectWindows.shared.plugins = plugins
+            LayoutLibrary.shared.start(enabled: { [weak self] in self?.config.enabled == true && self?.plugins.running == nil },
+                                       notice: { [weak self] in self?.overlay.notice($0) })
+        }
         monitor.start()
         if !config.enabled { refreshAccess() }
     }
@@ -137,6 +188,8 @@ final class AppModel: ObservableObject {
         browserTask?.cancel()
         sender.cancel()
         overlay.dismiss()
+        fileDropWheel.dismiss()
+        if persists { LayoutLibrary.shared.stop(); ProjectWindows.shared.clear() }
         monitor.stop()
         if persists {
             saver.finish()
@@ -160,19 +213,128 @@ final class AppModel: ObservableObject {
 
     var diagnosing: Bool { monitor.diagnosing }
 
+    @Published var practice = GesturePractice()
+    @Published var timingEnabled = false {
+        didSet { overlay.timing.enabled = timingEnabled }
+    }
+    func clearDiagnostics() {
+        practice = GesturePractice()
+        probeSummary = ""
+        overlay.timing.clear()
+    }
+    func refreshDiagnostics() { refreshAccess(); objectWillChange.send() }
+    @Published var probeSummary = ""
+
     func diagnoseTrigger() {
-        monitor.diagnose { [weak self] message in self?.overlay.notice(message) }
+        guard !localInputActive, !overlay.isPreview else { return }
+        probeSummary = "请在 12 秒内切到目标应用并试按一次，期间不会执行轮盘动作。"
+        monitor.diagnose { [weak self] message in
+            self?.probeSummary = message
+            self?.overlay.notice(message)
+        }
+    }
+
+    var diagnosticReport: String {
+        let status: String
+        switch access {
+        case .paused: status = "已暂停"
+        case .running: status = "正在监听"
+        case .needsPermission: status = "需要输入监控"
+        case .needsAccessibility: status = "需要辅助功能"
+        case .reconnecting: status = "重新连接中"
+        }
+        let engine = GestureEngine.rust ? "Rust" : "Swift"
+        let input = CGPreflightListenEventAccess() ? "已允许" : "未允许"
+        let ax = KeySender.hasAccess ? "已允许" : "未允许"
+        return ["OrbitRing · macOS · 配置 v12 · 引擎 " + engine, status + " · 输入监控 " + input + " · 辅助功能 " + ax,
+                "长按 \(Int((config.delay * 1000).rounded())) ms · 边界保护 \(config.boundaryDegrees ?? 0)°",
+                probeSummary, practice.total == 0 ? "" : practice.summary, overlay.timing.summary].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    func practiceBoundaries() {
+        guard !overlay.isPreview, !localInputActive, !diagnosing else { return }
+        monitor.cancel()
+        pauseForLocalInput(true)
+        let items = GesturePractice.directions.map { RingAction(kind: .folder, name: $0, target: "~") }
+        let order = items.indices.shuffled()
+        func ask(_ n: Int, _ feedback: String) {
+            guard n < order.count else {
+                pauseForLocalInput(false)
+                let done = NSAlert()
+                done.messageText = "练习完成 · 未更改设置"
+                done.informativeText = practice.summary
+                done.runModal()
+                return
+            }
+            let target = items[order[n]]
+            let prompt = NSAlert()
+            prompt.messageText = "请点击「\(target.name)」分区   \(n + 1) / 8"
+            prompt.informativeText = feedback + "练习不执行动作。按 Esc 退出，只在本次会话累计次数。"
+            prompt.addButton(withTitle: "开始")
+            prompt.addButton(withTitle: "结束").keyEquivalent = "\u{1b}"
+            guard prompt.runModal() == .alertFirstButtonReturn else { pauseForLocalInput(false); return }
+            overlay.present(at: NSEvent.mouseLocation, config: config, items: items, preview: true) { [weak self] item in
+                guard let self else { return }
+                guard let item else { pauseForLocalInput(false); return }
+                let hit = item.id == target.id
+                practice.record(hit: hit, margin: overlay.previewMargin)
+                DispatchQueue.main.async { ask(n + 1, hit ? "上次选对了。\n" : "上次选中「\(item.name)」。\n") }
+            }
+        }
+        ask(0, "")
     }
 
     private func refreshSceneShortcuts() {
         guard let sceneShortcuts else { return }
-        var wanted = monitor.isEnabled && !monitor.suspended && !monitor.diagnosing ? Set(config.scenes.compactMap(\.shortcut)) : []
+        var wanted = Set<Int>()
+        if monitor.isEnabled && !monitor.suspended && !monitor.diagnosing {
+            wanted = Set(config.scenes.compactMap(\.shortcut).filter { (1...9).contains($0) })
+            if searchShortcut { wanted.insert(SceneShortcuts.searchID) }
+        }
         if !wanted.isEmpty && !config.rules.isEmpty &&
             config.profile(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) == nil {
             wanted.removeAll()
         }
         let unavailable = sceneShortcuts.update(wanted)
         if unavailable != unavailableShortcuts { unavailableShortcuts = unavailable }
+    }
+
+    var canOpenSearch: Bool {
+        canOpenSettings && !monitor.suspended && !monitor.diagnosing &&
+            pendingImport == nil && sceneDraft == nil && !showsPlugins && !showsSounds &&
+            plugins.running == nil && NSApp?.modalWindow == nil
+    }
+
+    func beginSearch() {
+        monitor.cancel()
+        sender.cancel()
+        pauseForLocalInput(true)
+    }
+
+    func searchNotice(_ message: String) { overlay.notice(message) }
+
+    func performSearchAction(_ action: RingAction, front: NSRunningApplication?) {
+        guard action.validationMessage == nil else { return }
+        if action.kind == .window || action.kind == .keyPress || action.kind == .terminal {
+            guard let front, !front.isTerminated,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == front.processIdentifier else {
+                searchNotice("前台应用已切换，请重新搜索。")
+                return
+            }
+        }
+        if action.kind == .browser {
+            runBrowser(action, command: action.browserCommand ?? .newTab)
+        } else if let placement = action.placement, action.kind == .window {
+            let plan = windows.prepare(app: front, preview: false, point: NSEvent.mouseLocation)
+            let resolved = action.forPresentation(plan: plan, displays: NSScreen.screens.count)
+            windows.execute(resolved.placement ?? placement) { [weak self] in self?.searchNotice($0) }
+        } else if let chord = action.chord, action.kind == .keyPress {
+            sender.send(chord, to: KeySender.capture(front), trigger: config.trigger) { [weak self] in
+                self?.searchNotice($0.message)
+            }
+        } else {
+            run(action, fromFinder: front?.bundleIdentifier == "com.apple.finder")
+        }
     }
 
     func pauseForLocalInput(_ active: Bool) {
@@ -260,6 +422,41 @@ final class AppModel: ObservableObject {
         }
     }
 
+    var canOpenSettings: Bool {
+        !showsAccess && !localInputActive && !overlay.isPreview && drop == nil
+    }
+
+    func openSettings(_ section: SettingsCategory? = nil) {
+        if parent != nil { exitGroup() }
+        if let section { settingsCategory = section }
+        page = .preferences
+    }
+
+    // Resolve the current profile at click time. Customized and nested actions
+    // may have moved since the preferences pane was opened.
+    func actionLocation(_ kind: ActionKind) -> (root: Int, child: Int?)? {
+        for (root, action) in editingProfile.actions.enumerated() {
+            if action.kind == kind { return (root, nil) }
+            if action.kind == .group, let child = action.children?.firstIndex(where: { $0.kind == kind }) {
+                return (root, child)
+            }
+        }
+        return nil
+    }
+
+    @discardableResult
+    func revealAction(_ kind: ActionKind) -> Bool {
+        guard let location = actionLocation(kind) else { return false }
+        if parent != nil { exitGroup() }
+        selected = location.root
+        if let child = location.child { enterGroup(); selected = child }
+        page = .wheel
+        return true
+    }
+
+    var screenshotHistory: ScreenshotHistory { screenshotPreview.history }
+    func openRecentScreenshots() { screenshotPreview.showRecent() }
+
     func openPrivacy(screen: Bool = false) {
         let key = screen ? "Privacy_ScreenCapture" : "Privacy_ListenEvent"
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(key)") {
@@ -325,7 +522,20 @@ final class AppModel: ObservableObject {
             monitor.isEnabled = false
         }
         let front = NSWorkspace.shared.frontmostApplication
-        guard let profile = preview ? editingProfile : config.profile(for: front?.bundleIdentifier) else { return }
+        guard var profile = preview ? editingProfile : config.profile(for: front?.bundleIdentifier) else { return }
+        if !preview, let shot = projectWheel.press {
+            guard shot.project.isCurrent(plugins.installed), shot.generation == projectWheel.generation else {
+                overlay.notice("工作区已更改，请在菜单栏重新选择项目。")
+                return
+            }
+            overlay.present(at: point, config: config, items: shot.items, preview: false,
+                            quick: quick, releasedAt: releasedAt, projectName: shot.project.name) { [weak self] item in
+                guard let self, let item else { return }
+                Task { await self.performProjectItem(item, shot: shot) }
+            }
+            return
+        }
+        let clipboardWheel = ClipboardWheel(profile: &profile)
         if let source = SelectionReader.read(front: front, enabled: tools.automaticSelection, preview: preview) {
             overlay.present(at: point, config: config, items: SelectionMenu.entries, preview: false,
                             quick: quick, releasedAt: releasedAt) { [weak self] item in
@@ -338,11 +548,14 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        let target = !preview && profile.hasKeyPress ? KeySender.capture(front) : .unavailable
         let plan = profile.hasWindowPlacement ? windows.prepare(app: front, preview: preview, point: point) : nil
         let screens = plan?.desktop.screens.count ?? NSScreen.screens.count
-        let menu = profile.actions.map { $0.forPresentation(plan: plan, displays: screens) }
-        overlay.present(at: point, config: config, items: menu, preview: preview, plan: plan,
+        let activeProfile = preview ? profile : ContextWheel.applying(config, to: profile, bundle: front?.bundleIdentifier, displays: screens)
+        let target = !preview && activeProfile.hasKeyPress ? KeySender.capture(front) : .unavailable
+        let menu = activeProfile.actions.map { $0.forPresentation(plan: plan, displays: screens) }
+        var folderMenu = menu
+        let finder = FinderActions(menu: &folderMenu, front: front, preview: preview)
+        overlay.present(at: point, config: config, items: folderMenu, preview: preview, plan: plan,
                         quick: quick, releasedAt: releasedAt, holdingTrigger: holdingTrigger) { [weak self] action in
             guard let self else { return }
             defer { windows.clearTarget() }
@@ -359,6 +572,18 @@ final class AppModel: ObservableObject {
                     } else { showToast("试用了「\(action.displayName)」，未执行动作") }
                 } else {
                     showToast("试用已取消，没有执行动作")
+                }
+            } else if let action, let command = clipboardWheel.command(for: action) {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    let notice: (String) -> Void = { [weak self] in self?.overlay.notice($0) }
+                    switch command {
+                    case .history: showTool?(.clipboard)
+                    case .hex, .rgb: ClipboardWheel.pickColor(rgb: command == .rgb, notice: notice)
+                    case .plain, .smart:
+                        ClipboardWheel.paste(smart: command == .smart, sender: sender, target: target,
+                                             trigger: config.trigger, notice: notice)
+                    }
                 }
             } else if let action, action.kind == .window, let placement = action.placement, action.validationMessage == nil {
                 windows.execute(placement) { [weak self] message in self?.overlay.notice(message) }
@@ -378,12 +603,18 @@ final class AppModel: ObservableObject {
                         KeySender.openPrivacySettings()
                     }
                 }
+            } else if let action, let command = finder.command(action) {
+                finder.perform(command, tools: tools, runner: runner) { [weak self] in self?.overlay.notice($0) }
             } else if let action, action.kind == .browser, let command = action.browserCommand {
                 runBrowser(action, command: command)
             } else if let action {
                 run(action, fromFinder: front?.bundleIdentifier == "com.apple.finder")
             }
         }
+    }
+
+    func sampleColor(rgb: Bool) {
+        ClipboardWheel.pickColor(rgb: rgb) { [weak self] in self?.overlay.notice($0) }
     }
 
     func runBrowser(_ action: RingAction, command: BrowserWheel.Command) {
@@ -401,7 +632,63 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func selectProject(_ project: ProjectWheel?) {
+        monitor.cancel()
+        projectWheel.select(project)
+    }
+
+    private func performProjectItem(_ action: RingAction, shot: ProjectWheelSelection.Press) async {
+        guard shot.items.contains(action), action.kind != .unassigned, action.validationMessage == nil,
+              projectWheel.valid(shot, config: config, plugins: plugins.installed), plugins.running == nil else {
+            overlay.notice("项目、前台窗口或运行状态已变化，请重试。")
+            return
+        }
+        do {
+            switch action.kind {
+            case .plugin:
+                plugins.start(action.target, runner: runner) { [weak self] message in self?.overlay.notice(message) }
+            case .application:
+                let folder = RingAction(kind: .folder, target: shot.project.link.directory)
+                guard let url = try await folder.workingDirectory(), WorkflowExecution.supportsProject(action.target),
+                      projectWheel.valid(shot, config: config, plugins: plugins.installed) else {
+                    throw LayoutFailure("请检查项目目录、编辑器和前台窗口。")
+                }
+                try await NSWorkspace.shared.open([url], withApplicationAt: URL(fileURLWithPath: action.target),
+                                                  configuration: NSWorkspace.OpenConfiguration())
+            case .terminal, .folder, .website:
+                try await runner.open(action)
+            default: return
+            }
+        } catch { overlay.notice(error.localizedDescription) }
+    }
+
+    func bindScript(_ item: LibraryScript) {
+        guard item.enabled, items.indices.contains(selected) else { return }
+        let old = items[selected]
+        endTyping()
+        items[selected] = old.rebound(to: RingAction(id: old.id, kind: .scriptRef, name: item.name, target: item.id.uuidString))
+        page = .wheel
+        showToast("已绑定「\(item.name)」，可按 ⌘Z 撤销。")
+    }
+
     func run(_ action: RingAction, fromFinder: Bool = false) {
+        if action.kind == .layoutRef {
+            guard persists else { return }
+            DispatchQueue.main.async { LayoutLibrary.shared.run(action.target) }
+            return
+        }
+        if action.kind == .scriptRef {
+            guard let item = ScriptShelf.shared.find(action.target), item.enabled else {
+                overlay.notice("脚本已停用或不存在，请重新选择。")
+                return
+            }
+            runScene(item.singleRun) { [weak self] message in self?.overlay.notice(message) }
+            return
+        }
+        if action.kind == .search {
+            if action.validationMessage == nil { showSearch?(action.searchScope ?? .all) }
+            return
+        }
         if action.kind == .scene {
             guard let scene = config.scenes.first(where: { $0.id.uuidString == action.target }) else {
                 overlay.notice("场景不可用，请重新选择。")
@@ -433,11 +720,14 @@ final class AppModel: ObservableObject {
             screenshotPreview.dismiss()
             overlay.hideNotice()
         }
-        let delay: TimeInterval = isCapture ? 0.10 : 0
+        let delay: TimeInterval = isCapture && action.captureCommand != .recent ? 0.10 : 0
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             self?.runner.run(action, fromFinder: fromFinder, onCapture: { [weak self] result in
                 switch result {
                 case .notice(let message): self?.overlay.notice(message)
+                case .recent: self?.screenshotPreview.showRecent()
+                case .process(let image, let command):
+                    self?.screenshotPreview.process(image, command: command)
                 case .preview(let image, let status, let success):
                     self?.screenshotPreview.present(image, status: status, success: success)
                 }
@@ -479,7 +769,7 @@ final class AppModel: ObservableObject {
     private var future: [WheelEdit] = []
     private var typing: String?
     var acceptsWheelShortcuts: Bool {
-        page == .wheel && !showsAccess && !localInputActive && !overlay.isPreview && drop == nil
+        page == .wheel && canOpenSettings
     }
     var canUndoEdit: Bool { !past.isEmpty }
     var canRedoEdit: Bool { !future.isEmpty }
@@ -754,6 +1044,27 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    func importPack(_ draft: ScenePack.Draft, before: Configuration, applyTheme: Bool) throws {
+        guard config == before, plugins.running == nil, pendingImport == nil, sceneDraft == nil,
+              !config.profiles.contains(where: { $0.id == draft.wheel.id || ProfileArchive.sameName($0.name, draft.wheel.name) })
+        else { throw PortableImport.Issue.stale }
+        var next = applyTheme ? draft.theme.applying(to: config) : config
+        for scene in draft.scenes {
+            let copy = try scene.prepared(existing: next.scenes)
+            next.scenes.append(copy)
+        }
+        next.profiles.append(draft.wheel)
+        guard draft.workflows.allSatisfy({ entry in
+            plugins.plugin(entry.id) == nil && !plugins.installed.contains { ProfileArchive.sameName($0.manifest.name, entry.manifest.name) }
+        }) else { throw PortableImport.Issue.stale }
+        let undo = RecentImport(name: draft.wheel.name, before: config, wheel: editingID, scene: selectedScene, projects: draft.workflows)
+        guard commitImport(next) else { throw PortableImport.Issue.save }
+        plugins.appendReviewedProjects(draft.workflows)
+        recentImport = undo
+        edit(draft.wheel.id)
+        page = .profiles
+    }
+
     func importCopy(_ draft: PortableImport) throws {
         var next = config
         let name: String
@@ -781,7 +1092,9 @@ final class AppModel: ObservableObject {
     func undoImport(_ expected: RecentImport) throws {
         guard let undo = recentImport, undo.id == expected.id, plugins.running == nil,
               pendingImport == nil, sceneDraft == nil else { throw PortableImport.Issue.stale }
+        guard undo.projects.allSatisfy({ plugins.plugin($0.id) == $0 }) else { throw PortableImport.Issue.stale }
         guard commitImport(undo.before) else { throw PortableImport.Issue.save }
+        for entry in undo.projects { plugins.remove(entry.id) }
         if !config.profiles.contains(where: { $0.id == editingID }) { edit(undo.wheel) }
         if let id = selectedScene, !config.scenes.contains(where: { $0.id == id }) { selectedScene = undo.scene }
     }
@@ -868,7 +1181,7 @@ final class AppModel: ObservableObject {
 
 enum Preset: String, CaseIterable, Identifiable {
     case copy = "复制当前轮盘"
-    case original = "五项基础工具"
+    case original = "六项基础工具"
     case developer = "开发与文件"
     case editing = "文本编辑"
     case productivity = "日常效率"

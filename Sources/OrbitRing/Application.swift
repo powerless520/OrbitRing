@@ -1,38 +1,6 @@
 import AppKit
+import OSLog
 import SwiftUI
-
-// The field editor keeps its own UndoManager and keyboard shortcuts.
-private final class StudioWindow: NSWindow {
-    weak var wheelModel: AppModel?
-
-    override func sendEvent(_ event: NSEvent) {
-        // Only the frontmost welcome window sees this local event. Never install an extra event tap.
-        if event.type == .flagsChanged, isKeyWindow, attachedSheet == nil,
-           let model = wheelModel, model.canPracticeLocally(with: event.modifierFlags) {
-            model.preview(holdingTrigger: true)
-            return
-        }
-        super.sendEvent(event)
-    }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard isKeyWindow, attachedSheet == nil, !(firstResponder is NSTextView),
-              let editor = wheelModel, editor.acceptsWheelShortcuts, event.type == .keyDown else {
-            return super.performKeyEquivalent(with: event)
-        }
-        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        let key = event.charactersIgnoringModifiers?.lowercased()
-        if key == "z", modifiers == .command || modifiers == [.command, .shift] {
-            editor.restoreEdit(redo: modifiers.contains(.shift))
-            return true
-        }
-        if key == "d", modifiers == .command {
-            if !event.isARepeat { editor.duplicateAction() }
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-}
 
 @main
 @MainActor
@@ -45,6 +13,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var pauseItem: NSMenuItem?
     private var pluginStop: NSMenuItem?
     private var profilesItem: NSMenuItem?
+    private let projectMenu = NSMenuItem(title: "项目轮盘", action: nil, keyEquivalent: "")
     private var frontRules: NSMenuItem?
     private struct RuleCommand {
         let bundle: String
@@ -81,9 +50,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 NSApp.terminate(nil)
                 return
             }
-            if config.upgradeFileSlots(), !store.save(config) {
-                throw CocoaError(.fileWriteUnknown)
-            }
+            try store.upgradeWheel(&config)
             model = AppModel(config: config)
         } catch {
             let alert = NSAlert()
@@ -93,11 +60,15 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSApp.terminate(nil)
             return
         }
+        model.showSearch = { [weak self] in self?.presentSearch($0) }
         model.showTool = { [weak self] in self?.openPanel($0) }
         model.revealScenes = { [weak self] in self?.showScenes() }
         model.showTextPanel = { [weak self] in self?.openText($0) }
         installMenu()
         model.start()
+        let engine = GestureEngine.rust ? "Rust" : "Swift"
+        Logger(subsystem: Bundle.main.bundleIdentifier ?? "OrbitRing", category: "GestureEngine")
+            .notice("Selected gesture engine: \(engine, privacy: .public)")
         if !Self.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent) { showStudio() }
         if let link = launchLink {
             launchLink = nil
@@ -200,13 +171,17 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         status.button?.toolTip = "OrbitRing"
         let menu = NSMenu()
         menu.delegate = self
-        menu.addItem(entry("编辑轮盘…", #selector(showStudio), ","))
+        menu.addItem(entry("编辑轮盘…", #selector(showStudio)))
+        menu.addItem(entry("偏好设置…", #selector(showPreferences), ","))
+        menu.addItem(entry("超级搜索…", #selector(openSearch), "k"))
         menu.addItem(entry("试用轮盘", #selector(previewRing)))
         let diagnostic = entry("试按触发键…", #selector(diagnoseTrigger))
         diagnosticItem = diagnostic
         menu.addItem(diagnostic)
         let toolMenu = NSMenu(title: "效率工具")
         toolMenu.addItem(entry("划词工具…", #selector(manualText)))
+        toolMenu.addItem(entry("屏幕取色 · HEX", #selector(pickHex)))
+        toolMenu.addItem(entry("屏幕取色 · RGB", #selector(pickRGB)))
         toolMenu.addItem(.separator())
         for section in ToolSection.allCases {
             let action = entry(section.title, #selector(openMenuTool(_:)))
@@ -226,6 +201,8 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         profiles.submenu = NSMenu()
         profilesItem = profiles
         menu.addItem(profiles)
+        projectMenu.submenu = NSMenu()
+        menu.addItem(projectMenu)
         let appRules = NSMenuItem(title: "当前应用", action: nil, keyEquivalent: "")
         appRules.submenu = NSMenu()
         frontRules = appRules
@@ -244,7 +221,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         let bar = NSMenu()
         let appMenu = NSMenu(title: "OrbitRing")
-        appMenu.addItem(entry("编辑轮盘…", #selector(showStudio), ","))
+        appMenu.addItem(entry("编辑轮盘…", #selector(showStudio)))
+        appMenu.addItem(entry("偏好设置…", #selector(showPreferences), ","))
+        appMenu.addItem(entry("超级搜索…", #selector(openSearch), "k"))
         appMenu.addItem(entry("检查更新…", #selector(checkUpdates)))
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "隐藏 OrbitRing", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -282,6 +261,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         profilesItem?.title = "默认轮盘 · \(model.config.profiles[model.config.defaultIndex].name)"
         profilesItem?.submenu = profiles
+        updateProjectMenu()
         updateFrontRules()
         pluginStop?.isHidden = model.plugins.running == nil
         pluginStop?.title = model.plugins.running == model.plugins.sceneStatus?.scene.id.uuidString ? "停止场景" : "停止工作流"
@@ -293,6 +273,61 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .needsPermission: pauseItem?.title = "启用全局快捷键…"
         case .needsAccessibility: pauseItem?.title = "启用鼠标触发…"
         case .reconnecting: pauseItem?.title = "重新连接…"
+        }
+    }
+
+    private func updateProjectMenu() {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let selected = model.projectWheel.selected
+        let options = ProjectWheel.choices(model.plugins.installed)
+        let active = options.first { $0 == selected }
+        projectMenu.title = "项目轮盘" + (selected == nil ? "" : " · " + (active?.name ?? "请重新选择"))
+        let normal = entry("使用原轮盘", #selector(selectProject(_:)))
+        normal.state = selected == nil ? .on : .off
+        menu.addItem(normal)
+        menu.addItem(.separator())
+        for project in options {
+            let sameName = options.filter { $0.name == project.name }.count > 1
+            let title = sameName ? project.command + " · " + project.link.directory : project.name
+            let item = entry(title, #selector(selectProject(_:)))
+            item.representedObject = project
+            item.toolTip = project.link.directory + "\n" + project.command
+            item.state = active == project ? .on : .off
+            menu.addItem(item)
+        }
+        if options.isEmpty {
+            let empty = menu.addItem(withTitle: "请创建并启用项目工作区", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+        }
+        menu.addItem(.separator())
+        let edit = entry("设置当前项目文档…", #selector(editProjectDocument))
+        edit.isEnabled = active != nil
+        menu.addItem(edit)
+        menu.addItem(entry("管理项目工作区…", #selector(showPlugins)))
+        projectMenu.submenu = menu
+    }
+
+    @objc private func selectProject(_ sender: NSMenuItem) {
+        model.selectProject(sender.representedObject as? ProjectWheel)
+    }
+
+    @objc private func editProjectDocument() {
+        guard let project = model.projectWheel.selected, project.isCurrent(model.plugins.installed) else { return }
+        let alert = NSAlert()
+        alert.messageText = "项目文档 · " + project.name
+        alert.informativeText = project.link.directory + "\n地址仅存本机。清空后，文档方向保留为「待配置」。"
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 420, height: 26))
+        field.placeholderString = "https://…"
+        field.stringValue = model.projectWheel.document(project)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "保存")
+        alert.addButton(withTitle: "取消")
+        alert.window.initialFirstResponder = field
+        NSApp.activate(ignoringOtherApps: true)
+        while alert.runModal() == .alertFirstButtonReturn {
+            do { try model.projectWheel.save(field.stringValue, for: project); break }
+            catch { alert.informativeText = error.localizedDescription }
         }
     }
 
@@ -335,6 +370,14 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc private func checkUpdates() { model.updates.check() }
 
+    @objc private func showPreferences() {
+        guard studio?.attachedSheet == nil, NSApp.modalWindow == nil, model.canOpenSettings else { return }
+        showStudio()
+        guard model.canOpenSettings else { return }
+        studio?.makeFirstResponder(nil)
+        model.openSettings()
+    }
+
     @objc private func showScenes() {
         showStudio()
         if let status = model.plugins.sceneStatus, model.plugins.running == status.scene.id.uuidString {
@@ -353,6 +396,81 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func showReleases() {
         if let url = URL(string: ReleaseVersion.releases) {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func openSearch() { presentSearch(.all) }
+
+    private func presentSearch(_ scope: SearchScope) {
+        // Wait for the status menu to close before asking the panel to become key.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, studio?.attachedSheet == nil, model.canOpenSearch else { return }
+            let front = NSWorkspace.shared.frontmostApplication
+            let studioID = (NSApp.keyWindow as? StudioWindow)?.layoutID
+            var catalog = SearchItem.catalog(profile: model.config.profile(for: front?.bundleIdentifier),
+                                             scenes: model.config.scenes, plugins: model.plugins.installed,
+                                             favorites: model.tools.favorites.urls)
+            catalog += LayoutLibrary.shared.commands.map { action in
+                SearchItem("layoutGroup:" + action.target, action.name, detail: "组合布局", icon: action.displaySymbol,
+                           destination: .action(action))
+            }
+            model.beginSearch()
+            let panel = ToolPanel(point: NSEvent.mouseLocation, title: "超级搜索",
+                                  size: CGSize(width: 620, height: 490), closed: { [weak self] in
+                self?.toolPanel = nil
+                self?.model.pauseForLocalInput(false)
+            }) { panel, arrows in
+                QuickSearchView(catalog: catalog, history: self.model.tools.clipboard, arrows: arrows,
+                                choose: { [weak self, weak panel] item in
+                    guard let self, let panel, toolPanel === panel else { return }
+                    panel.dismissPanel()
+                    if case .action(let action) = item.destination, action.kind == .window,
+                       front?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+                        // Let AppKit return focus after the nonactivating search panel closes.
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self else { return }
+                            guard let studioID, (NSApp.keyWindow as? StudioWindow)?.layoutID == studioID else {
+                                model.searchNotice(LayoutIssue.focusChanged.message)
+                                return
+                            }
+                            performSearch(item, front: front)
+                        }
+                    } else {
+                        performSearch(item, front: front)
+                    }
+                }, dismiss: { [weak panel] in panel?.dismissPanel() }, scope: scope)
+            }
+            toolPanel = panel
+            panel.makeKeyAndOrderFront(nil)
+            panel.orderFrontRegardless()
+        }
+    }
+
+    private func performSearch(_ item: SearchItem, front: NSRunningApplication?) {
+        switch item.destination {
+        case .page(let page):
+            if model.parent != nil { model.exitGroup() }
+            model.page = page
+            showStudio()
+        case .action(let action):
+            model.performSearchAction(action, front: front)
+        case .clip(let id):
+            let history = model.tools.clipboard
+            guard let clip = history.buffer.items.first(where: { $0.id == id }), history.copy(clip) else {
+                model.searchNotice("剪贴板记录已失效或无法复制。")
+                return
+            }
+            model.searchNotice("已复制到剪贴板")
+        case .url(let url):
+            if item.scope == .files && !SearchFiles.allowed(url.resolvingSymlinksInPath()) {
+                model.searchNotice("文件已移动或不在搜索目录内。")
+                return
+            }
+            NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
+                if error != nil {
+                    DispatchQueue.main.async { self?.model.searchNotice("无法打开，请检查文件位置和访问权限。") }
+                }
+            }
         }
     }
 
@@ -386,6 +504,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
     }
+
+    @objc private func pickHex() { DispatchQueue.main.async { self.model.sampleColor(rgb: false) } }
+    @objc private func pickRGB() { DispatchQueue.main.async { self.model.sampleColor(rgb: true) } }
 
     @objc private func manualText() {
         DispatchQueue.main.async { [weak self] in self?.openText(.manual) }
@@ -441,8 +562,9 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func makeStudio() {
         let rect = NSRect(x: 0, y: 0, width: StudioView.width, height: StudioView.height)
-        let window = StudioWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
+        let window = StudioWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
+        window.minSize = NSSize(width: 420, height: 300)
         window.wheelModel = model
         window.title = "OrbitRing"
         window.titleVisibility = .hidden
@@ -475,6 +597,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             makeStudio()
         }
         NSApp.setActivationPolicy(.regular)
+        if studio?.isMiniaturized == true { studio?.deminiaturize(nil) }
         studio?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -520,6 +643,14 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         Task { @MainActor in
             func settle() async { try? await Task.sleep(nanoseconds: 250_000_000) }
+            if ProcessInfo.processInfo.environment["ORBITRING_RENDER_SETTINGS"] == "1" {
+                for category in SettingsCategory.allCases {
+                    model.openSettings(category)
+                    await settle()
+                    render("Settings-\(category)")
+                }
+                exit(0)
+            }
             await settle()
             render("Editor")
             let originalWheel = model.items
@@ -595,10 +726,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             await settle()
             render("Website")
             model.items[model.selected] = original
-            model.selected = model.items.firstIndex { $0.target == "~/Downloads" }!
-            await settle()
-            render("Folder")
-            model.page = .preferences
+            if model.revealAction(.folder) {
+                await settle()
+                render("Folder")
+            }
+            model.openSettings(.gestures)
             await settle()
             render("Settings")
             model.tools.collect([

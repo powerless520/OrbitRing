@@ -1,0 +1,14 @@
+[
+  ["先打开文档目录，然后等待1秒，再打开浏览器", "folder=~/Documents,wait=1000,browser="],
+  ["请先打开编辑器，接着打开终端，最后访问https://example.org/", "application=editor,terminal=~,website=https://example.org/"],
+  ["打开笔记、等待 500 毫秒、打开下载文件夹", "application=notes,wait=500,folder=~/Downloads"],
+  ["桌面\n打开聊天工具，再打开邮件", "folder=~/Desktop,application=chat,application=mail"],
+  ["请打开浏览器，然后运行脚本", ""],
+  ["打开/Users/example/private", ""],
+  ["访问https://example.org/?token=private", ""],
+  ["打开https://user:password@example.org/", ""],
+  ["打开浏览器，再等待2秒", ""],
+  ["等待99999秒，再打开文档", ""],
+  ["不要打开浏览器", ""],
+  ["", ""]
+]

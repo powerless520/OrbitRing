@@ -7,65 +7,313 @@ struct PreferencesEditor: View {
     @AppStorage(PortableImport.enabledKey) private var acceptLinks = false
     @State private var confirmRestore = false
 
+    @AppStorage(WindowGuide.previewKey) private var windowPreview = true
+    @AppStorage(ScreenshotPreview.timeoutKey) private var seconds = 8
+    @State private var query = ""
+    @FocusState private var searching: Bool
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("触发设置").font(.system(size: 19, weight: .bold))
-            HStack {
-                fieldTitle("触发键")
-                Spacer()
-                Picker("触发键", selection: $model.config.trigger) {
-                    ForEach(TriggerKey.allCases) { Text($0.title).tag($0) }
+        let matches = SettingsCategory.matches(query)
+        let current = matches.contains(model.settingsCategory) ? model.settingsCategory : matches.first
+        HStack(spacing: 0) {
+            VStack(spacing: 14) {
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Color.secondaryInk)
+                    TextField("搜索设置", text: $query)
+                        .textFieldStyle(.plain).focused($searching)
+                        .onSubmit { if let current { choose(current) } }
+                        .onExitCommand { query = ""; searching = false }
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).accessibilityLabel("清除搜索")
+                    }
+                    Button("⌘F") { searching = true }
+                        .keyboardShortcut("f", modifiers: .command)
+                        .font(.caption).foregroundStyle(Color.secondaryInk).buttonStyle(.plain)
+                        .accessibilityLabel("搜索设置")
                 }
-                .labelsHidden().frame(width: 188)
-            }
-            if model.config.trigger.button != nil {
-                Text("启用时独占此键，包括短按。按住修饰键再点击可透传，暂停监听可恢复原功能。")
-                    .font(.caption).foregroundStyle(Color.secondaryInk)
-                Button("鼠标触发需要辅助功能权限…") { KeySender.openPrivacySettings() }.buttonStyle(.link)
-            } else if model.config.trigger.glyph.count > 1 {
-                Text("组合键可能与系统或应用快捷键冲突，建议先试用。")
-                    .font(.caption).foregroundStyle(Color.secondaryInk)
-            }
-            slider("按住时长", value: $model.config.delay, range: 0.10...0.60, step: 0.02,
-                   label: "\(Int((model.config.delay * 1000).rounded())) ms")
-            HStack {
-                fieldTitle("快速划选")
-                Spacer()
-                Toggle("快速划选", isOn: $model.config.quickFlick).labelsHidden()
-            }.toggleStyle(.switch).controlSize(.small)
-            Text("开启后，按住触发键迅速划出即可松键执行，无需等满按住时长。")
-                .font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
-            slider("分组停留", value: $model.config.gestures.dwellMs, range: 100...600, step: 10,
-                   label: "\(Int(model.config.gestures.dwellMs)) ms")
-            if GestureEngine.rust {
-                Toggle("连续划选", isOn: $model.config.gestures.continuous).toggleStyle(.switch).controlSize(.small)
-                if model.config.gestures.continuous {
-                    Text("划向分组后转弯选择子项，松开执行。回到圆心取消。靠近屏幕边缘时请停留展开。")
-                        .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
-                    slider("最小转角", value: $model.config.gestures.turnAngle, range: 35...90, step: 5,
-                           label: "\(Int(model.config.gestures.turnAngle))°")
-                    slider("转向距离", value: $model.config.gestures.turnDistance, range: 24...80, step: 2,
-                           label: "\(Int(model.config.gestures.turnDistance)) pt")
+                .padding(.horizontal, 11).frame(height: 35)
+                .background(.white, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(searching ? Color.accent : Color.line))
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(matches) { category in
+                            let chosen = category == current
+                            Button { choose(category) } label: {
+                                HStack(spacing: 11) {
+                                    Image(systemName: category.symbol).frame(width: 20)
+                                        .foregroundStyle(chosen ? Color.accent : Color.secondaryInk)
+                                    Text(category.rawValue).fontWeight(chosen ? .semibold : .medium)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 12).frame(height: 39)
+                                .foregroundStyle(chosen ? Color.accent : Color.ink)
+                                .background(chosen ? Color.accent.opacity(0.10) : .clear,
+                                            in: RoundedRectangle(cornerRadius: 9))
+                                .contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
+                        }
+                    }
                 }
+            }.padding(20).frame(width: 234).background(Color(hex: 0xf7f7fc))
+            Color.line.frame(width: 1)
+            if let current {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(current.rawValue).font(.system(size: 22, weight: .bold))
+                                Text(current.summary).foregroundStyle(Color.secondaryInk)
+                            }
+                            Spacer()
+                            if current == .gestures {
+                                Button("试用轮盘") { model.preview() }.buttonStyle(StudioButton(primary: true))
+                            }
+                        }
+                        controls(current)
+                    }.padding(.horizontal, 32).padding(.vertical, 24)
+                }.id(current)
             } else {
-                Text("连续划选需要 Rust 版本。当前使用停留展开。").font(.caption).foregroundStyle(Color.secondaryInk)
+                VStack(spacing: 12) {
+                    Image(systemName: "magnifyingglass").font(.largeTitle).foregroundStyle(Color.secondaryInk)
+                    Text("没有找到相关设置").font(.headline)
+                    Button("显示全部设置") { query = "" }.buttonStyle(.link)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+        .onChange(of: current) { _, result in
+            if let result, result != model.settingsCategory { model.settingsCategory = result }
+        }
+    }
+
+    private func choose(_ category: SettingsCategory) {
+        model.settingsCategory = category
+        query = ""
+        searching = false
+    }
+
+    private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.system(size: 15, weight: .semibold))
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(17)
+        .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.line))
+    }
+
+    @ViewBuilder private func controls(_ category: SettingsCategory) -> some View {
+        switch category {
+        case .gestures:
+            gestureControls
+        case .appearance:
+            appearanceControls
+        case .rules:
+            card("轮盘方案") {
+                Text("已设置 \(model.config.rules.count) 条应用规则。可为应用指定方案或停用轮盘。")
+                Button("管理方案与应用规则…") { model.page = .profiles }.buttonStyle(.link)
+            }
+            card("前台应用") { ContextSettings(model: model) }
+        case .windows:
+            card("组合布局") { LayoutPreferences(plugins: model.plugins) }
+            card("布局与预览") {
+                SettingsToggle("划选时预览窗口位置", isOn: $windowPreview)
+                Text("关闭后仍会在松键时调整窗口。试用轮盘时始终保留预览。")
+                    .font(.caption).foregroundStyle(Color.secondaryInk)
+                editAction([.window], title: "窗口管理")
+            }
+            card("辅助功能") {
+                Text("移动和调整其他应用的窗口需要辅助功能权限。")
+                Button("打开辅助功能设置…") { KeySender.openPrivacySettings() }.buttonStyle(.link)
+            }
+        case .textTools:
+            card("选中文字时") {
+                HStack {
+                    fieldTitle("启用划词轮盘")
+                    Spacer()
+                    SelectionWheelToggle(store: model.tools)
+                }
+                Text("需要辅助功能权限。关闭后仍可在划词工具中手动输入，进行翻译、搜索、大小写、JSON 和时间戳转换。")
+                    .font(.caption).foregroundStyle(Color.secondaryInk)
+                Button("打开划词工具…") {
+                    model.tools.showingText = true
+                    model.page = .tools
+                }.buttonStyle(.link)
+            }
+        case .screenshots:
+            card("截图完成后") {
+                HStack {
+                    fieldTitle("缩略图停留时间")
+                    Spacer()
+                    Picker("缩略图停留时间", selection: Binding(get: {
+                        ScreenshotPreview.durations.contains(seconds) ? seconds : 8
+                    }, set: { seconds = $0 })) {
+                        ForEach(ScreenshotPreview.durations, id: \.self) { Text("\($0) 秒").tag($0) }
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 275)
+                }
+                Text("点缩略图打开标注编辑器，也可识别文字、翻译或将截图贴在屏幕上。")
+                    .font(.caption).foregroundStyle(Color.secondaryInk)
+                editAction([.captureClipboard, .screenshot], title: "截图")
+            }
+            card("最近截图") {
+                ScreenshotStorageSettings(history: model.screenshotHistory, open: model.openRecentScreenshots)
+            }
+            Button("打开屏幕录制设置…") { model.openPrivacy(screen: true) }.buttonStyle(.link)
+        case .clipboard:
+            card("历史与隐私") {
+                ClipboardRecordingToggle(history: model.tools.clipboard)
+                ClipboardOptions(history: model.tools.clipboard, width: nil)
+            }
+            Button("打开剪贴板历史…") {
+                model.tools.showingText = false
+                model.tools.section = .clipboard
+                model.page = .tools
+            }.buttonStyle(.link)
+        case .files:
+            fileControls
+        case .plugins:
+            card("动作与场景") {
+                Button("管理插件与工作流…") { model.showsPlugins = true }.buttonStyle(.link)
+                Button("编辑场景…") { model.page = .scenes }.buttonStyle(.link)
+            }
+            importControls
+        case .shortcuts:
+            card("超级搜索") {
+                editAction([.search], title: "超级搜索")
+                SettingsToggle("全局快捷键 · ⌃ ⇧ 空格", isOn: $model.searchShortcut)
+                if model.unavailableShortcuts.contains(SceneShortcuts.searchID) {
+                    Text("全局快捷键已被占用，请从菜单栏打开超级搜索。").font(.caption).foregroundStyle(.orange)
+                } else {
+                    Text("在编辑器按 ⌘K 搜索。开启后也可在其他应用中唤出，暂停监听时停用。")
+                        .font(.caption).foregroundStyle(Color.secondaryInk)
+                }
+            }
+            card("编辑器快捷键") {
+                Grid(alignment: .leading, horizontalSpacing: 30, verticalSpacing: 12) {
+                    GridRow { Text("打开偏好设置"); Text("⌘ ,") }
+                    GridRow { Text("搜索设置"); Text("⌘ F") }
+                    GridRow { Text("复制当前分区"); Text("⌘ D") }
+                    GridRow { Text("撤销 / 重做分区编辑"); Text("⌘ Z  /  ⇧ ⌘ Z") }
+                }
+            }
+            card("快捷键动作") {
+                editAction([.keyPress], title: "发送快捷键")
+                Button("管理场景快捷键…") { model.page = .scenes }.buttonStyle(.link)
+                Button("更改轮盘触发键…") { choose(.gestures) }.buttonStyle(.link)
+            }
+        case .general:
+            card("启动") { LoginSettings(store: model.tools) }
+            card("系统权限") {
+                Button("输入监控…") { model.openPrivacy() }.buttonStyle(.link)
+                Button("辅助功能…") { KeySender.openPrivacySettings() }.buttonStyle(.link)
+                Button("屏幕录制…") { model.openPrivacy(screen: true) }.buttonStyle(.link)
+            }
+            maintenanceControls
+        }
+    }
+
+    @ViewBuilder private func editAction(_ kinds: [ActionKind], title: String) -> some View {
+        if let kind = kinds.first(where: { model.actionLocation($0) != nil }) {
+            Button("编辑「\(model.editingProfile.name)」中的\(title)分区…") {
+                model.revealAction(kind)
+            }.buttonStyle(.link)
+        } else {
+            Text("「\(model.editingProfile.name)」尚无\(title)分区。可在轮盘编辑中添加。")
+                .foregroundStyle(Color.secondaryInk)
+            Button("打开轮盘编辑…") { model.page = .wheel }.buttonStyle(.link)
+        }
+    }
+
+    private var gestureControls: some View {
+        Group {
+            card("唤出轮盘") {
+                HStack {
+                    fieldTitle("触发键")
+                    Spacer()
+                    Picker("触发键", selection: $model.config.trigger) {
+                        ForEach(TriggerKey.allCases) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden().frame(width: 188)
+                }
+                if model.config.trigger.button != nil {
+                    Text("启用时独占此键，包括短按。按住修饰键再点击可透传，暂停监听可恢复原功能。")
+                        .font(.caption).foregroundStyle(Color.secondaryInk)
+                    Button("鼠标触发需要辅助功能权限…") { KeySender.openPrivacySettings() }.buttonStyle(.link)
+                } else if model.config.trigger.glyph.count > 1 {
+                    Text("组合键可能与系统或应用快捷键冲突，建议先试用。")
+                        .font(.caption).foregroundStyle(Color.secondaryInk)
+                }
+                slider("按住时长", value: $model.config.delay, range: 0.10...0.60, step: 0.02,
+                       label: "\(Int((model.config.delay * 1000).rounded())) ms")
+            }
+            card(GestureEngine.rust ? "划选 · Rust 引擎" : "划选 · Swift 引擎") {
+                SettingsToggle("快速划选", isOn: $model.config.quickFlick)
+                Text(Flick.hint(size: model.config.size, delay: model.config.delay))
+                    .font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                slider("分组停留", value: $model.config.gestures.dwellMs, range: 100...600, step: 10,
+                       label: "\(Int(model.config.gestures.dwellMs)) ms")
+                if GestureEngine.rust {
+                    SettingsToggle("连续划选", isOn: $model.config.gestures.continuous)
+                    if model.config.gestures.continuous {
+                        Text("划向分组后转弯选择子项，松开执行。回到圆心取消。靠近屏幕边缘时请停留展开。")
+                            .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                        slider("最小转角", value: $model.config.gestures.turnAngle, range: 35...90, step: 5,
+                               label: "\(Int(model.config.gestures.turnAngle))°")
+                        slider("转向距离", value: $model.config.gestures.turnDistance, range: 24...80, step: 2,
+                               label: "\(Int(model.config.gestures.turnDistance)) pt")
+                    }
+                } else {
+                    Text("连续划选需要 Rust 版本。当前使用停留展开。").font(.caption).foregroundStyle(Color.secondaryInk)
+                }
+            }
+            practiceControls
+        }
+    }
+
+    private var practiceControls: some View {
+        Group {
+            card("方向练习与边界保护") {
+                Picker("一级分区边界保护", selection: Binding(get: { model.config.boundaryDegrees ?? 0 },
+                    set: { model.config.boundaryDegrees = $0 == 0 ? nil : $0 })) {
+                    ForEach(GesturePractice.thresholds, id: \.self) { n in
+                        Text(n == 0 ? "关闭" : "\(n)°").tag(n)
+                    }
+                }.pickerStyle(.segmented)
+                Text("在一级分区交界两侧指定角度内松开会取消，快速划选也适用。练习使用原始方向，不改变轮盘位置。")
+                    .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("练习八个方向") { model.practiceBoundaries() }.disabled(model.diagnosing)
+                    Button("关闭并清除练习") { model.practice = GesturePractice(); model.config.boundaryDegrees = nil }
+                }
+                if model.practice.total > 0 { Text(model.practice.summary).font(.caption).fixedSize(horizontal: false, vertical: true) }
+            }
+            card("本机诊断") {
+                SettingsToggle("本次会话统计划选耗时", isOn: $model.timingEnabled)
+                Text(model.diagnosticReport).font(.callout).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button(model.diagnosing ? "取消试按" : "试按触发键") { model.diagnoseTrigger() }
+                    Button("应用规则") { model.page = .profiles }
+                    if model.access == .needsPermission { Button("输入监控") { model.openPrivacy() } }
+                    if model.access == .needsAccessibility { Button("辅助功能") { KeySender.openPrivacySettings() } }
+                }
+                HStack {
+                    Button("复制诊断摘要") {
+                        NSPasteboard.general.clearContents()
+                        if NSPasteboard.general.setString(model.diagnosticReport, forType: .string) { model.showToast("已复制诊断摘要") }
+                    }
+                    Button("刷新") { model.refreshDiagnostics() }
+                    Button("清除记录") { model.clearDiagnostics() }.disabled(model.diagnosing)
+                }
+                Text("仅保留本次试按、练习计数及每段最近 256 次耗时。直接快划无窗口更新。点击刷新查看，不记录按键、轨迹或路径。")
+                    .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private var appearanceControls: some View {
+        card("轮盘外观") {
             slider("轮盘直径", value: $model.config.size, range: 260...440, step: 10,
                    label: "\(Int(model.config.size)) pt")
-            HStack {
-                fieldTitle("默认终端")
-                Spacer()
-                TerminalPicker().frame(width: 188)
-            }
-            Toggle("跟随访达当前目录", isOn: $followFinder).toggleStyle(.switch).controlSize(.small)
-            Toggle("没有目录时打开主目录", isOn: $openHome).toggleStyle(.switch).controlSize(.small)
-            Text("终端分区未填工作目录时，从访达划选会打开当前文件夹。首次使用需允许访问访达。新窗口或标签页由终端决定。")
-                .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
-            Toggle("允许从链接预览场景或轮盘", isOn: $acceptLinks).toggleStyle(.switch).controlSize(.small)
-            Text("仅接受 orbitring:// 导入链接。预览后手动确认保存，关闭后仍可粘贴链接。")
-                .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
-            UndoImportButton(model: model)
             Button { model.page = .appearance } label: {
                 HStack {
                     Image(systemName: "paintpalette").foregroundStyle(Color.accent)
@@ -76,9 +324,10 @@ struct PreferencesEditor: View {
                     Image(systemName: "chevron.right").foregroundStyle(Color.secondaryInk).font(.caption)
                 }.inputFrame()
             }.buttonStyle(.plain)
-            Color.line.frame(height: 1)
+        }
+        card("声音与触觉") {
             HStack {
-                Text("音效").font(.system(size: 17, weight: .semibold))
+                fieldTitle("启用音效")
                 Spacer()
                 Toggle("启用音效", isOn: $model.config.sound).labelsHidden().toggleStyle(.switch)
                     .controlSize(.small)
@@ -115,12 +364,43 @@ struct PreferencesEditor: View {
                 Toggle("触觉反馈", isOn: $model.config.haptics).labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
             .help("移动到新分区时轻触反馈，需要支持触觉反馈的触控板。")
-            Spacer(minLength: 0)
-            Color.line.frame(height: 1)
+        }
+    }
+
+    @ViewBuilder private var fileControls: some View {
+        card("终端") {
+            HStack {
+                fieldTitle("默认终端")
+                Spacer()
+                TerminalPicker().frame(width: 188)
+            }
+            SettingsToggle("跟随访达当前目录", isOn: $followFinder)
+            SettingsToggle("没有目录时打开主目录", isOn: $openHome)
+            Text("终端分区未填工作目录时，从访达划选会打开当前文件夹。首次使用需允许访问访达。新窗口或标签页由终端决定。")
+                .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+        }
+        card("访达") {
+            FinderSettings()
+            Divider()
+            DragWheelSettings()
+        }
+    }
+
+    private var importControls: some View {
+        card("方案导入") {
+            SettingsToggle("允许从链接预览场景或轮盘", isOn: $acceptLinks)
+            Text("仅接受 orbitring:// 导入链接。预览后手动确认保存，关闭后仍可粘贴链接。")
+                .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+            UndoImportButton(model: model)
+        }
+    }
+
+    private var maintenanceControls: some View {
+        card("版本与恢复") {
             HStack {
                 Button("恢复默认轮盘") { confirmRestore = true }
                     .buttonStyle(.plain).foregroundStyle(Color.secondaryInk)
-                    .alert("恢复五个默认分区？", isPresented: $confirmRestore) {
+                    .alert("恢复六个默认分区？", isPresented: $confirmRestore) {
                         Button("取消", role: .cancel) { }
                         Button("恢复", role: .destructive) { model.restoreWheel() }
                     } message: {
@@ -135,7 +415,7 @@ struct PreferencesEditor: View {
     private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>,
                         step: Double, label: String) -> some View {
         HStack(spacing: 12) {
-            fieldTitle(title).frame(width: 55, alignment: .leading)
+            fieldTitle(title).frame(width: 90, alignment: .leading)
             Slider(value: Binding(get: { value.wrappedValue }, set: { proposed in
                 value.wrappedValue = (proposed / step).rounded() * step
             }), in: range).controlSize(.small).accessibilityLabel(title)
@@ -153,5 +433,35 @@ private struct UpdateButton: View {
             .buttonStyle(.link).font(.system(size: 12))
             .disabled(checker.checking)
             .help("手动查询 GitHub 的最新正式版本，不自动下载或安装。")
+    }
+}
+
+private struct ScreenshotStorageSettings: View {
+    @ObservedObject var history: ScreenshotHistory
+    let open: () -> Void
+
+    var body: some View {
+        SettingsToggle("保留最近截图", isOn: $history.enabled)
+        Button("管理最近截图…", action: open).buttonStyle(.link).disabled(!history.enabled)
+        Text("仅在内存中保留最多 6 张普通截图，共计最多 64 MiB。关闭、休眠或退出时清空。")
+            .font(.caption).foregroundStyle(Color.secondaryInk)
+    }
+}
+
+struct SettingsToggle: View {
+    let title: String
+    @Binding var isOn: Bool
+
+    init(_ title: String, isOn: Binding<Bool>) {
+        self.title = title
+        self._isOn = isOn
+    }
+
+    var body: some View {
+        HStack {
+            fieldTitle(title)
+            Spacer()
+            Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }
     }
 }

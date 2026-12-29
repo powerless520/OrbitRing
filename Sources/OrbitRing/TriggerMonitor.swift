@@ -151,6 +151,7 @@ final class TriggerMonitor: NSObject {
     var delay: Double = 0.2
     var quickFlick = false
     var interruptDelivery: () -> Void = {}
+    var fileDragRequested: () -> Void = {}
     var onConnection: (TriggerPermission) -> Void = { _ in }
     private var probeTimer: Timer?
     private var probeStart: TimeInterval?
@@ -229,6 +230,7 @@ final class TriggerMonitor: NSObject {
     var contextChanged: () -> Void = {}
     private(set) var suspended = false
     var diameter: CGFloat = 330
+    var onArm: (NSRunningApplication?) -> Void = { _ in }
     var layoutDiameter: (String?) -> CGFloat? = { _ in 330 }
     private var wheelSpan: CGFloat = 330
     private var flick: Flick?
@@ -405,6 +407,9 @@ final class TriggerMonitor: NSObject {
             observeProbe(type, event: event)
             return false
         }
+        if type == .flagsChanged, event.flags.modifiers == .maskAlternate, NSEvent.pressedMouseButtons == 1 {
+            DispatchQueue.main.async { [weak self] in self?.fileDragRequested() }
+        }
         if type != .flagsChanged && type != .keyUp && type != .otherMouseDragged { interruptDelivery() }
         if let button = trigger.button {
             if type == .otherMouseDown || type == .otherMouseUp || type == .otherMouseDragged,
@@ -466,6 +471,7 @@ final class TriggerMonitor: NSObject {
         case .arm:
             interruptDelivery()
             let app = NSWorkspace.shared.frontmostApplication
+            onArm(app)
             guard let span = layoutDiameter(app?.bundleIdentifier) else { lostHold(); return }
             wheelSpan = span
             frontPID = app?.processIdentifier

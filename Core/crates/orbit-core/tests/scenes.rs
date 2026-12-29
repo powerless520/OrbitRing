@@ -105,3 +105,19 @@ fn shared_scenes_return_the_same_decision_on_read_and_export() {
         assert_eq!(Some(code), case["error"].as_i64(), "{}", case["id"]);
     }
 }
+
+#[test]
+fn preflight_preserves_editor_numbers_and_blocks_partial_plans() {
+    assert_eq!(scene::plan(b"[0,-2,500,0]").unwrap(), b"[1,3,4]");
+    assert_eq!(scene::plan(b"[-1,-2,0,-1]").unwrap(), b"[-1,-4]");
+    for invalid in [
+        "[]",
+        "[-2]",
+        "[-3]",
+        "[30001,0]",
+        "[30000,30000,30000,30000,1,0]",
+    ] {
+        assert!(scene::plan(invalid.as_bytes()).is_err());
+    }
+    assert!(scene::plan(&serde_json::to_vec(&[0; 33][..]).unwrap()).is_err());
+}

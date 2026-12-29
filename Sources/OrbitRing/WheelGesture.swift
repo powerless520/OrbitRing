@@ -47,6 +47,14 @@ struct Flick {
     let start: CGPoint
     let time: TimeInterval
 
+    static func threshold(_ size: CGFloat) -> CGFloat { max(80, size * 0.28) }
+
+    static func hint(size: CGFloat, delay: TimeInterval) -> String {
+        let ms = Int((min(delay, 0.28) * 1000).rounded())
+        let points = Int(threshold(size).rounded(.up))
+        return "按下后立即向目标划出至少 \(points) pt，在 55–\(ms) 毫秒内松键可提前执行。慢一些仍可长按选择，靠近屏幕边缘请长按。"
+    }
+
     func qualifies(at point: CGPoint, time now: TimeInterval, size: CGFloat, screen: CGRect,
                    span: CGFloat? = nil) -> Bool {
         let elapsed = now - time
@@ -58,7 +66,7 @@ struct Flick {
         }
         #endif
         let distance = hypot(point.x - start.x, point.y - start.y)
-        return (0.055...0.28).contains(elapsed) && distance >= max(80, size * 0.28)
+        return (0.055...0.28).contains(elapsed) && distance >= Self.threshold(size)
             && screen.contains(point)
             && RingGeometry.center(near: start, frame: screen, diameter: span ?? size) == start
     }
@@ -71,9 +79,10 @@ struct WheelGesture {
         var branch: Int?
         var leaf: Int?
         var outsideFan = false
+        var crossing = false
 
         func target(in items: [RingAction]) -> RingAction? {
-            guard !outsideFan, let root, items.indices.contains(root) else { return nil }
+            guard !outsideFan, !crossing, let root, items.indices.contains(root) else { return nil }
             guard let leaf else { return items[root] }
             guard let children = items[root].children, children.indices.contains(leaf) else { return nil }
             return children[leaf]
@@ -97,6 +106,7 @@ struct WheelGesture {
     private let frame: CGRect
     private var hoverStart: TimeInterval?
     private var returnedToHub = false
+    private var pendingSwitch: (index: Int, anchor: CGPoint, deadline: TimeInterval)?
     #if canImport(OrbitCore)
     private var core = GestureEngine.empty
     private let layout: UInt64
@@ -134,8 +144,8 @@ struct WheelGesture {
         return min(normal, max(240, normal * (1 - 0.18 * blend)))
     }
 
-    static func diameter(_ size: CGFloat, items: [RingAction], expandBrowsers: Bool = false) -> CGFloat {
-        items.contains(where: { $0.hasSubmenu || (expandBrowsers && $0.kind == .browser) }) ? size * 1.58 : size
+    static func diameter(_ size: CGFloat, items: [RingAction], expandBuiltInMenus: Bool = false) -> CGFloat {
+        items.contains(where: { $0.hasSubmenu || (expandBuiltInMenus && $0.hasBuiltInMenu) }) ? size * 1.58 : size
     }
 
     var awaitingBranch: Bool {
@@ -156,6 +166,7 @@ struct WheelGesture {
         var fresh = self
         fresh.aim = Aim()
         fresh.hoverStart = nil
+        fresh.pendingSwitch = nil
         fresh.returnedToHub = false
         #if canImport(OrbitCore)
         fresh.core = GestureEngine.empty
@@ -164,15 +175,51 @@ struct WheelGesture {
         return fresh.selection
     }
 
-    // The shared replay format uses a full circle. Map its branch state to the Mac
-    // fan for both hover and release, leaving the engine's own history untouched.
-    mutating func trackOnScreen(_ cursor: CGPoint, time: TimeInterval) {
+    // Reuse the dwell timer. Movement may have extended the deadline since the last wake-up.
+    func nextWakeDelay(at time: TimeInterval) -> TimeInterval? {
+        if let pendingSwitch { return max(0, pendingSwitch.deadline - time) }
+        return awaitingBranch ? dwellInterval : nil
+    }
+
+    // A wide fan overlaps other roots. While travelling underneath it, keep the
+    // engine on its open parent and suppress both the parent default and the root below.
+    private mutating func crossingFan(_ cursor: CGPoint, dx: CGFloat, dy: CGFloat, radius: CGFloat,
+                                      time: TimeInterval, releasing: Bool) -> Bool {
+        guard let parent = aim.branch, radius < size * 0.49, radius > size * RingGeometry.neutralRatio,
+              frame.contains(cursor), hypot(cursor.x - origin.x, cursor.y - origin.y) >= (origin == center ? 10 : 28),
+              let count = items[parent].children?.count else { return false }
+        #if canImport(OrbitCore)
+        // The continuous gesture measures the second stroke from its turn, not the hub.
+        if GestureEngine.rust && core.turned != 0 { return false }
+        #endif
+        guard let index = RingGeometry.selection(dx: dx, dy: dy, size: size, count: items.count, previous: parent),
+              index != parent,
+              SubmenuFan(parent: parent, roots: items.count, count: count).hit(dx: dx, dy: dy, previous: nil) != nil
+        else { return false }
+
+        if let pendingSwitch, pendingSwitch.index == index,
+           hypot(cursor.x - pendingSwitch.anchor.x, cursor.y - pendingSwitch.anchor.y) <= 4 {
+            // A release must never choose a different root before it was highlighted.
+            return releasing || time < pendingSwitch.deadline
+        }
+        pendingSwitch = (index, cursor, time + 0.18)
+        return true
+    }
+
+    // Keep the Mac fan projection separate from the shared full-circle replay format.
+    mutating func trackOnScreen(_ cursor: CGPoint, time: TimeInterval, releasing: Bool = false) {
         let previous = aim
+        let dx = cursor.x - center.x, dy = center.y - cursor.y
+        let radius = hypot(dx, dy)
+        if crossingFan(cursor, dx: dx, dy: dy, radius: radius, time: time, releasing: releasing) {
+            aim = Aim(root: previous.branch, branch: previous.branch, crossing: true)
+            return
+        }
+        pendingSwitch = nil
+        aim.crossing = false
         aim.outsideFan = false
         track(cursor, time: time)
         guard let parent = aim.branch, let children = items[parent].children else { return }
-        let dx = cursor.x - center.x, dy = center.y - cursor.y
-        let radius = hypot(dx, dy)
         if radius >= size * 0.51 {
             let fan = SubmenuFan(parent: parent, roots: items.count, count: children.count)
             aim.leaf = fan.hit(dx: dx, dy: dy, previous: previous.branch == parent ? previous.leaf : nil)

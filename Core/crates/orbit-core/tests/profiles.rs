@@ -16,7 +16,8 @@ fn portable(archive: &Value) -> Result<Value, Error> {
 
 #[test]
 fn platform_samples_round_trip_without_semantic_drift() {
-    for source in [MAC, WIN, FIVE] {
+    let search: &[u8] = include_bytes!("../../../../Shared/Fixtures/Search.orbitring.json");
+    for source in [MAC, WIN, FIVE, search] {
         let windows = convert(source, Mode::ImportWindows).unwrap();
         let mac = convert(&windows, Mode::ImportMac).unwrap();
         assert_eq!(windows, mac);
@@ -26,6 +27,44 @@ fn platform_samples_round_trip_without_semantic_drift() {
         assert_eq!(before["profile"], after["profile"]);
         assert_eq!(after["portable"], true);
     }
+}
+
+#[test]
+fn layout_ratios_are_portable_but_local_group_references_are_not() {
+    let mut profile = sample();
+    for placement in ["leftThird", "rightThird", "leftTwoThirds", "rightTwoThirds"] {
+        let item = &mut profile["profile"]["actions"][0];
+        item["kind"] = json!("window");
+        item["placement"] = json!(placement);
+        item["target"] = json!("");
+        let result = portable(&profile).unwrap();
+        assert_eq!(result["profile"]["actions"][0]["placement"], placement);
+    }
+    let item = &mut profile["profile"]["actions"][0];
+    item["kind"] = json!("layoutRef");
+    item["target"] = json!("undo");
+    let result = portable(&profile).unwrap();
+    assert_eq!(result["profile"]["actions"][0]["kind"], "unassigned");
+    assert_eq!(result["profile"]["actions"][0]["target"], "");
+}
+
+#[test]
+fn window_state_actions_survive_portable_imports() {
+    let mut profile = sample();
+    for (index, placement) in ["minimize", "toggleTopmost", "unknown"].iter().enumerate() {
+        let item = &mut profile["profile"]["actions"][index];
+        item["kind"] = json!("window");
+        item["placement"] = json!(placement);
+        item["target"] = json!("");
+    }
+    let output = portable(&profile).unwrap();
+    let items = &output["profile"]["actions"];
+    assert_eq!(items[0]["placement"], "minimize");
+    assert_eq!(items[1]["placement"], "toggleTopmost");
+    assert_eq!(items[2]["kind"], "unassigned");
+    let bytes = serde_json::to_vec(&output).unwrap();
+    let mac: Value = serde_json::from_slice(&convert(&bytes, Mode::ImportMac).unwrap()).unwrap();
+    assert_eq!(mac, output);
 }
 
 #[test]

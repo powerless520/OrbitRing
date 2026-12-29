@@ -77,7 +77,7 @@ namespace OrbitRing
 
         internal enum ConfigOp : uint {
             ImportWindows = 1, ExportPortable = 3, UniqueName = 4, ReadPlugin = 5, EncodePlugin = 6, PlanCommand = 7,
-            ReadScene = 8, EncodeScene = 9, SceneName = 10
+            ReadScene = 8, EncodeScene = 9, SceneName = 10, SearchRank = 11, PlanScene = 12
         }
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
@@ -89,8 +89,8 @@ namespace OrbitRing
         {
             if (input == null || input.Length == 0) throw new InvalidDataException("方案内容为空。");
             bool plugin = op == ConfigOp.ReadPlugin || op == ConfigOp.EncodePlugin || op == ConfigOp.PlanCommand;
-            bool scene = op == ConfigOp.ReadScene || op == ConfigOp.EncodeScene || op == ConfigOp.SceneName;
-            int capacity = op == ConfigOp.UniqueName || op == ConfigOp.SceneName ? 512 :
+            bool scene = op == ConfigOp.ReadScene || op == ConfigOp.EncodeScene || op == ConfigOp.SceneName || op == ConfigOp.PlanScene;
+            int capacity = op == ConfigOp.UniqueName || op == ConfigOp.SceneName || op == ConfigOp.SearchRank || op == ConfigOp.PlanScene ? 512 :
                 plugin || scene ? Plugin.Limit : Archive.Limit;
             var output = validateOnly ? Array.Empty<byte>() : new byte[capacity];
             int count = Transform(op, input, (uint)input.Length, output, (uint)output.Length);
@@ -104,9 +104,9 @@ namespace OrbitRing
                 switch (count) {
                     case -3: throw new InvalidDataException("插件文件不能超过 64 KB。");
                     case -10: throw new InvalidDataException("请检查插件标识、名称、版本和修订号。");
-                    case -11: throw new InvalidDataException("动作标识须唯一，每个插件支持 1–12 个动作，每个动作支持 1–8 步。");
+                    case -11: throw new InvalidDataException("动作标识须唯一，每个插件支持 1–12 个动作，每个动作支持 1–32 步。");
                     case -12: throw new InvalidDataException("步骤类型或参数无效。");
-                    case -13: throw new InvalidDataException("单次等待 1–3000 毫秒，总计最多 5 秒，不能以等待结束。");
+                    case -13: throw new InvalidDataException("单次等待 1–30000 毫秒，总计最多 120 秒，不能以等待结束。");
                     case -14: throw new InvalidDataException("找不到此插件动作，请重新绑定。");
                     default: throw new InvalidDataException("请检查插件 JSON 格式及字段。");
                 }
@@ -120,13 +120,13 @@ namespace OrbitRing
 
         private static string SceneMessage(int code)
         {
-            if (code <= -31 && code >= -38) return "第 " + (-30 - code) + " 步的类型或参数无效。";
+            if (code <= -31 && code >= -62) return "第 " + (-30 - code) + " 步的类型或参数无效。";
             switch (code) {
                 case -3: return "场景数据过大。";
                 case -20: return "场景名称需要 1–32 个字符。";
                 case -21: return "模板最多 4000 字，不能包含隐藏控制字符。";
-                case -22: return "每个场景需要 1–8 步。";
-                case -23: return "累计等待不能超过 5 秒，末步不能是等待。";
+                case -22: return "每个场景需要 1–32 步。";
+                case -23: return "累计等待不能超过 120 秒，末步不能是等待。";
                 default: return "请检查 OrbitRingScene v1 格式及字段。";
             }
         }
@@ -135,6 +135,14 @@ namespace OrbitRing
         public static readonly bool Enabled = Probe();
         // Older v4 DLLs reject unknown operations. Decide once, before accepting user input.
         internal static readonly bool SupportsScenes = Enabled && ProbeScenes();
+
+        internal static readonly bool SupportsPlan = SupportsScenes && ProbePlan();
+
+        private static bool ProbePlan()
+        {
+            try { return Encoding.UTF8.GetString(Config(ConfigOp.PlanScene, Encoding.UTF8.GetBytes("[0,-1]"))) == "[-2]"; }
+            catch (InvalidDataException) { return false; }
+        }
 
         private static bool ProbeScenes()
         {

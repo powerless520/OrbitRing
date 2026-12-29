@@ -60,12 +60,13 @@ final class ConfigurationTests: XCTestCase {
     func testCustomizationsSurviveReload() {
         withDefaults { storage in
             var custom = Configuration()
+            let original = custom.actions
             let first = custom.actions[0]
             let last = custom.actions.count - 1
             XCTAssertEqual(custom.move(0, by: -1), last)
             XCTAssertEqual(custom.actions[last], first)
             XCTAssertEqual(custom.move(last, by: 1), 0)
-            XCTAssertEqual(custom.actions, RingAction.defaults)
+            XCTAssertEqual(custom.actions, original)
             custom.actions[2] = RingAction(kind: .shortcut, name: "工作", symbol: "star", target: "启动工作环境")
             custom.delay = 0.44
             custom.trigger = .optionCommand

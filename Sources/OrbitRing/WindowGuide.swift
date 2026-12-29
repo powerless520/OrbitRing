@@ -21,6 +21,11 @@ private final class GuidePanel: NSPanel {
 
 @MainActor
 final class WindowGuide {
+    static let previewKey = "orbit.window.preview"
+    static func shouldPreview(demo: Bool, defaults: UserDefaults = .standard) -> Bool {
+        demo || (defaults.object(forKey: previewKey) as? Bool ?? true)
+    }
+
     private lazy var panel = GuidePanel()
     private var visible = false
     private var scheduled: DispatchWorkItem?
@@ -35,6 +40,16 @@ final class WindowGuide {
     }
 
     func show(_ placement: WindowPlacement, plan: WindowPlan, config: Configuration, demo: Bool) {
+        guard Self.shouldPreview(demo: demo) else {
+            hide()
+            return
+        }
+        if placement.changesState {
+            let pin = plan.studio.map { $0.pinned ? "取消置顶 OrbitRing" : "置顶 OrbitRing" }
+            let label = placement == .minimize ? "最小化到 Dock" : (pin ?? "切换窗口置顶（需应用支持）")
+            notice((demo ? "试用 · " : "松开") + label, temporary: false)
+            return
+        }
         do {
             let frame = try plan.previewFrame(placement)
             let label = (demo ? "试用 · " : "") + placement.title

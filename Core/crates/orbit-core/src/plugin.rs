@@ -83,7 +83,7 @@ impl Step {
             }
             "wait" => {
                 let ms: u32 = value.parse().map_err(|_| Error::Duration)?;
-                if !(1..=3000).contains(&ms) || value != ms.to_string() {
+                if !(1..=crate::workflow::MAX_DELAY_MS).contains(&ms) || value != ms.to_string() {
                     return Err(Error::Duration);
                 }
                 return Ok(ms);
@@ -114,7 +114,7 @@ impl Manifest {
             if !token(&command.id)
                 || !ids.insert(&command.id)
                 || !caption(&command.name)
-                || !(1..=8).contains(&command.steps.len())
+                || !(1..=crate::workflow::MAX_STEPS as usize).contains(&command.steps.len())
             {
                 return Err(Error::Command);
             }
@@ -122,7 +122,9 @@ impl Manifest {
             for (i, step) in command.steps.iter().enumerate() {
                 let delay = step.validate()?;
                 waited += delay;
-                if waited > 5000 || (delay > 0 && i + 1 == command.steps.len()) {
+                if waited > crate::workflow::MAX_TOTAL_MS
+                    || (delay > 0 && i + 1 == command.steps.len())
+                {
                     return Err(Error::Duration);
                 }
             }

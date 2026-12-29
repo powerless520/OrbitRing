@@ -109,7 +109,7 @@ final class PluginTests: XCTestCase {
             XCTAssertThrowsError(try PluginManifest.Step(kind: .folder, value: path).validate())
             XCTAssertThrowsError(try PluginManifest.Step(kind: .application, value: path).validate())
         }
-        for delay in ["0", "-1", "1.5", "3001", "0100", "200ms"] {
+        for delay in ["0", "-1", "1.5", "30001", "0100", "200ms"] {
             XCTAssertThrowsError(try PluginManifest.Step(kind: .wait, value: delay).validate())
         }
         XCTAssertEqual(try PluginManifest.Step(kind: .wait, value: "3000").validate(), 3000)
@@ -120,8 +120,8 @@ final class PluginTests: XCTestCase {
     func testRejectsTooManyStepsDuplicateCommandsAndTrailingWait() throws {
         typealias Step = PluginManifest.Step
         let folder = Step(kind: .folder, value: "~")
-        let wait = Step(kind: .wait, value: "3000")
-        for steps in [[], [folder, wait], [wait, wait, folder], Array(repeating: folder, count: 9)] {
+        let wait = Step(kind: .wait, value: "30000")
+        for steps in [[], [folder, wait], [wait, wait, wait, wait, wait, folder], Array(repeating: folder, count: 33)] {
             let command = PluginManifest.Command(id: "start", name: "Start", steps: steps)
             let file = PluginManifest(format: "OrbitRingPlugin", version: 1, id: "local.test", name: "Test",
                                       revision: 1, commands: [command])
@@ -202,7 +202,12 @@ final class PluginTests: XCTestCase {
             for cross in [true, false] {
                 let bytes = try ProfileArchive.encode(model.editingProfile, crossPlatform: cross)
                 let imported = try ProfileArchive.decode(bytes, existing: [])
-                XCTAssertEqual(imported.pending.count, 2)
+                // Recent Files and Favorites are Mac-only.
+                let pending = imported.pending
+                XCTAssertEqual(pending.filter { $0.parent == nil }.map(\.position), [0])
+                XCTAssertEqual(pending.filter { $0.parent == imported.actions[2].id }.map(\.position), [1])
+                XCTAssertEqual(pending.filter { $0.parent == imported.actions[4].id }.map(\.position), cross ? [3, 4] : [])
+                XCTAssertEqual(pending.count, cross ? 4 : 2)
                 XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains(reference))
             }
             try model.installPlugin(manifest)

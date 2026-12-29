@@ -45,9 +45,10 @@
         "id": { "$ref": "#/$defs/id" },
         "name": { "$ref": "#/$defs/label" },
         "symbol": { "$ref": "#/$defs/label" },
-        "kind": { "enum": ["screenshot", "captureClipboard", "trash", "browser", "website", "folder", "terminal", "window", "group", "unassigned"] },
+        "kind": { "enum": ["screenshot", "captureClipboard", "trash", "browser", "website", "folder", "terminal", "window", "search", "group", "unassigned"] },
         "target": { "type": "string", "maxLength": 8192 },
-        "placement": { "enum": ["left", "right", "top", "bottom", "topLeft", "topRight", "bottomLeft", "bottomRight", "maximize", "center", "previousDisplay", "nextDisplay", "restore"] },
+        "searchScope": { "enum": ["all", "actions", "apps", "favorites", "files", "clips"] },
+        "placement": { "enum": ["left", "right", "top", "bottom", "topLeft", "topRight", "bottomLeft", "bottomRight", "maximize", "center", "previousDisplay", "nextDisplay", "restore", "minimize", "toggleTopmost", "leftThird", "rightThird", "leftTwoThirds", "rightTwoThirds"] },
         "children": {
           "type": "array", "minItems": 3, "maxItems": 8,
           "items": { "$ref": "#/$defs/action", "type": "object", "properties": { "kind": { "not": { "const": "group" } } } }
@@ -63,6 +64,10 @@
           "if": { "properties": { "kind": { "const": "window" } } },
           "then": { "properties": { "placement": true }, "required": ["placement"] },
           "else": { "properties": { "placement": false } }
+        },
+        {
+          "if": { "properties": { "kind": { "not": { "const": "search" } } } },
+          "then": { "properties": { "searchScope": false } }
         },
         {
           "if": { "properties": { "kind": { "const": "folder" } } },

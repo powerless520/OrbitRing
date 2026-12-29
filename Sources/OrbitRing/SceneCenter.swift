@@ -30,6 +30,7 @@ struct ScenePicker: View {
     }
 }
 
+@MainActor
 private struct SceneSteps: View {
     let recipe: SceneRecipe
     var status: SceneStatus?
@@ -37,6 +38,8 @@ private struct SceneSteps: View {
     var fix: ((SceneCheck.Problem) -> Void)?
 
     private func detail(_ step: PluginManifest.Step) -> String {
+        if !step.enabled { return "已停用" }
+        if step.isScript { return ScriptShelf.shared.find(step.value)?.name ?? "待选择脚本" }
         if step.kind == .wait { return step.value + " 毫秒" }
         if step.kind == .folder || step.kind == .terminal,
            let item = RingAction.utilities.first(where: { $0.target == step.value }) {
@@ -54,6 +57,7 @@ private struct SceneSteps: View {
             case .directory: Button("编辑目录") { fix?(problem) }
             case .terminal: Button("终端设置") { fix?(problem) }
             case .permission: Button("开启辅助功能…") { fix?(problem) }
+            case .script: Button("脚本管理") { fix?(problem) }
             case .excluded: Button("编辑场景") { fix?(problem) }
             case .browser: EmptyView()
             }
@@ -168,7 +172,12 @@ struct SceneCenter: View {
                 }
                 Menu("从模板开始") {
                     ForEach(SceneRecipe.templates, id: \.name) { recipe in
-                        Button(recipe.name) { newDraft(recipe) }
+                        Button(recipe.name) { reviewTemplate(recipe) }
+                    }
+                    Menu("更多场景") {
+                        ForEach(SceneTools.examples, id: \.name) { recipe in
+                            Button(recipe.name) { reviewTemplate(recipe) }
+                        }
                     }
                 }
                 if let status = library.sceneStatus, library.running == status.scene.id.uuidString,
@@ -194,7 +203,7 @@ struct SceneCenter: View {
                     Text("选择模板后可以先看步骤，再决定是否保存。").foregroundStyle(Color.secondaryInk)
                     ForEach(SceneRecipe.templates, id: \.name) { recipe in
                         Button {
-                            newDraft(recipe)
+                            reviewTemplate(recipe)
                         } label: {
                             HStack {
                                 Text(recipe.name).fontWeight(.medium)
@@ -203,6 +212,11 @@ struct SceneCenter: View {
                             }.frame(width: 400)
                         }.buttonStyle(StudioButton())
                     }
+                    Menu("浏览更多场景模板…") {
+                        ForEach(SceneTools.examples, id: \.name) { recipe in
+                            Button(recipe.name) { reviewTemplate(recipe) }
+                        }
+                    }.frame(width: 400)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -216,7 +230,7 @@ struct SceneCenter: View {
         let status = library.sceneStatus.flatMap { item in
             item.scene == scene && (item.terminalID == terminalID || library.running == scene.id.uuidString) ? item : nil
         }
-        let missing = recipe.slots.filter { scene.bindings[$0] == nil }
+        let missing = recipe.steps.filter { $0.enabled && $0.isApp && scene.bindings[$0.value] == nil }
         return VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(verbatim: recipe.name).font(.system(size: 21, weight: .bold)).lineLimit(1)
@@ -242,7 +256,7 @@ struct SceneCenter: View {
             if let key = scene.shortcut, model.unavailableShortcuts.contains(key) {
                 Text("\(scene.shortcutTitle) 已被占用，请编辑场景更换快捷键。").foregroundStyle(.orange)
             } else {
-                Text("快捷键 \(scene.shortcutTitle)  ·  可在「轮盘编辑」中选择要绑定的分区。")
+                Text("快捷键 \(scene.shortcutTitle)  ·  \(scene.runMode == 2 ? "混合" : scene.runMode == 1 ? "并行" : "串行")  ·  可在「轮盘编辑」中选择要绑定的分区。")
                     .foregroundStyle(Color.secondaryInk)
             }
             if let status {
@@ -270,7 +284,8 @@ struct SceneCenter: View {
                         case .application(let slot): bind(slot, scene: scene)
                         case .directory, .excluded: model.sceneDraft = scene
                         case .permission: SelectionReader.requestPermission()
-                        case .terminal: model.page = .preferences
+                        case .script: model.page = .scripts
+                        case .terminal: model.openSettings(.files)
                         case .browser: break
                         }
                     })
@@ -282,8 +297,11 @@ struct SceneCenter: View {
                 if !recipe.text.isEmpty {
                     Button("复制文本") { copy { recipe.text } }
                 }
-                Button("复制场景 JSON") { copy { String(decoding: try recipe.encoded(), as: UTF8.self) } }
-                Button("复制导入链接") { copy { try PortableImport.link(for: recipe) } }
+                if recipe.localOnly { Text("含本机步骤或流程规则，不可分享").font(.caption) }
+                else {
+                    Button("复制场景 JSON") { copy { String(decoding: try recipe.encoded(), as: UTF8.self) } }
+                    Button("复制导入链接") { copy { try PortableImport.link(for: recipe) } }
+                }
             }.buttonStyle(StudioButton())
             Text(message ?? "分享前请检查网址和文本。应用路径不会导出。").font(.caption).foregroundStyle(Color.secondaryInk)
         }.padding(27)
@@ -299,6 +317,16 @@ struct SceneCenter: View {
                              primaryButton: .default(Text("绑定")) { model.bindScene(target) },
                              secondaryButton: .cancel(Text("取消")))
             }
+    }
+
+    private func reviewTemplate(_ recipe: SceneRecipe) {
+        let alert = NSAlert()
+        alert.messageText = recipe.name
+        let steps = recipe.steps.enumerated().map { "\($0.offset + 1). \($0.element.title)  \($0.element.value)" }
+        alert.informativeText = steps.joined(separator: "\n") + "\n\n" + SceneTools.guidance(recipe)
+        alert.addButton(withTitle: "编辑副本")
+        alert.addButton(withTitle: "取消")
+        if alert.runModal() == .alertFirstButtonReturn { newDraft(recipe) }
     }
 
     private func newDraft(_ recipe: SceneRecipe) {

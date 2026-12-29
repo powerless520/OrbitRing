@@ -189,7 +189,7 @@ namespace OrbitRing
                 BorderThickness = new Thickness(0,1,1,1), Child = side
             };
             layout.Children.Add(background);
-            var top = Line(Label("我的轮盘", 19, Paint.Dark, true), Gap(Button("＋ 新建", NewProfile, true), 0, 62));
+            var top = Line(Label("我的轮盘", 19, Paint.Dark, true), Gap(NewProfileButton(true), 0, 62));
             DockPanel.SetDock(top, Dock.Top); side.Children.Add(top);
             var bottom = Label("点击方案可编辑和试用。\n仅「设为默认」会改变全局轮盘。", 12, Paint.Muted);
             bottom.LineHeight = 21; bottom.Margin = new Thickness(0, 18, 0, 0);
@@ -199,6 +199,8 @@ namespace OrbitRing
             DockPanel.SetDock(share, Dock.Bottom); side.Children.Add(share);
             DockItem(side, Gap(Line(Button("粘贴并预览", PasteImport, false, 102),
                 Gap(Button("导入文件", Import, false, 100), 0, 8)), 10), Dock.Bottom);
+            DockItem(side, Gap(Line(Button("导入场景包", () => PackFile(false), false, 102),
+                Gap(Button("导出场景包", () => PackFile(true), false, 100), 0, 8)), 10), Dock.Bottom);
             if (imports.CanUndo) DockItem(side, Gap(Button("撤销上次导入", UndoImport, false, 210), 8), Dock.Bottom);
             var list = new StackPanel();
             foreach (var profile in model.profiles) {

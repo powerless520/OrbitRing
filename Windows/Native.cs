@@ -7,14 +7,14 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
-using System.Windows.Automation;
+using System.Threading;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace OrbitRing
 {
-    internal static class Native
+    internal static partial class Native
     {
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         private delegate bool WindowCallback(IntPtr window, IntPtr data);
@@ -74,8 +74,8 @@ namespace OrbitRing
         public static bool Pressed(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
         public static void MakePassive(IntPtr hwnd) =>
             SetWindowLong(hwnd, -20, GetWindowLong(hwnd, -20) | 0x08000000 | 0x20 | 0x80);
-        public static void PlaceOverlay(IntPtr hwnd, int x, int y, int size) =>
-            SetWindowPos(hwnd, new IntPtr(-1), x, y, size, size, 0x10);
+        public static void PlaceOverlay(IntPtr hwnd, int x, int y, int size, int? height=null) =>
+            SetWindowPos(hwnd, new IntPtr(-1), x, y, size, height ?? size, 0x10);
 
         public static double Scale(int x, int y)
         {
@@ -106,6 +106,11 @@ namespace OrbitRing
         {
             uint pid;
             if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out pid) == 0 || pid == 0) return null;
+            return ExecutableForProcess(pid);
+        }
+
+        private static string ExecutableForProcess(uint pid)
+        {
             const uint QueryLimitedInformation = 0x1000;
             IntPtr process = OpenProcess(QueryLimitedInformation, false, pid);
             if (process == IntPtr.Zero) return null;
@@ -171,80 +176,11 @@ namespace OrbitRing
             throw new InvalidOperationException("没有找到默认浏览器。请在 Windows 中设置默认浏览器，或改用「打开应用」。");
         }
 
-        // An application can have many processes and multiple windows per process.
-        // Prefer the frontmost normal window, falling back to a minimized one.
-        internal static IntPtr FindApplicationWindow(string path)
+
+        internal static ProcessStartInfo ProjectEditor(string path, string project)
         {
-            var candidates = new HashSet<uint>();
-            foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path))) {
-                using (process) candidates.Add((uint)process.Id);
-            }
-            if (candidates.Count == 0) return IntPtr.Zero;
-            const uint GW_OWNER = 4;
-            const int WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, DWMWA_CLOAKED = 14;
-            IntPtr match = IntPtr.Zero;
-            EnumWindows((window, _) => {
-                if (GetWindowThreadProcessId(window, out uint pid) == 0 || !candidates.Contains(pid) ||
-                    !IsWindowVisible(window) || GetWindow(window, GW_OWNER) != IntPtr.Zero ||
-                    (GetWindowLong(window, -20) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) != 0 ||
-                    !LocalApp.Comparer.Equals(ExecutableFor(window), path)) return true;
-                if (DwmGetWindowAttribute(window, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
-                    return true;
-                bool minimized = IsIconic(window);
-                if (!minimized || match == IntPtr.Zero) match = window;
-                return minimized;
-            }, IntPtr.Zero);
-            return match;
-        }
-
-        internal static void ActivateWindow(IntPtr window, string path, System.Threading.CancellationToken token = default)
-        {
-            const int SW_RESTORE = 9;
-            var previous = GetForegroundWindow();
-            if (IsIconic(window)) ShowWindowAsync(window, SW_RESTORE);
-            if (previous == window || SetForegroundWindow(window)) return;
-
-            // A passive wheel doesn't own the foreground. Ask the existing
-            // window for focus off the dispatcher, only while the caller is unchanged.
-            var input = LastInputTime();
-            Task.Run(() => {
-                try {
-                    var target = AutomationElement.FromHandle(window);
-                    if (!token.IsCancellationRequested && target != null && LocalApp.Comparer.Equals(ExecutableFor(window), path) &&
-                        GetForegroundWindow() == previous && LastInputTime() == input)
-                        target.SetFocus();
-                } catch (ElementNotAvailableException) { }
-                  catch (InvalidOperationException) { }
-                  catch (COMException) { }
-            });
-        }
-
-        private static void OpenBrowser(string path)
-        {
-            var window = FindApplicationWindow(path);
-            if (window != IntPtr.Zero) { ActivateWindow(window, path); return; }
-
-            // A background browser process may hand off to another process.
-            // Wait for its first window without blocking the gesture dispatcher.
-            var previous = GetForegroundWindow();
-            var input = LastInputTime();
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-            var elapsed = Stopwatch.StartNew();
-            timer.Tick += (s, e) => {
-                if (elapsed.ElapsedMilliseconds >= 5000 || GetForegroundWindow() != previous || LastInputTime() != input) {
-                    timer.Stop();
-                    return;
-                }
-                IntPtr created;
-                try { created = FindApplicationWindow(path); }
-                catch (InvalidOperationException) { timer.Stop(); return; }
-                catch (System.ComponentModel.Win32Exception) { timer.Stop(); return; }
-                if (created == IntPtr.Zero) return;
-                timer.Stop();
-                if (GetForegroundWindow() == previous && LastInputTime() == input) ActivateWindow(created, path);
-            };
-            timer.Start();
+            var argument = "\"" + project.TrimEnd('\\') + (project.EndsWith("\\") && project.Length == 3 ? "\\\\" : "") + "\"";
+            return DesktopApp(path, argument);
         }
 
         internal static ProcessStartInfo DesktopApp(string path, string arguments = "")
@@ -255,8 +191,10 @@ namespace OrbitRing
             return info;
         }
 
-        public static void Run(Sector sector, IntPtr original, string terminalPath)
+        internal static async Task<bool> Run(Sector sector, IntPtr original, string terminalPath,
+            bool reuse = true, CancellationToken token = default, bool passive = false)
         {
+            token.ThrowIfCancellationRequested();
             string problem = sector.InvalidReason;
             if (problem != null) throw new InvalidOperationException(problem);
             string value = Expand(sector.target);
@@ -264,87 +202,185 @@ namespace OrbitRing
                 ? Browser.Resolve(Browsers(), sector.browserID) : null;
             switch (sector.kind) {
                 case "screenshot": case "captureClipboard":
-                    new Snip(sector.kind == "captureClipboard").Show(); return;
+                    new Snip(sector.kind == "captureClipboard").Show(); return true;
                 case "folder":
-                    if (!Directory.Exists(value)) throw new DirectoryNotFoundException("文件夹不存在。");
-                    Process.Start(new ProcessStartInfo(value) { UseShellExecute = true })?.Dispose(); return;
+                    return await OpenFolder(value, token, passive);
                 case "terminal":
-                    Process.Start(Terminal.StartInfo(terminalPath, value, original))?.Dispose(); return;
-                case "application": case "browser":
-                    string app = sector.kind == "browser" ? (browser?.Path ?? DefaultBrowser()) : value;
-                    if (!File.Exists(app)) throw new FileNotFoundException("找不到指定程序。");
-                    if (sector.kind == "browser") { OpenBrowser(app); return; }
-                    Process.Start(DesktopApp(app))?.Dispose(); return;
+                    return await Launch(Terminal.StartInfo(sector.terminalOverride ?? terminalPath, value,
+                        DesktopTools.Options.noFollow ? IntPtr.Zero : original), token, terminal: true, passive: passive);
+                case "application":
+                    if (!File.Exists(value)) throw new FileNotFoundException("找不到指定程序。");
+                    return await Launch(DesktopApp(value), token, reuse: reuse, passive: passive);
+                case "browser":
+                    string app = browser?.Path ?? DefaultBrowser();
+                    if (sector.browserMode == "tab" || sector.browserMode == "new") {
+                        var existing = FindApplicationWindow(app);
+                        if (existing != IntPtr.Zero) {
+                            if (!await Focus(new FocusRequest(token), existing, token)) return false;
+                            token.ThrowIfCancellationRequested();
+                            DesktopTools.Send(existing, sector.browserMode == "tab" ? "^t" : "^n");
+                            return true;
+                        }
+                    }
+                    return await Launch(new ProcessStartInfo(app) { UseShellExecute = true }, token, reuse: true, passive: passive);
                 case "website":
-                    if (browser == null) Process.Start(new ProcessStartInfo(new Uri(value).AbsoluteUri) { UseShellExecute = true });
-                    else Process.Start(new ProcessStartInfo(browser.Path, Browser.WebArgument(value)) { UseShellExecute = false });
-                    return;
+                    // Always deliver the URL, even if a browser window is already present.
+                    if (browser == null) return await OpenShell(new Uri(value).AbsoluteUri, token, passive);
+                    return await Launch(DesktopApp(browser.Path, Browser.WebArgument(value)), token, passive: passive);
                 case "trash":
-                    Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
-                        "shell:RecycleBinFolder") { UseShellExecute = false }); return;
-                case "window": Arrange(original, sector.placement); return;
+                    return await Launch(DesktopApp(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                        "explorer.exe"), "shell:RecycleBinFolder"), token);
+                case "window": Arrange(original, sector.placement, sector.toggleZoom); return true;
                 default: throw new InvalidOperationException("请先在编辑器中配置此动作。");
             }
         }
 
-        private static readonly Dictionary<IntPtr, Tuple<uint,Rectangle>> history = new Dictionary<IntPtr, Tuple<uint,Rectangle>>();
-        private static void Arrange(IntPtr hwnd, string op)
+        internal static Task<bool> OpenShell(string value, CancellationToken token, bool passive = false)
         {
-            uint pid;
-            Rect rect;
+            string target = value;
+            if (!Sector.ValidWeb(value) && string.Equals(Path.GetExtension(value), ".lnk", StringComparison.OrdinalIgnoreCase)) {
+                try {
+                    dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
+                    target = shell.CreateShortcut(value).TargetPath;
+                } catch (COMException) { }
+            }
+            if (Directory.Exists(target)) return OpenFolder(target, token, passive);
+            string handler = Sector.ValidWeb(target) ? AssociatedExecutable(new Uri(target).Scheme, 0x1000)
+                : LocalApp.Canonical(target) ?? (string.IsNullOrEmpty(Path.GetExtension(target)) ? null : AssociatedExecutable(Path.GetExtension(target), 0));
+            return Launch(new ProcessStartInfo(value) { UseShellExecute = true }, token, handler: handler, passive: passive);
+        }
+
+        private static readonly Dictionary<IntPtr, Tuple<uint,Rectangle>> history = new Dictionary<IntPtr, Tuple<uint,Rectangle>>();
+        private static readonly Dictionary<IntPtr,Rectangle> maximized = new Dictionary<IntPtr,Rectangle>();
+        internal static bool CanRestore(IntPtr window)
+        {
+            return history.TryGetValue(window,out var record) && GetWindowThreadProcessId(window,out uint pid)!=0 &&
+                pid==record.Item1 && maximized.TryGetValue(window,out var applied) &&
+                GetWindowRect(window,out var rect) && applied==Rectangle.FromLTRB(rect.Left,rect.Top,rect.Right,rect.Bottom);
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Placement
+        {
+            public int Length, Flags, Show;
+            public Point Min, Max;
+            public Rect Normal;
+        }
+        [DllImport("user32.dll")] private static extern bool GetWindowPlacement(IntPtr hwnd, ref Placement placement);
+
+        internal static void PlaceGuide(IntPtr handle, IntPtr wheel, Rectangle frame) =>
+            SetWindowPos(handle, wheel == IntPtr.Zero ? new IntPtr(-1) : wheel,
+                frame.Left, frame.Top, frame.Width, frame.Height, 0x10);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hwnd, StringBuilder buffer, int length);
+
+        internal static bool IsTopmost(IntPtr hwnd) => (GetWindowLong(hwnd, -20) & 0x8) != 0; // WS_EX_TOPMOST
+
+        // The overlay, capture windows, search panel and owned dialogs share our PID.
+        // Only the actual top-level editor may pass the local-process guard.
+        internal static bool IsStudioWindow(IntPtr hwnd)
+        {
+            var app = System.Windows.Application.Current;
+            if (hwnd == IntPtr.Zero || app == null || !app.Dispatcher.CheckAccess() ||
+                !(app.MainWindow is Studio studio) || !studio.IsVisible || !studio.IsEnabled) return false;
+            return new System.Windows.Interop.WindowInteropHelper(studio).Handle == hwnd;
+        }
+
+        private static uint CheckWindow(IntPtr hwnd)
+        {
+            var name = new StringBuilder(128);
             if (hwnd == IntPtr.Zero || hwnd != GetForegroundWindow() || hwnd == GetShellWindow() ||
-                GetWindowThreadProcessId(hwnd, out pid) == 0 || pid == Process.GetCurrentProcess().Id ||
-                !GetWindowRect(hwnd, out rect))
+                IsIconic(hwnd) || !IsWindowVisible(hwnd) || GetWindowThreadProcessId(hwnd, out var pid) == 0 ||
+                (pid == Process.GetCurrentProcess().Id && !IsStudioWindow(hwnd)) ||
+                GetClassName(hwnd, name, name.Capacity) == 0 ||
+                name.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
                 throw new InvalidOperationException("请先选中要整理的窗口，再唤出轮盘。");
-            var screen = Forms.Screen.FromHandle(hwnd);
+            return pid;
+        }
+
+        // Window state changes never restore a zoomed window or overwrite its layout history.
+        private static void ChangeWindowState(IntPtr hwnd, string op)
+        {
+            CheckWindow(hwnd);
+            if (op == "minimize") {
+                const int SW_MINIMIZE = 6;
+                if (hwnd != GetForegroundWindow() || !ShowWindowAsync(hwnd, SW_MINIMIZE))
+                    throw new InvalidOperationException("无法最小化该窗口，或焦点已切换。");
+                return;
+            }
+            bool pinned = IsTopmost(hwnd);
+            var order = new IntPtr(pinned ? -2 : -1); // HWND_NOTOPMOST / HWND_TOPMOST
+            const uint preserveFrameAndFocus = 0x1 | 0x2 | 0x10 | 0x200; // NOSIZE, NOMOVE, NOACTIVATE, NOOWNERZORDER
+            if (hwnd != GetForegroundWindow() || !SetWindowPos(hwnd, order, 0, 0, 0, 0, preserveFrameAndFocus) ||
+                IsTopmost(hwnd) == pinned)
+                throw new InvalidOperationException("该窗口不支持更改置顶状态，或焦点已切换。");
+        }
+
+        // Preview must never restore a maximized window just to measure it.
+        private static Rectangle WindowTarget(IntPtr hwnd, ref string op, bool toggle, Point? demo,
+                                             out Rectangle before, out uint pid)
+        {
+            pid = 0;
+            Rectangle? previous = null;
+            var screen = demo.HasValue ? Forms.Screen.FromPoint(demo.Value) : Forms.Screen.FromHandle(hwnd);
             var area = screen.WorkingArea;
+            if (demo.HasValue) {
+                before = Rectangle.Inflate(area, -(int)(area.Width * .2), -(int)(area.Height * .18));
+                var saved = before;
+                saved.Offset(-(int)(area.Width * .11), (int)(area.Height * .09));
+                previous = saved;
+            } else {
+                pid = CheckWindow(hwnd);
+                if (!GetWindowRect(hwnd, out var rect))
+                    throw new InvalidOperationException("请先选中要整理的窗口，再唤出轮盘。");
+                if (history.TryGetValue(hwnd, out var record) && record.Item1 == pid) previous = record.Item2;
+                if (toggle && op == "maximize" && CanRestore(hwnd)) op = "restore";
+                if (IsZoomed(hwnd)) {
+                    var info = new Placement { Length = Marshal.SizeOf<Placement>() };
+                    if (GetWindowPlacement(hwnd, ref info)) {
+                        rect = info.Normal;
+                        // Normal placement uses workspace coordinates except for tool windows.
+                        if ((GetWindowLong(hwnd, -20) & 0x80) == 0) {
+                            int dx = area.Left - screen.Bounds.Left, dy = area.Top - screen.Bounds.Top;
+                            rect.Left += dx; rect.Right += dx; rect.Top += dy; rect.Bottom += dy;
+                        }
+                    }
+                }
+                before = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+            }
             var displays = Forms.Screen.AllScreens.OrderBy(d => d.Bounds.Left).ThenBy(d => d.Bounds.Top).ToList();
-            if ((op == "nextDisplay" || op == "previousDisplay") && displays.Count < 2)
-                throw new InvalidOperationException("请连接另一台扩展显示器。");
-            Tuple<uint, Rectangle> previous;
-            if (history.TryGetValue(hwnd, out previous) && previous.Item1 != pid) {
-                history.Remove(hwnd); previous = null;
+            int source = displays.FindIndex(d => d.DeviceName == screen.DeviceName);
+            if (source < 0) throw new InvalidOperationException("显示器已更改，请重新划选。");
+            var target = WindowLayout.Destination(op, before, previous, displays.Select(d => d.WorkingArea).ToArray(), source);
+            if (demo.HasValue || op == "restore" || !IsStudioWindow(hwnd)) return target;
+            var destination = Forms.Screen.FromRectangle(target);
+            var work = destination.WorkingArea;
+            return WindowLayout.FitStudioTarget(target, work, Scale(work.Left, work.Top));
+        }
+
+        internal static Rectangle PreviewTarget(IntPtr hwnd, ref string op, bool toggle, Point? demo) =>
+            WindowTarget(hwnd, ref op, toggle, demo, out _, out _);
+
+        private static void Arrange(IntPtr hwnd, string op, bool toggle)
+        {
+            if (op == "minimize" || op == "toggleTopmost") {
+                ChangeWindowState(hwnd, op);
+                return;
             }
-            if (op == "restore" && previous == null) throw new InvalidOperationException("此窗口没有还原记录。");
-            if (IsZoomed(hwnd)) {
-                ShowWindow(hwnd, 9);
-                if (!GetWindowRect(hwnd, out rect)) return;
-            }
-            var before = Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
-            var target = area;
-            int midX = area.Left + area.Width / 2, midY = area.Top + area.Height / 2;
-            switch (op) {
-                case "restore":
-                    target = previous.Item2;
-                    if (!displays.Any(d => d.WorkingArea.Contains(target.Left + 30, target.Top + 20))) target = area;
-                    break;
-                case "nextDisplay": case "previousDisplay":
-                    int source = displays.FindIndex(d => d.DeviceName == screen.DeviceName);
-                    int index = (source + displays.Count + (op == "nextDisplay" ? 1 : -1)) % displays.Count;
-                    var next = displays[index].WorkingArea;
-                    double sx = next.Width / (double)area.Width, sy = next.Height / (double)area.Height;
-                    int w = Math.Max(1, Math.Min(next.Width, (int)Math.Round(before.Width * sx)));
-                    int h = Math.Max(1, Math.Min(next.Height, (int)Math.Round(before.Height * sy)));
-                    target = new Rectangle(next.Left + Math.Max(0, Math.Min(next.Width-w, (int)((before.Left-area.Left)*sx))),
-                        next.Top + Math.Max(0, Math.Min(next.Height-h, (int)((before.Top-area.Top)*sy))), w, h);
-                    break;
-                case "center":
-                    int width = Math.Min(area.Width, before.Width), height = Math.Min(area.Height, before.Height);
-                    target = new Rectangle(area.Left + (area.Width-width)/2, area.Top+(area.Height-height)/2, width, height);
-                    break;
-                default:
-                    string lower = op.ToLowerInvariant();
-                    target = Rectangle.FromLTRB(lower.EndsWith("right") ? midX : area.Left,
-                        lower.StartsWith("bottom") ? midY : area.Top, lower.EndsWith("left") ? midX : area.Right,
-                        lower.StartsWith("top") ? midY : area.Bottom);
-                    break;
-            }
+            var target = WindowTarget(hwnd, ref op, toggle, null, out var before, out var pid);
+            if (hwnd != GetForegroundWindow()) throw new InvalidOperationException("窗口已切换，已取消此次操作。");
+            if (IsZoomed(hwnd)) ShowWindow(hwnd, 9);
             if (hwnd != GetForegroundWindow() || !SetWindowPos(hwnd, IntPtr.Zero, target.Left, target.Top,
                                                                target.Width, target.Height, 0x14))
                 throw new InvalidOperationException("该窗口不支持调整，或焦点已切换。");
+            if (op=="maximize" && GetWindowRect(hwnd,out var after))
+                maximized[hwnd]=Rectangle.FromLTRB(after.Left,after.Top,after.Right,after.Bottom);
+            else maximized.Remove(hwnd);
             if (op == "restore") history.Remove(hwnd);
-            else if (previous == null) {
-                if (history.Count >= 32) history.Remove(history.Keys.First());
+            else if (!history.TryGetValue(hwnd, out var saved) || saved.Item1 != pid) {
+                if (history.Count >= 32) {
+                    var oldest=history.Keys.First(); history.Remove(oldest); maximized.Remove(oldest);
+                }
                 history[hwnd] = Tuple.Create(pid, before);
             }
         }
@@ -376,6 +412,36 @@ namespace OrbitRing
         private readonly Stopwatch watch = new Stopwatch();
         private Overlay overlay;
         private Profile heldProfile;
+        private Task<string> selectionRead;
+        private long selectionStarted;
+        private int gesture;
+
+        // Resolve accessibility only after a real hold or flick. Ordinary modifier shortcuts never read text.
+        private Task<string> BeginSelection()
+        {
+            if (heldProject != null || !settings.tools.textSelection) return null;
+            if (selectionRead == null) {
+                selectionStarted = watch.ElapsedMilliseconds;
+                selectionRead = Native.ReadSelection(foreground) ?? Task.FromResult<string>(null);
+            }
+            return selectionRead;
+        }
+        private const int SelectionBudget = 200;
+        private string SelectedText => settings.tools.textSelection && selectionRead?.Status == TaskStatus.RanToCompletion
+            ? selectionRead.Result : null;
+
+        private static void OpenText(string source, Sector item, IntPtr original)
+        {
+            if (!item.target.StartsWith("text:") || !int.TryParse(item.target.Substring(5), out int index) ||
+                index < 0 || index >= TextOperations.Titles.Length) return;
+            Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => {
+                if (Native.GetForegroundWindow() == original && DesktopTools.Options.textSelection)
+                    DesktopTools.Guard(() => DesktopTools.TextPanel(source, (TextOperation)index));
+            }));
+        }
+        internal ProjectWheelSelection Projects;
+        internal Action<ProjectWheelSelection.Press, Sector, IntPtr> ProjectFinished;
+        private ProjectWheelSelection.Press heldProject;
         private Point origin;
         private Rectangle work;
         private double scale, clearance, factor;
@@ -409,6 +475,8 @@ namespace OrbitRing
         private readonly Stopwatch probeWatch = new Stopwatch();
         private string probeProblem;
         internal bool Diagnosing => probe != null;
+        internal string ListenerStatus => settings.paused || !timer.IsEnabled ? "已暂停" :
+            TriggerBinding.IsMouse(configured) && buttonHook == IntPtr.Zero ? "鼠标监听未连接" : "正在监听";
 
         internal void Diagnose(Action<string> result)
         {
@@ -528,6 +596,7 @@ namespace OrbitRing
             if (e.Reason != SessionSwitchReason.SessionLock && e.Reason != SessionSwitchReason.SessionUnlock) return;
             timer.Dispatcher.BeginInvoke(new Action(() => {
                 sessionLocked = e.Reason == SessionSwitchReason.SessionLock;
+                DesktopTools.ResetHistory();
                 Refresh();
             }));
         }
@@ -537,6 +606,7 @@ namespace OrbitRing
             if (e.Mode == PowerModes.StatusChange) return;
             timer.Dispatcher.BeginInvoke(new Action(() => {
                 sleeping = e.Mode == PowerModes.Suspend;
+                if (sleeping) DesktopTools.ResetHistory();
                 Refresh();
             }));
         }
@@ -546,12 +616,14 @@ namespace OrbitRing
             if (disposed) return;
             int ms = PollInterval();
             if (ms == 0 || configured != settings.trigger) {
+                DesktopTools.CancelDrag();
                 FinishProbe("监听状态已改变，请重新试按。");
                 configured = settings.trigger;
                 ReleaseButton();
                 timer.Stop();
                 ReleaseHooks();
-                held = false; heldProfile = null;
+                gesture++;
+                held = false; heldProfile = null; heldProject = null; selectionRead = null;
                 var active = overlay;
                 overlay = null;
                 active?.Complete(false);
@@ -583,27 +655,53 @@ namespace OrbitRing
             scale = Native.Scale(origin.X, origin.Y);
             clearance = Math.Min(Math.Min(origin.X - work.Left, work.Right - origin.X),
                                  Math.Min(origin.Y - work.Top, work.Bottom - origin.Y)) / scale;
-            factor = WheelMotion.SpanFactor(heldProfile.actions.Any(a => a.kind == "group"));
+            factor = WheelMotion.SpanFactor(heldProject == null && heldProfile.actions.Any(a => a.kind == "group" || WheelMenus.BuiltIn(a,settings.tools)));
         }
 
         private bool IsFlick(Point p) => fast && WheelMotion.Flick(watch.ElapsedMilliseconds,
             (p.X - origin.X) / scale, (p.Y - origin.Y) / scale, settings.size, factor, clearance, work.Contains(p));
 
-        private void ReleaseFlick(Point p)
+        internal readonly GestureTiming Timing = new GestureTiming();
+        private Stopwatch releaseTime;
+
+        private async void ReleaseFlick(Point p)
         {
+            if (Timing.Enabled) Timing.Add(0, watch.Elapsed.TotalMilliseconds);
             // No transient window, animation or hover sound when release beats the next draw.
             var aim = new Aim();
-            aim.Track(heldProfile.actions, (p.X - origin.X) / (scale * settings.size),
+            var profile = heldProfile;
+            var project = heldProject;
+            var read = BeginSelection();
+            if (read != null && !read.IsCompleted) {
+                int current = gesture;
+                await Task.WhenAny(read, Task.Delay(SelectionBudget));
+                if (disposed || current != gesture || !timer.IsEnabled || sessionLocked || sleeping || blocked() ||
+                    settings.paused || !settings.tools.textSelection || Native.GetForegroundWindow() != foreground) return;
+            }
+            var text = read?.Status == TaskStatus.RanToCompletion ? read.Result : null;
+            var presented = text != null ? DesktopTools.TextWheel() : project?.Profile.actions ?? WheelMenus.Present(profile.actions, settings.tools, Forms.Screen.AllScreens.Length > 1);
+            aim.Track(presented, (p.X - origin.X) / (scale * settings.size),
                       (p.Y - origin.Y) / (scale * settings.size), double.MaxValue, false, watch.ElapsedMilliseconds, settings.size);
-            var choice = aim.Selected(heldProfile.actions);
+            var choice = aim.Selected(presented);
+            if (choice == null && aim.Index < 0) choice = presented[Aim.Direction(p.X-origin.X,p.Y-origin.Y,presented.Count)].Primary;
+            if (settings.boundaryDegrees > 0 && GesturePractice.Blocks(settings.boundaryDegrees,
+                GesturePractice.Margin(p.X - origin.X, p.Y - origin.Y, presented.Count))) choice = null;
             audio.Play(choice == null ? SoundSlot.Cancel : SoundSlot.Confirm);
-            if (choice != null) finished(choice, foreground);
+            if (choice == null) return;
+            if (releaseTime != null) Timing.Add(2, releaseTime.Elapsed.TotalMilliseconds);
+            if (text != null) OpenText(text, choice, foreground);
+            else if (project != null) ProjectFinished(project, choice, foreground);
+            else finished(choice, foreground);
         }
 
         private void Tick(object sender, EventArgs args)
         {
             if (disposed || !timer.IsEnabled) return;
             if (Diagnosing) { ObserveProbe(); return; }
+            if (settings.tools.drag && DesktopTools.DragTick(settings, held || blocked())) {
+                gate.Reset(true); // Do not start a new hold when the mouse is released before Alt.
+                return;
+            }
             int trigger = settings.trigger;
             bool mouseMode = TriggerBinding.IsMouse(trigger);
             if (mouseMode && !held && capturedButton == 0) return;
@@ -614,7 +712,7 @@ namespace OrbitRing
             }
             if (held && interrupted && down && overlay == null && keyHook == IntPtr.Zero && mouseHook == IntPtr.Zero) return;
             if (down && !held) {
-                held = true;
+                held = true; gesture++;
                 fast = settings.quickFlick;
                 Refresh();
                 foreground = Native.GetForegroundWindow();
@@ -622,7 +720,8 @@ namespace OrbitRing
                     (mouseMode && foreground != buttonWindow);
                 if (!interrupted) {
                     string path = settings.rules.Count == 0 ? null : Native.ExecutableFor(foreground);
-                    heldProfile = settings.Resolve(path);
+                    heldProject = Projects?.Arm(settings, path);
+                    heldProfile = heldProject?.Profile ?? settings.Resolve(path);
                     interrupted = heldProfile == null;
                 }
                 if (!interrupted) {
@@ -638,6 +737,7 @@ namespace OrbitRing
                 interrupted = true;
 
             if (interrupted || !down) {
+                releaseTime = Timing.Enabled && !interrupted ? Stopwatch.StartNew() : null;
                 ReleaseHooks();
                 var active = overlay;
                 overlay = null;
@@ -645,16 +745,39 @@ namespace OrbitRing
                     var p = Forms.Cursor.Position;
                     if (IsFlick(p)) ReleaseFlick(p);
                 }
-                if (!down) { held = false; heldProfile = null; Refresh(); }
+                if (!down) { held = false; heldProfile = null; heldProject = null; selectionRead = null; Refresh(); }
                 active?.Complete(!interrupted && !down);
                 return;
             }
             if (overlay != null) { overlay.Track(); return; }
             bool flick = fast && IsFlick(Forms.Cursor.Position);
             if (!flick && watch.ElapsedMilliseconds < settings.delay) return;
-            overlay = new Overlay(heldProfile.actions, settings, false, audio, item => {
-                if (item != null) finished(item, foreground);
-            }, flick ? (Point?)origin : null);
+            var read = BeginSelection();
+            if (read != null && !read.IsCompleted && watch.ElapsedMilliseconds - selectionStarted < SelectionBudget) return;
+            var project = heldProject;
+            if (project != null && !project.Project.Current(settings)) {
+                interrupted = true;
+                DesktopTools.Notify("工作区已更改，请在托盘重新选择项目。");
+                return;
+            }
+            var front = foreground;
+            var renderTime = Timing.Enabled ? Stopwatch.StartNew() : null;
+            if (renderTime != null) Timing.Add(0, watch.Elapsed.TotalMilliseconds);
+            var text = SelectedText;
+            selectionRead = null;
+            overlay = new Overlay(text != null ? DesktopTools.TextWheel() : heldProfile.actions, settings, false, audio, item => {
+                if (item == null) return;
+                if (releaseTime != null) Timing.Add(2, releaseTime.Elapsed.TotalMilliseconds);
+                if (text != null) OpenText(text, item, front);
+                else if (project != null) ProjectFinished(project, item, front);
+                else finished(item, front);
+            }, flick ? (Point?)origin : null, front, text != null ? "划词工具" : project?.Project.Name);
+            if (renderTime != null) overlay.ContentRendered += (senderWindow, argsWindow) => {
+                if (ReferenceEquals(senderWindow, overlay) && renderTime.IsRunning) {
+                    renderTime.Stop();
+                    Timing.Add(1, renderTime.Elapsed.TotalMilliseconds);
+                }
+            };
             overlay.Show();
         }
 
@@ -673,7 +796,7 @@ namespace OrbitRing
         }
         public void Dispose()
         {
-            disposed = true;
+            disposed = true; selectionRead = null;
             SystemEvents.SessionSwitch -= SessionChanged;
             SystemEvents.PowerModeChanged -= PowerChanged;
             probeTimer.Stop(); probe = null;

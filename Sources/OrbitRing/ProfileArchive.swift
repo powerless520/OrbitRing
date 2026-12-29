@@ -37,6 +37,17 @@ struct ProfileArchive: Codable {
         var portable = source
         portable.actions = source.actions.map { normalized($0, home: home) }
         if crossPlatform {
+            // Never silently turn a private edit or OCR action into a clipboard write on another OS.
+            func portableCapture(_ item: RingAction) -> RingAction {
+                var copy = item
+                if let command = item.captureCommand, command != .copy {
+                    return RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol)
+                }
+                copy.captureCommand = nil
+                copy.children = item.children?.map(portableCapture)
+                return copy
+            }
+            portable.actions = portable.actions.map(portableCapture)
             #if canImport(OrbitCore)
             if GestureEngine.rust {
                 let archive = Self(format: "OrbitRing", version: 7, profile: portable, platform: "macOS", portable: true)
@@ -48,7 +59,7 @@ struct ProfileArchive: Codable {
         }
         let items = portable.actions + portable.actions.flatMap { $0.children ?? [] }
         let needsBrowserSupport = items.contains { $0.kind == .browser || $0.browserID != nil }
-        let version = crossPlatform || items.contains(where: { $0.kind == .unassigned }) ? 7 :
+        let version = crossPlatform || items.contains(where: { $0.kind == .unassigned || $0.kind == .search }) ? 7 :
             portable.hasWindowPlacement ? 6 :
             items.contains { $0.kind == .textTools } ? 5 :
             items.contains { $0.kind.tool != nil } ? 4 :
@@ -92,7 +103,8 @@ struct ProfileArchive: Codable {
         } else if archive.platform != nil || archive.portable != nil { throw Issue.unsupported }
         try validate(original, sharedFormat: sharedFormat)
         let items = original.actions + original.actions.flatMap { $0.children ?? [] }
-        if archive.version < 7 && items.contains(where: { $0.kind == .unassigned }) { throw Issue.unsupported }
+        if items.contains(where: { $0.kind == .scriptRef || $0.kind == .layoutRef }) { throw Issue.unsupported }
+        if archive.version < 7 && items.contains(where: { $0.kind == .unassigned || $0.kind == .search }) { throw Issue.unsupported }
         if archive.version < 6 && original.hasWindowPlacement { throw Issue.unsupported }
         if archive.version < 5 && items.contains(where: { $0.kind == .textTools }) { throw Issue.unsupported }
         if archive.version < 4 && items.contains(where: { $0.kind.tool != nil }) { throw Issue.unsupported }
@@ -181,7 +193,7 @@ struct ProfileArchive: Codable {
         let locations = ["~", "~/Desktop", "~/Downloads", "~/Documents"]
         let transferable: Bool
         switch item.kind {
-        case .screenshot, .captureClipboard, .window, .trash, .group, .unassigned:
+        case .search, .screenshot, .captureClipboard, .window, .trash, .group, .unassigned:
             transferable = true
         case .browser, .website: transferable = item.browserID == nil
         case .folder: transferable = locations.contains(item.target)
@@ -194,6 +206,11 @@ struct ProfileArchive: Codable {
         }
         var copy = item
         // Portable v7 accepts the symbol, but no Mac display mode or local thumbnail reference.
+        // Match the v7 fields emitted by the Rust and Windows exporters.
+        copy.primaryID = nil
+        copy.submenuDisabled = nil
+        copy.togglesMaximize = nil
+        copy.browserCommand = nil
         copy.iconMode = nil
         copy.customIconID = nil
         if copy.kind == .website {
@@ -204,7 +221,7 @@ struct ProfileArchive: Codable {
     }
 
     private static func normalized(_ item: RingAction, home: String) -> RingAction {
-        if item.kind == .plugin || item.kind == .scene {
+        if item.kind == .plugin || item.kind == .scene || item.kind == .scriptRef || item.kind == .layoutRef {
             return RingAction(id: item.id, kind: .unassigned, name: item.name, symbol: item.symbol)
         }
         var result = item

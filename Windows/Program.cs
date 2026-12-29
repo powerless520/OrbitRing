@@ -19,7 +19,7 @@ using Forms = System.Windows.Forms;
 
 namespace OrbitRing
 {
-    internal sealed class Program : Application
+    internal sealed partial class Program : Application
     {
         private Settings settings;
         private Studio studio;
@@ -100,6 +100,10 @@ namespace OrbitRing
                 MessageBox.Show(message, "OrbitRing · 恢复设置", MessageBoxButton.YesNo,
                     MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
             if (settings == null) return false;
+            bool needsUpgrade = !settings.searchMigrated || !settings.windowMenuMigrated;
+            WheelMenus.UpgradeDaily(settings);
+            DesktopTools.Options = settings.tools;
+            DesktopTools.terminalPath = settings.terminalPath;
             writer = new SettingsWriter(value => SettingsWriter.SaveFile(path, value), error => {
                 if (!Dispatcher.HasShutdownStarted)
                     Dispatcher.BeginInvoke(new Action(() => studio.Note("无法保存设置 · " + error.Message)));
@@ -121,8 +125,17 @@ namespace OrbitRing
             MainWindow = studio;
             sceneKeys = new SceneHotkeys(studio, settings);
             studio.Hotkeys = sceneKeys;
+            sceneKeys.Search = OpenSearch;
+            studio.PreviewKeyDown += (s, e) => {
+                if (e.OriginalSource is DesktopTools.ChordBox) return;
+                if (e.Key == System.Windows.Input.Key.K && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control) {
+                    e.Handled = true;
+                    OpenSearch(Native.GetForegroundWindow());
+                }
+            };
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("打开 OrbitRing", null, (s, e) => ShowEditor());
+            menu.Items.Add("超级搜索…", null, (s, e) => Dispatcher.BeginInvoke(new Action(() => OpenSearch(Native.GetForegroundWindow()))));
             var pause = menu.Items.Add("暂停", null, (s, e) => studio.TogglePause());
             var diagnose = menu.Items.Add("试按触发键…", null, (s, e) => {
                 if (!monitor.Diagnosing) {
@@ -136,13 +149,18 @@ namespace OrbitRing
                 monitor.Diagnose(result => {
                     sceneKeys.Diagnosing = false;
                     sceneKeys.Refresh();
+                    studio.RecordProbe(result);
                     studio.Note(result);
                     tray.ShowBalloonTip(5000, "OrbitRing · 试按结果", result, Forms.ToolTipIcon.Info);
                 });
             });
+            projectWheel = new ProjectWheelSelection(directory);
+            var projects = new Forms.ToolStripMenuItem("项目轮盘");
             var profiles = new Forms.ToolStripMenuItem("默认轮盘");
             menu.Items.Add(profiles);
+            menu.Items.Add(projects);
             menu.Opening += (s, e) => {
+                UpdateProjectMenu(projects);
                 diagnose.Text = monitor.Diagnosing ? "取消试按" : "试按触发键…";
                 pause.Text = settings.paused ? "恢复监听" : "暂停监听";
                 profiles.DropDownItems.Clear();
@@ -154,6 +172,11 @@ namespace OrbitRing
             };
             menu.Items.Add("检查更新", null, (s, e) => CheckUpdate());
             menu.Items.Add("我的场景", null, (s, e) => { ShowEditor(); studio.ShowScenes(); });
+            menu.Items.Add("脚本管理", null, (s, e) => { ShowEditor(); studio.ShowScripts(); });
+            menu.Items.Add("划词工具…", null, (s,e) => DesktopTools.Guard(() => DesktopTools.TextPanel()));
+            menu.Items.Add("效率工具", null, (s,e) => DesktopTools.Guard(DesktopTools.SettingsWindow));
+            menu.Items.Add("剪贴板历史", null, (s,e) => DesktopTools.Guard(()=>DesktopTools.ShowHistory(false)));
+            menu.Items.Add("最近截图", null, (s,e) => DesktopTools.Guard(()=>DesktopTools.ShowHistory(true)));
             menu.Items.Add("插件管理", null, (s, e) => { ShowEditor(); studio.ShowPlugins(); });
             var stopFlow = menu.Items.Add("停止工作流", null, (s, e) => studio.StopPlugin());
             menu.Opening += (s, e) => {
@@ -171,22 +194,57 @@ namespace OrbitRing
                 Visible = true
             };
             tray.DoubleClick += (s, e) => ShowEditor();
-            monitor = new Monitor(settings, audio, () => studio.Busy || Snip.Active, (item, original) => {
-                Dispatcher.BeginInvoke(new Action(() => {
-                    try {
-                        if (item.kind == "plugin") studio.RunPlugin(item.target);
-                        else if (item.kind == "scene") studio.RunScene(item.target, original);
-                        else Native.Run(item, original, settings.terminalPath);
-                    }
-                    catch (Exception error) {
-                        tray.ShowBalloonTip(2800, "OrbitRing · " + item.Label, error.Message, Forms.ToolTipIcon.Warning);
-                    }
-                }));
-            });
+            monitor = new Monitor(settings, audio, () => studio.Busy || Snip.Active || DesktopTools.SearchActive, DispatchAction) {
+                Projects = projectWheel, ProjectFinished = DispatchProject
+            };
+            studio.Timing = monitor.Timing;
+            studio.StartProbe = () => diagnose.PerformClick();
+            studio.Probing = () => monitor.Diagnosing;
+            studio.ListenerStatus = () => monitor.ListenerStatus;
             ShowEditor();
+            DesktopTools.Save = Save;
+            DesktopTools.Notify = message => tray.ShowBalloonTip(2500,"OrbitRing",message,Forms.ToolTipIcon.Info);
+            ProjectWindows.Start(settings, () => !studio.PluginRunning && !studio.Exiting);
+            DesktopLayouts.Start(directory, () => !settings.paused && !studio.PluginRunning && !studio.Exiting && !studio.SceneBlocked && !Snip.Active);
+            Exit += (_, e) => DesktopLayouts.Cancel();
+            DesktopTools.Init(studio,settings.tools);
             sceneKeys.Attach();
+            if (needsUpgrade) Save();
             RefreshBridge();
             return true;
+        }
+
+        private void OpenSearch(IntPtr original) => OpenSearch(original, "all");
+
+        private void OpenSearch(IntPtr original, string scope)
+        {
+            if (studio.SceneBlocked || studio.PluginRunning || Snip.Active || sceneKeys.Diagnosing || studio.Exiting) return;
+            var profile = settings.Resolve(Native.ExecutableFor(original));
+            DesktopTools.Guard(() => DesktopTools.Search(settings, profile, scope ?? "all", item => DispatchAction(item, original),
+                page => { ShowEditor(); studio.SearchPage(page); }, original));
+        }
+
+        private void DispatchAction(Sector item, IntPtr original)
+        {
+            Dispatcher.BeginInvoke(new Action(async () => {
+                try {
+                    if (item.kind == "search") OpenSearch(original, item.searchScope);
+                    else if (item.kind == "layoutRef") DesktopLayouts.Run(item.target);
+                    else if (item.kind == "plugin") studio.RunPlugin(item.target, original);
+                    else if (item.kind == LocalScript.Reference) studio.RunScript(item.target, original: original);
+                    else if (item.kind == "scene") studio.RunScene(item.target, original);
+                    else if (item.kind == "shortcut") {
+                        if (!Chord.Valid(item.target)) throw new InvalidOperationException("请先录制组合键。");
+                        DesktopTools.Send(original, item.target, requireFocus: true);
+                    }
+                    else if (item.kind == "utility") DesktopTools.Run(item, original);
+                    else if (!await Native.Run(item, original, settings.terminalPath))
+                        DesktopTools.Notify("已请求打开「" + item.Label + "」，未确认窗口切到前台。");
+                }
+                catch (Exception error) {
+                    tray.ShowBalloonTip(2800, "OrbitRing · " + item.Label, error.Message, Forms.ToolTipIcon.Warning);
+                }
+            }));
         }
 
         private void ShowEditor()
@@ -196,6 +254,7 @@ namespace OrbitRing
 
         private void Save()
         {
+            DesktopTools.terminalPath = settings.terminalPath;
             monitor?.Refresh();
             sceneKeys?.Refresh();
             int delay = writer.Mark(saveClock.ElapsedMilliseconds);
@@ -250,6 +309,9 @@ namespace OrbitRing
                     (RustCore.InPlace ? "ref" : "value") != expectedStep)
                     throw new InvalidDataException("Unexpected gesture ABI path");
                 var config = new Settings();
+                WheelMenus.UpgradeDaily(config);
+                if (config.Active.actions.Count != 6 || config.Active.actions[3].kind != "search")
+                    throw new InvalidDataException("Missing daily search sector");
                 var sample = Profile.Default();
                 sample.name = "开发 👩‍💻";
                 sample.actions[0] = new Sector("application", "本机", @"C:\Program Files\Example.exe");
@@ -263,18 +325,19 @@ namespace OrbitRing
                     throw new InvalidDataException("Gesture smoke test failed");
                 var silent = new CuePlayer(config, null);
                 var test = new Studio(config, silent, () => {}, () => {});
+                MainWindow = test;
                 test.Loaded += (s, e) => Dispatcher.BeginInvoke(new Action(async () => {
                     try {
                         test.UpdateLayout();
                         Snapshot(test, "windows-preview.png");
                         var original = config.Active.actions[0];
                         ClickEditorButton(test, "复制分区");
-                        if (config.Active.actions.Count != 6 || config.Active.actions[1].id == original.id ||
+                        if (config.Active.actions.Count != 7 || config.Active.actions[1].id == original.id ||
                             config.Active.actions[1].kind != original.kind)
                             throw new InvalidDataException("Editor duplication failed");
                         var copyID = config.Active.actions[1].id;
                         ClickEditorButton(test, "撤销");
-                        if (config.Active.actions.Count != 5) throw new InvalidDataException("Editor undo failed");
+                        if (config.Active.actions.Count != 6) throw new InvalidDataException("Editor undo failed");
                         ClickEditorButton(test, "重做");
                         if (config.Active.actions[1].id != copyID) throw new InvalidDataException("Editor redo failed");
                         test.UpdateLayout();
@@ -316,6 +379,15 @@ namespace OrbitRing
                                 throw new InvalidDataException("Invalid browser registration");
                         }
                         var handle = new System.Windows.Interop.WindowInteropHelper(test).Handle;
+                        if (!Native.IsStudioWindow(handle) || Native.IsStudioWindow(IntPtr.Zero))
+                            throw new InvalidDataException("Studio window identity check failed");
+                        var auxiliary = new Window { Owner = test, ShowActivated = false };
+                        try {
+                            var other = new System.Windows.Interop.WindowInteropHelper(auxiliary).EnsureHandle();
+                            if (Native.IsStudioWindow(other)) throw new InvalidDataException("Auxiliary window accepted");
+                            test.IsEnabled = false;
+                            if (Native.IsStudioWindow(handle)) throw new InvalidDataException("Disabled editor accepted");
+                        } finally { test.IsEnabled = true; auxiliary.Close(); }
                         var own = Native.ExecutableFor(handle);
                         if (own == null || !File.Exists(own)) throw new InvalidDataException("Cannot resolve test window");
                         if (Native.FindApplicationWindow(own) == IntPtr.Zero ||
@@ -391,6 +463,18 @@ namespace OrbitRing
                         ClickEditorButton(sceneEditor, "＋ 添加步骤");
                         if (scene.recipe.steps.Count != 3) throw new InvalidDataException("Scene draft leaked");
                         sceneEditor.Close();
+                        var longScene = new Scene { recipe = new SceneRecipe { name = "九步测试" } };
+                        for (int i = 0; i < 8; i++) longScene.recipe.steps.Add(WorkflowDraft.NewStep("browser"));
+                        var extended = test.SceneWindow(longScene);
+                        extended.Show();
+                        ClickEditorButton(extended, "插入");
+                        ClickEditorButton(extended, "复制");
+                        ClickEditorButton(extended, "停用");
+                        if (longScene.recipe.steps.Count != 10 || !longScene.recipe.steps[0].disabled ||
+                            longScene.recipe.steps[1].disabled || longScene.Plan(_ => true).Count != 9)
+                            throw new InvalidDataException("Long scene editing failed");
+                        Snapshot(extended, "windows-scene-long.png");
+                        extended.Close();
                         config.scenes.Add(scene);
                         test.ShowScenes();
                         ClickEditorButton(test, "AI 助手");
@@ -420,6 +504,10 @@ namespace OrbitRing
                             throw new InvalidDataException("Imported scene did not save with safe defaults");
                         Snapshot(test, "windows-scene-detail.png");
                         await CheckSceneInteractions(test, config);
+                        await CheckScriptLibrary(test, config);
+                        CheckFailureDialog(test);
+                        CheckWindowEditor(test, config);
+                        MarkupWindow.CheckEditing();
                         var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
                         var nested = Profile.Default().actions;
@@ -441,11 +529,68 @@ namespace OrbitRing
             } catch (Exception ex) { File.WriteAllText("smoke-error.txt", ex.ToString()); return 1; }
         }
 
+        private static void CheckWindowEditor(Studio test, Settings config)
+        {
+            var original = config.DefaultProfile;
+            test.ShowPreferences();
+            ClickEditorButton(test, "窗口管理");
+            ClickEditorButton(test, "新建窗口管理轮盘");
+            if (config.DefaultProfile != original || config.Active.actions.Count != 8)
+                throw new InvalidDataException("Window preset replaced the default");
+            Snapshot(test, "windows-layouts.png");
+            var tile = FindEditorControl<System.Windows.Controls.Button>(test,
+                b => System.Windows.Automation.AutomationProperties.GetName(b) == "右下角");
+            if (tile == null) throw new InvalidDataException("Missing window grid");
+            tile.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            if (config.Active.actions[0].placement != "bottomRight") throw new InvalidDataException("Window picker failed");
+            ClickEditorButton(test, "撤销");
+            if (config.Active.actions[0].placement != "maximize") throw new InvalidDataException("Layout undo failed");
+            var foreground = Native.GetForegroundWindow();
+            ClickEditorButton(test, "试用布局");
+            var guide = Current.Windows.OfType<WindowGuide>().Single();
+            guide.UpdateLayout();
+            if (!guide.IsVisible || guide.ShowActivated || guide.IsHitTestVisible || Native.GetForegroundWindow() != foreground)
+                throw new InvalidDataException("Layout preview captured focus");
+            foreach (var state in new[] { "minimize", "toggleTopmost" }) {
+                var option = config.Active.actions[4].children.Single(c => c.placement == state);
+                guide.Update(option);
+                guide.UpdateLayout();
+                if (!guide.IsVisible || guide.ActualHeight > 100 || Native.GetForegroundWindow() != foreground)
+                    throw new InvalidDataException("State preview should only show a passive caption");
+            }
+            guide.Update(config.Active.actions[2]);
+            guide.UpdateLayout();
+            if (guide.ActualWidth < 100 || guide.ActualHeight < 100) throw new InvalidDataException("Empty window guide");
+            guide.Update(null);
+            if (guide.IsVisible) throw new InvalidDataException("Preview did not hide");
+            test.Render();
+            if (Current.Windows.OfType<WindowGuide>().Any()) throw new InvalidDataException("Preview leaked");
+
+            // Drive the same hit testing as the mouse without moving the user's cursor.
+            config.tools.noWindowPreview = true;
+            var overlay = new Overlay(config.Active.actions, config, true, new CuePlayer(config, null), _ => {});
+            overlay.Show();
+            overlay.UpdateLayout();
+            var dial = (Dial)overlay.Content;
+            void AimAt(double dx) {
+                var point = dial.PointToScreen(new Point(dial.ActualWidth / 2 + dx * dial.Diameter, dial.ActualHeight / 2));
+                overlay.TrackAt(new System.Drawing.Point((int)point.X, (int)point.Y));
+            }
+            AimAt(-.34);
+            if (!Current.Windows.OfType<WindowGuide>().Any(g => g.IsVisible)) AimAt(.34);
+            var trial = Current.Windows.OfType<WindowGuide>().Single(g => g.IsVisible);
+            AimAt(0);
+            if (trial.IsVisible) throw new InvalidDataException("Returning to hub left a preview");
+            overlay.Complete(false);
+            if (Current.Windows.OfType<WindowGuide>().Any()) throw new InvalidDataException("Wheel leaked a guide");
+            config.tools.noWindowPreview = false;
+        }
+
         private async Task CheckSceneInteractions(Studio test, Settings config)
         {
             // Exercise the real editor and workflow scheduler without launching other apps.
             var calls = new System.Collections.Generic.List<string>();
-            test.DispatchSceneStep = (step, _, __, reuse, token) => {
+            test.DispatchSceneStep = (step, _, __, reuse, concurrent, token) => {
                 calls.Add(step.kind);
                 return Task.FromResult(true);
             };
@@ -480,13 +625,27 @@ namespace OrbitRing
             if (config.scenes.Count != 3 || config.scenes[2].recipe.name != config.scenes[1].recipe.name + " (2)")
                 throw new InvalidDataException("Link import did not save a separate copy");
             ClickEditorButton(test, "从模板开始");
-            Edit("使用模板", dialog => {
+            // Answer only the native prompt. Keep the real preview button and WPF editor in the test.
+            var template = SceneRecipe.Templates()[0];
+            int previews = 0;
+            test.ShowTemplatePreview = (owner, text, title, buttons) => {
+                if (owner != test || title != template.name || buttons != MessageBoxButton.OKCancel ||
+                    !text.Contains(SceneTools.Guidance(template)) || template.steps.Any(step => !text.Contains(step.Summary)))
+                    throw new InvalidDataException("Incomplete scene template preview");
+                return ++previews == 1 ? MessageBoxResult.Cancel : MessageBoxResult.OK;
+            };
+            ClickEditorButton(test, "预览模板");
+            if (previews != 1 || config.scenes.Count != 3)
+                throw new InvalidDataException("Cancelling template preview changed the model");
+            Edit("预览模板", dialog => {
                 ClickEditorButton(dialog, "＋ 添加步骤");
                 ClickEditorButton(dialog, "取消");
             });
-            Edit("使用模板", dialog => ClickEditorButton(dialog, "保存场景"));
+            if (previews != 2 || config.scenes.Count != 3)
+                throw new InvalidDataException("Cancelling template editing changed the model");
+            Edit("预览模板", dialog => ClickEditorButton(dialog, "保存场景"));
             var dev = config.scenes.Last();
-            if (dev.recipe.name != "开始开发 (2)" || dev.recipe.steps.Count != 3)
+            if (previews != 3 || config.scenes.Count != 4 || dev.recipe.name != "开始开发 (2)" || dev.recipe.steps.Count != 3)
                 throw new InvalidDataException("Cancelled draft leaked or duplicate template was rejected");
             config.scenes[0].shortcut = 1;
             Edit("编辑", dialog => {
@@ -562,11 +721,15 @@ namespace OrbitRing
             Edit("编辑", dialog => {
                 var reuse = FindEditorControl<System.Windows.Controls.CheckBox>(dialog, b => b.IsVisible);
                 if (reuse?.IsChecked != true) throw new InvalidDataException("Missing application reuse option");
+                var modes = FindEditorControl<System.Windows.Controls.ComboBox>(dialog, b => b.Items.Contains("混合"));
+                if (modes?.SelectedIndex != 0) throw new InvalidDataException("Missing serial default");
+                modes.SelectedIndex = (int)SceneMode.Mixed;
                 Snapshot(dialog, "windows-scene-app.png");
                 reuse.IsChecked = false;
                 ClickEditorButton(dialog, "保存场景");
             });
             if (config.scenes.Last().reuseApps) throw new InvalidDataException("Window reuse choice was lost");
+            if (config.scenes.Last().executionMode != SceneMode.Mixed) throw new InvalidDataException("Scene mode was lost");
             ClickEditorButton(test, "运行场景");
             await Finish();
             if (string.Join(",", calls) != "application,folder,terminal,website") throw new InvalidDataException("Bound scene did not run");
@@ -586,6 +749,102 @@ namespace OrbitRing
             test.UpdateLayout();
             if (FindEditorControl<System.Windows.Controls.Button>(test, b => b.Content as string == "撤销上次导入") == null)
                 throw new InvalidDataException("Missing wheel import undo");
+        }
+
+        private static void CheckFailureDialog(Studio test)
+        {
+            const string diagnostic = "C:\\示例\\07-模拟失败.ps1 : 模拟错误：工作环境检查未通过\n    + CategoryInfo : WriteError";
+            var error = new ScriptExitException(1, 2288, "", diagnostic, "脚本退出码 1 · 2288 毫秒\n" + diagnostic);
+            var step = new PluginStep { kind = LocalScript.Reference, failure = FailureMode.Ask };
+            var sample = new StepFailure(2, step, "07-模拟失败（预期退出码1）", error, 2290, 1);
+            var choice = FailureChoice.Stop;
+            var dialog = Studio.FailureWindow(test, sample, true, value => choice = value);
+            dialog.Show();
+            Snapshot(dialog, "windows-scene-failure.png");
+            var details = FindEditorControl<System.Windows.Controls.Expander>(dialog, _ => true);
+            if (details == null || details.IsExpanded) throw new InvalidDataException("Expected collapsed diagnostics");
+            details.IsExpanded = true;
+            Snapshot(dialog, "windows-scene-failure-expanded.png");
+            ClickEditorButton(dialog, "跳过并继续");
+            if (choice != FailureChoice.Skip) throw new InvalidDataException("Failure decision lost");
+        }
+
+        private async Task CheckScriptLibrary(Studio test, Settings config)
+        {
+            ClickEditorButton(test, "脚本管理");
+            Snapshot(test, "windows-scripts-empty.png");
+            Exception failure = null;
+            _ = Dispatcher.BeginInvoke(new Action(() => {
+                var dialog = test.OwnedWindows.Cast<Window>().FirstOrDefault(w => w.Title == "新建脚本");
+                try {
+                    if (dialog == null) throw new InvalidDataException("Missing script editor");
+                    Snapshot(dialog, "windows-script-editor.png");
+                    ClickEditorButton(dialog, "保存脚本");
+                } catch (Exception e) { failure = e; }
+                finally { if (dialog?.IsVisible == true) dialog.Close(); }
+            }), DispatcherPriority.ApplicationIdle);
+            ClickEditorButton(test, "打开示例");
+            if (failure != null) throw failure;
+            var script = config.scripts.Single();
+            Snapshot(test, "windows-scripts.png");
+            ClickEditorButton(test, "轮盘编辑");
+            test.UpdateLayout();
+            var actions = FindEditorControl<System.Windows.Controls.ComboBox>(test, b => b.Items.Contains("运行脚本"));
+            actions.SelectedItem = "运行脚本";
+            test.UpdateLayout();
+            var binding = FindEditorControl<System.Windows.Controls.ComboBox>(test, b => b.Items.Contains(script.name));
+            binding.SelectedItem = script.name;
+            if (!config.Active.All.Any(s => s.kind == LocalScript.Reference && s.target == script.id))
+                throw new InvalidDataException("Missing wheel script binding");
+            Snapshot(test, "windows-script-wheel.png");
+            var scene = new Scene { recipe = SceneRecipe.Templates()[1] };
+            var editor = test.SceneWindow(scene);
+            editor.Show(); editor.UpdateLayout();
+            var kinds = FindEditorControl<System.Windows.Controls.ComboBox>(editor, b => b.Items.Contains("运行脚本"));
+            kinds.SelectedItem = "运行脚本";
+            editor.UpdateLayout();
+            var pick = FindEditorControl<System.Windows.Controls.ComboBox>(editor, b => b.Items.Contains(script.name));
+            pick.SelectedItem = script.name;
+            var policy = FindEditorControl<System.Windows.Controls.ComboBox>(editor, b => b.Items.Contains("失败时询问"));
+            policy.SelectedItem = "失败时询问";
+            if (scene.recipe.steps[0].failure != FailureMode.Ask) throw new InvalidDataException("Missing failure policy");
+            Snapshot(editor, "windows-scene-script.png");
+            Exception graphError = null;
+            _ = Dispatcher.BeginInvoke(new Action(() => {
+                var graph = editor.OwnedWindows.Cast<Window>().FirstOrDefault(w => w.Title.StartsWith("流程图"));
+                try {
+                    if (graph == null) throw new InvalidDataException("No graph editor");
+                    graph.UpdateLayout();
+                    var source = FindEditorControl<System.Windows.Controls.ComboBox>(graph, b => b.Items.Contains("第 1 步"));
+                    source.SelectedIndex = 1;
+                    Snapshot(graph, "windows-dependencies.png");
+                    ClickEditorButton(graph, "取消");
+                } catch (Exception ex) { graphError = ex; }
+                finally { if (graph?.IsVisible == true) graph.Close(); }
+            }), DispatcherPriority.ApplicationIdle);
+            ClickEditorButton(editor, "流程图");
+            if (graphError != null) throw graphError;
+            editor.Close();
+            if (scene.recipe.steps[0].value != script.id) throw new InvalidDataException("Script selection lost");
+            scene.recipe.steps.Reverse();
+            scene.recipe.steps[0] = WorkflowDraft.NewStep("folder", "~");
+            config.scenes.Add(scene);
+            test.ShowScripts(script.id);
+            bool prompted = false, opened = false;
+            test.DispatchSceneStep = (_, _, _, _, _, _) => { opened = true; return Task.FromResult(true); };
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+            timer.Tick += (_, _) => {
+                var dialog = test.OwnedWindows.Cast<Window>().FirstOrDefault(w => w.Title == "确认本次脚本执行");
+                if (dialog == null) return;
+                prompted = true;
+                dialog.Close();
+            };
+            timer.Start();
+            try {
+                test.RunScene(scene.id, IntPtr.Zero);
+                for (int i = 0; i < 150 && test.PluginRunning; i++) await Task.Delay(15);
+                if (!prompted || opened || test.PluginRunning) throw new InvalidDataException("Script confirmation must precede all actions");
+            } finally { timer.Stop(); }
         }
 
         private static T FindEditorControl<T>(DependencyObject root, Func<T, bool> match) where T : UIElement

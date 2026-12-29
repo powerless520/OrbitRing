@@ -14,12 +14,15 @@ enum WorkflowExecution {
         return ["com.microsoft.vscode", "com.microsoft.vscodeinsiders", "com.todesktop.230313mzl4w4u92"].contains(id)
     }
 
-    static func run(_ draft: WorkflowDraft, only: Int?, app: URL?, check: Bool, runner: ActionRunner,
-                    progress: (String) -> Void) async throws -> String {
+    static func run(_ draft: WorkflowDraft, only: Int?, app: URL?, check: Bool,
+                    open: (RingAction) async throws -> Void,
+                    onCompleted: () -> Void = {}, progress: (String) -> Void) async throws -> String {
         let steps = draft.current.steps
-        let indices = only.map { [$0] } ?? Array(steps.indices)
+        let indices = only.map { [$0] } ?? steps.indices.filter { steps[$0].enabled }
+        guard !indices.isEmpty else { throw PluginManifest.Issue.command }
+        try LocalStep.validate(steps)
         if only == nil {
-            guard (1...8).contains(steps.count) else { throw PluginManifest.Issue.command }
+            guard (1...32).contains(steps.count) else { throw PluginManifest.Issue.command }
         }
         var plan: [InstalledPlugin.Operation] = []
         var scripts: [Int: WorkflowScript] = [:]
@@ -32,15 +35,16 @@ enum WorkflowExecution {
             errors.append("第 \(i + 1) 步 · " + message)
         }
         if only == nil {
-            if steps.last?.kind == .wait { problem(steps.count - 1, "最后一步不能等待。") }
-            if draft.total > 5000, let i = steps.lastIndex(where: { $0.kind == .wait }) {
-                problem(i, "累计等待不能超过 5 秒。")
+            if let last = indices.last, steps[last].kind == .wait { problem(last, "最后一步不能等待。") }
+            if draft.total > 120000, let i = steps.lastIndex(where: { $0.kind == .wait }) {
+                problem(i, "累计等待不能超过 120 秒。")
             }
         }
         for i in indices {
             try Task.checkCancellation()
             guard steps.indices.contains(i) else { throw PluginManifest.Issue.step }
             let original = steps[i]
+            if !original.enabled { throw WorkflowFailure("该步骤已停用。") }
             if original.usesProject || original.isScript {
                 let path = draft.project ?? (original.isScript ? NSHomeDirectory() : "")
                 if path.hasPrefix("/"), path == path.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -57,7 +61,7 @@ enum WorkflowExecution {
                     }
                     guard let url = directories[i] else { continue }
                     if step.isScript {
-                        scripts[i] = try WorkflowScript(step, directory: url)
+                        scripts[i] = try WorkflowScript(step, directory: url, name: draft.current.name)
                     } else if !step.isApp {
                         operation = .open(step.kind == .projectFolder ? .folder : .terminal, url.path)
                     }
@@ -77,7 +81,7 @@ enum WorkflowExecution {
                         if kind == .browser || kind == .website { _ = try await BrowserCatalog.resolve(action) }
                     }
                 case .local(let step):
-                    target += " · " + (step.isApp ? step.value : "zsh") + " · " + (directories[i]?.path ?? "")
+                    target += " · " + (step.isApp ? step.value : scripts[i]?.executable ?? "zsh") + " · " + (directories[i]?.path ?? "")
                 case .delay(let ms): target += " \(ms) 毫秒"
                 }
                 plan.append(operation)
@@ -87,7 +91,12 @@ enum WorkflowExecution {
         try Task.checkCancellation()
         guard errors.isEmpty else { throw WorkflowIssue(message: "未执行任何步骤。\n" + errors.joined(separator: "\n"), steps: broken, canRetry: false) }
         if check { return "本机检查通过，未执行任何步骤。\n" + targets.joined(separator: "\n") }
+        for index in scripts.keys.sorted() {
+            scripts[index]?.policy = only == nil ? AutomationRun.describe(steps[index]) : "单步试运行"
+            try scripts[index]?.collect()
+        }
         try WorkflowScript.confirm(scripts)
+        let flow = AutomationRun()
         var states = Array(repeating: "待执行", count: plan.count)
         var outputs: [String] = []
         func summary() -> String {
@@ -95,25 +104,34 @@ enum WorkflowExecution {
         }
         var current = 0
         do {
-            try await PluginLibrary.execute(plan, startingAt: only ?? 0, local: { offset in
-                let index = indices[offset]
-                if let script = scripts[index] {
-                    let result = try await script.run()
-                    outputs.append("第 \(index + 1) 步 · " + result)
-                    states[offset] = "已完成"
-                } else if case .local(let step) = plan[offset], step.isApp, let url = directories[index] {
-                    try await NSWorkspace.shared.open([url], withApplicationAt: URL(fileURLWithPath: step.value),
-                                                      configuration: NSWorkspace.OpenConfiguration())
-                    states[offset] = "已发送"
-                } else { throw PluginManifest.Issue.step }
-            }, onStep: { offset in
+            for offset in plan.indices {
                 current = offset
-                if offset > 0, case .delay = plan[offset - 1] { states[offset - 1] = "已完成" }
+                let index = indices[offset]
                 states[offset] = "执行中"
                 progress(summary())
-            }) { action in
-                try await runner.open(action)
-                states[current] = "已发送"
+                var step = steps[index]
+                if only != nil { step.rule = nil }
+                let done = try await flow.perform(step, at: index, name: step.title) { input in
+                    var value = ""
+                    try await PluginLibrary.execute([plan[offset]], startingAt: index, local: { _ in
+                        if let script = scripts[index] {
+                            let result = try await script.execute(upstream: input)
+                            value = result.output
+                            outputs.append("第 \(index + 1) 步 · " + result.report)
+                            states[offset] = "已完成"
+                        } else if case .local(let step) = plan[offset], step.isApp, let url = directories[index] {
+                            try await NSWorkspace.shared.open([url], withApplicationAt: URL(fileURLWithPath: step.value),
+                                                              configuration: NSWorkspace.OpenConfiguration())
+                            states[offset] = "已发送"
+                        } else { throw PluginManifest.Issue.step }
+                    }) { action in
+                        try await open(action)
+                        states[offset] = "已发送"
+                    }
+                    return value
+                }
+                if !done { states[offset] = "已跳过" }
+                else if case .delay = plan[offset] { states[offset] = "已完成" }
             }
         } catch {
             if states[current] == "执行中" { states[current] = error is CancellationError ? "已取消" : "失败" }
@@ -124,6 +142,8 @@ enum WorkflowExecution {
                                 steps: [indices[current]], canRetry: true)
         }
         if case .delay = plan[current] { states[current] = "已完成" }
+        try Task.checkCancellation()
+        if only == nil && flow.skipped.isEmpty { onCompleted() }
         return ([summary()] + outputs).joined(separator: "\n\n")
     }
 }

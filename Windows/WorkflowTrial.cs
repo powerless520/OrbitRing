@@ -7,12 +7,12 @@ namespace OrbitRing
 {
     internal sealed partial class Studio
     {
-        private void Trial(Window owner, WorkflowDraft draft)
+        private void Trial(Window owner, WorkflowDraft draft, int start = 0)
         {
             var dialog = Dialog("逐步试运行");
             dialog.Owner = owner;
             var panel = (StackPanel)dialog.Content;
-            int index = 0, completed = 0;
+            int index = start, completed = 0;
             bool working = false;
             string localApp = null;
             dialog.Closing += (s, e) => { if (working) { StopPlugin(); e.Cancel = true; } };
@@ -20,6 +20,7 @@ namespace OrbitRing
             draw = () => {
                 panel.Children.Clear();
                 var steps = draft.Current.steps;
+                while (index < steps.Count && steps[index].disabled) index++;
                 panel.Children.Add(Label(draft.Current.name + "   ·   已完成 " + completed + " / " + steps.Count, 18, Paint.Dark, true));
                 if (index == steps.Count) {
                     panel.Children.Add(Gap(Body("试运行结束。已跳过 " + (index - completed) + " 步，未保存或安装插件。", 14), 20));

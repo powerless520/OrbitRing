@@ -64,6 +64,11 @@ struct ProfilesView: View {
                         } catch { self.error = error.localizedDescription }
                     }.help("链接会保留网址和名称，请勿分享敏感内容")
                 }.buttonStyle(.link)
+                HStack {
+                    Button("导入场景包…") { scenePack(exporting: false) }
+                    Spacer()
+                    Button("导出场景包…") { scenePack(exporting: true) }
+                }.buttonStyle(.link)
                 UndoImportButton(model: model)
                 Button("用 AI 助手设计轮盘") {
                     model.assistant.task = .wheel
@@ -123,6 +128,64 @@ struct ProfilesView: View {
         .alert("无法完成操作", isPresented: Binding(get: { error != nil }, set: { _ in error = nil })) {
             Button("好") { error = nil }
         } message: { Text(error ?? "") }
+    }
+
+    private func scenePack(exporting: Bool) {
+        do {
+            let before = model.config
+            let data: Data
+            if exporting {
+                data = try ScenePack.export(model.editingProfile, config: before, plugins: model.plugins.installed)
+            } else {
+                let open = NSOpenPanel()
+                open.allowedContentTypes = [.json]
+                open.prompt = "预览场景包"
+                guard open.runModal() == .OK, let url = open.url else { return }
+                let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+                guard info.isRegularFile == true, (info.fileSize ?? 0) <= ScenePack.limit else { throw ScenePack.Issue() }
+                let file = try FileHandle(forReadingFrom: url)
+                defer { try? file.close() }
+                data = try file.read(upToCount: ScenePack.limit + 1) ?? Data()
+            }
+            var context = before
+            if exporting { context.profiles = []; context.scenes = [] }
+            let draft = try ScenePack.preview(data, config: context, installed: exporting ? [] : model.plugins.installed)
+            let alert = NSAlert()
+            alert.messageText = exporting ? "导出场景包 · 请检查名称和内网网址" : "导入场景包 · 新建独立副本"
+            alert.informativeText = exporting ?
+                "包含轮盘引用的可移植场景和工作流，项目只保留步骤。跳过本机脚本、绑定、文本模板和含查询或片段的网址，相关分区可能变为待配置。" :
+                "不会自动运行或替换默认轮盘。请在「我的场景」绑定应用，项目工作流需在「插件管理」重新绑定并启用。导入后可整体撤销。"
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 470, height: 300))
+            scroll.hasVerticalScroller = true
+            let view = NSTextView(frame: NSRect(origin: .zero, size: scroll.contentSize))
+            view.autoresizingMask = [.width]
+            view.isVerticallyResizable = true
+            view.textContainer?.widthTracksTextView = true
+            view.font = .systemFont(ofSize: 13)
+            view.isEditable = false
+            view.string = draft.summary
+            scroll.documentView = view
+            alert.accessoryView = scroll
+            if !exporting {
+                alert.showsSuppressionButton = true
+                alert.suppressionButton?.title = "同时应用包内主题到全部轮盘"
+                alert.suppressionButton?.state = .off
+            }
+            alert.addButton(withTitle: exporting ? "选择保存位置…" : "导入副本")
+            alert.addButton(withTitle: "取消")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            if exporting {
+                let save = NSSavePanel()
+                save.allowedContentTypes = [.json]
+                save.nameFieldStringValue = "OrbitRing-pack.json"
+                guard save.runModal() == .OK, let url = save.url else { return }
+                try data.write(to: url, options: .atomic)
+                model.showToast("场景包已导出")
+            } else {
+                try model.importPack(draft, before: before, applyTheme: alert.suppressionButton?.state == .on)
+                model.showToast("已导入轮盘与 \(draft.scenes.count) 个场景，可撤销")
+            }
+        } catch { self.error = error.localizedDescription }
     }
 
     private func importLayout() {

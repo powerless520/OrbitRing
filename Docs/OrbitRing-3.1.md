@@ -4,15 +4,20 @@
 
 ## 换机后从这里开始
 
+本轮开发和换机实测使用 `dev` 分支。Windows 版已在本机编译并验证。Mac 的脚本库、流程图、执行模式和参数表单已接入源码，仍需在 macOS 14 或更高版本执行原生验证。
+
+在 Mac 上先运行 `swift test`，再执行 `ORBITRING_BUILD_RUST=1 ./build.sh`。验证原有场景和快捷键可用，脚本运行前能取消，访达无授权时仍能手选文件。可用「工作目录检查」和「显示上游结果」连接两个步骤，检查带空格和中文的目录名。确认含脚本和流程规则的场景不能导出。
+
 已有仓库时先检查 `git status`，保留另一台电脑上的本地改动。在干净的工作区执行：
 
 ```sh
-git switch master
-git pull --ff-only origin master
+git fetch origin dev
+git switch dev
+git pull --ff-only origin dev
 git log -2 --oneline
 ```
 
-新电脑可直接执行 `git clone -b master https://github.com/powerless520/OrbitRing.git`。个人设置和本机应用绑定不随 Git 迁移。Windows 本机配置在 `%LOCALAPPDATA%\OrbitRing\settings.json`，升级或回退前备份整个设置目录。旧版无法识别 3.0 的场景分区。
+新电脑可直接执行 `git clone -b dev https://github.com/powerless520/OrbitRing.git`。个人设置和本机应用绑定不随 Git 迁移。Windows 本机配置在 `%LOCALAPPDATA%\OrbitRing\settings.json`，升级或回退前备份整个设置目录。旧版无法识别 3.0 的场景分区。
 
 Windows 桌面项目使用 .NET 8 SDK 和 .NET Framework 4.8 引用程序集。在仓库根目录按需执行：
 
@@ -26,7 +31,7 @@ dotnet build Windows/OrbitRing.csproj -c Release -p:OrbitRust=true -o win-rust
 
 ## 已完成的 Windows 3.0 预览版
 
-- [场景模型](../Windows/Scenes.cs)、[编辑器](../Windows/SceneEditor.cs) 和 [运行入口](../Windows/SceneView.cs) 支持五套模板、轮盘分区、独立快捷键及多步启动。另有 [10 个可导入示例](../Windows/Examples/Scenes/)。场景目前最多 8 步，等待合计最多 5 秒。
+- [场景模型](../Windows/Scenes.cs)、[编辑器](../Windows/SceneEditor.cs) 和 [运行入口](../Windows/SceneView.cs) 支持五套模板、轮盘分区、独立快捷键及多步启动。另有 [10 个可导入示例](../Windows/Examples/Scenes/)。场景和工作流各支持 32 步，单步等待上限 30 秒，累计等待上限 120 秒。
 - [AI 助手](../Windows/AssistantView.cs) 支持点选用途、工具和优先项，生成提示词交给外部 AI。外部客户端决定是否能显示可点击的问题。用户复制结果后在 OrbitRing 点击「粘贴并预览」，确认后保存。
 - [场景快捷键](../Windows/SceneHotkeys.cs) 支持 Ctrl+Alt+1 至 9。文本默认手动复制，可在本机选择完成后复制，或[预填末步新进程的空白编辑框](../Windows/ScenePrefill.cs)。预填依赖 Windows UI Automation，不按回车。
 - 保留左 Alt 长按重复事件修复、已有浏览器窗口激活和最小化恢复、资源管理器当前选项卡目录、Git Bash 优先及自定义终端。

@@ -6,7 +6,7 @@ import OrbitCore
 enum CoreConfig {
     enum Operation: UInt32 {
         case importMac = 2, exportPortable, uniqueName, readPlugin, encodePlugin, planCommand
-        case readScene = 8, encodeScene, sceneName
+        case readScene = 8, encodeScene, sceneName, searchRank, planScene
     }
 
     // Older ABI v4 archives do not implement scene operations. Probe once with
@@ -14,12 +14,15 @@ enum CoreConfig {
     static let supportsScenes = GestureEngine.rust &&
         (try? transform(.sceneName, Data(#"["A","a"]"#.utf8))) == Data("A (2)".utf8)
 
+    static let supportsPlan = supportsScenes &&
+        (try? transform(.planScene, Data("[0,-1]".utf8))) == Data("[-2]".utf8)
+
     static func transform(_ operation: Operation, _ bytes: Data, validateOnly: Bool = false) throws -> Data {
-        let scene = operation == .readScene || operation == .encodeScene || operation == .sceneName
+        let scene = operation == .readScene || operation == .encodeScene || operation == .sceneName || operation == .planScene
         let plugin: Bool
         let capacity: Int
         switch operation {
-        case .uniqueName, .sceneName: capacity = 512; plugin = false
+        case .uniqueName, .sceneName, .searchRank, .planScene: capacity = 512; plugin = false
         case .readScene, .encodeScene: capacity = PluginManifest.limit; plugin = false
         case .importMac, .exportPortable: capacity = ProfileArchive.limit; plugin = false
         case .readPlugin, .encodePlugin, .planCommand: capacity = PluginManifest.limit; plugin = true
@@ -46,7 +49,7 @@ enum CoreConfig {
                 case -21: throw SceneRecipe.Issue.text
                 case -22: throw SceneRecipe.Issue.steps
                 case -23: throw SceneRecipe.Issue.wait
-                case -38 ... -31: throw SceneRecipe.Issue.step(-30 - Int(length))
+                case -62 ... -31: throw SceneRecipe.Issue.step(-30 - Int(length))
                 default: throw SceneRecipe.Issue.format
                 }
             }

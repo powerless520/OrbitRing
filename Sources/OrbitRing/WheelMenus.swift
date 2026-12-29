@@ -1,13 +1,37 @@
 import AppKit
 
 extension RingAction {
+    var hasBuiltInMenu: Bool {
+        kind == .browser || (kind == .captureClipboard && captureCommand == nil) ||
+            (kind == .search && (searchScope ?? .all) == .all)
+    }
+
+    private var builtInEntries: [RingAction]? {
+        guard hasBuiltInMenu else { return nil }
+        if kind == .browser { return BrowserWheel.children(of: self) }
+        if kind == .search {
+            return [SearchScope.apps, .actions, .files, .favorites, .clips].map { scope in
+                var item = RingAction(kind: .search)
+                item.searchScope = scope
+                return item
+            }
+        }
+        return CaptureCommand.allCases.map(\.action)
+    }
+
     var primaryAction: RingAction? {
-        guard kind == .group || kind == .browser, let primaryID else { return nil }
+        // The center releases into All. Only the five narrower scopes occupy the fan.
+        if kind == .search, hasSubmenu {
+            var action = self
+            action.children = nil
+            return action
+        }
+        guard kind == .group || hasBuiltInMenu, let primaryID else { return nil }
         return children?.first { $0.id == primaryID && $0.kind != .unassigned && $0.kind != .group }
     }
 
     var hasSubmenu: Bool {
-        if kind == .browser { return children != nil }
+        if hasBuiltInMenu { return children != nil }
         return kind == .group && (submenuDisabled != true || primaryAction == nil)
     }
 
@@ -19,30 +43,51 @@ extension RingAction {
         return group
     }
 
-    // Keep the portable five-sector template unchanged. Only the Mac preset adds these menus.
+    static let dailyWindows: [WindowPlacement] = [
+        .maximize, .right, .nextDisplay, .minimize, .toggleTopmost, .center, .left
+    ]
+    static let legacyWindows: [WindowPlacement] = [.maximize, .right, .nextDisplay, .center, .left]
+
+    fileprivate static func windowAction(_ placement: WindowPlacement) -> RingAction {
+        var action = RingAction(kind: .window, placement: placement)
+        if placement == .maximize { action.togglesMaximize = true }
+        return action
+    }
+
+    // Keep the portable five-sector template unchanged.
     static let dailyDefaults: [RingAction] = {
+        var entries = previousDailyDefaults
+        entries.insert(RingAction(id: UUID(uuidString: "133566E0-EAFC-4D89-8648-1869531BB107")!, kind: .search), at: 3)
+        return entries
+    }()
+
+    fileprivate static let previousDailyDefaults: [RingAction] = {
         var entries = defaults
         let finder = RingAction(kind: .folder, name: "打开访达", symbol: "house", target: "~")
         let files = Array(utilities.prefix(3)) + [RingAction(kind: .recentFiles), RingAction(kind: .favorites), finder]
         entries[3] = menu(id: defaults[3].id, name: "文件", symbol: "folder", entries: files, primary: finder)
 
-        var zoom = RingAction(kind: .window, placement: .maximize)
-        zoom.togglesMaximize = true
-        let windows = [zoom, RingAction(kind: .window, placement: .right),
-                       RingAction(kind: .window, placement: .nextDisplay),
-                       RingAction(kind: .window, placement: .center),
-                       RingAction(kind: .window, placement: .left)]
+        let windows = dailyWindows.map(windowAction)
         entries[4] = menu(id: defaults[4].id, name: "窗口管理", symbol: "macwindow",
-                          entries: windows, primary: zoom)
+                          entries: windows, primary: windows[0])
         return entries
     }()
 
+    private func releaseAction(in entries: [RingAction]) -> RingAction {
+        if kind == .browser {
+            return entries.first { $0.browserCommand == (browserCommand ?? .newTab) } ?? entries[0]
+        }
+        return entries.first { $0.captureCommand == .copy } ?? entries[0]
+    }
+
     func addingMenu() -> RingAction {
         guard kind != .group, kind != .unassigned else { return self }
-        let entries = kind == .browser ? BrowserWheel.children(of: self) :
+        var entries = builtInEntries ??
             [duplicate(), RingAction(kind: .unassigned), RingAction(kind: .unassigned)]
+        // Editable groups store the release action as a real child.
+        if kind == .search && hasBuiltInMenu { entries.insert(duplicate(), at: 0) }
         var group = Self.menu(id: id, name: displayName, symbol: displaySymbol,
-                              entries: entries, primary: entries[0])
+                              entries: entries, primary: releaseAction(in: entries))
         group.iconMode = iconMode == .native ? nil : iconMode
         group.customIconID = customIconID
         return group
@@ -51,11 +96,12 @@ extension RingAction {
     // Resolve the preview and the release against the same snapshot. Never persist
     // display availability or the current zoom state into the user's profile.
     func forPresentation(plan: WindowPlan?, displays: Int) -> RingAction {
-        if kind == .browser {
-            // Preserve the native browser icon and bundle binding on the live wheel.
+        if let entries = builtInEntries {
             var root = self
-            root.children = BrowserWheel.children(of: self)
-            root.primaryID = root.children?.first?.id
+            root.children = entries
+            if kind != .search {
+                root.primaryID = releaseAction(in: entries).id
+            }
             return root
         }
         if kind == .window { return resolvingZoom(plan) }
@@ -82,6 +128,47 @@ extension RingAction {
 }
 
 extension Configuration {
+    mutating func upgradeWindowMenu() -> Bool {
+        guard let index = profiles.firstIndex(where: { $0.id == WheelProfile.originalID && $0.name == "通用轮盘" }),
+              (5...6).contains(profiles[index].actions.count),
+              var group = profiles[index].actions.last, group.kind == .group, group.name == "窗口管理",
+              group.hasSubmenu, var children = group.children, children.count == RingAction.legacyWindows.count,
+              group.primaryID == children[0].id else { return false }
+        for (i, placement) in RingAction.legacyWindows.enumerated() {
+            var expected = RingAction.windowAction(placement)
+            expected.id = children[i].id
+            guard children[i] == expected else { return false }
+        }
+        children.insert(contentsOf: RingAction.dailyWindows[3...4].map(RingAction.windowAction), at: 3)
+        group.children = children
+        let slot = profiles[index].actions.count - 1
+        profiles[index].actions[slot] = group
+        return true
+    }
+
+    mutating func upgradeSearchSlot() -> Bool {
+        guard let index = profiles.firstIndex(where: { $0.id == WheelProfile.originalID }) else { return false }
+        let current = profiles[index].actions
+        var expected = RingAction.previousDailyDefaults
+        guard current.count == expected.count else { return false }
+        for i in expected.indices {
+            // Cosmetic choices survive the insertion. Actions and ordering must still match.
+            expected[i].iconMode = current[i].iconMode
+            expected[i].customIconID = current[i].customIconID
+            expected[i].symbol = current[i].symbol
+            if var children = expected[i].children {
+                guard let saved = current[i].children, saved.count == children.count,
+                      let primary = children.firstIndex(where: { $0.id == expected[i].primaryID }) else { return false }
+                for j in children.indices { children[j].id = saved[j].id }
+                expected[i].children = children
+                expected[i].primaryID = children[primary].id
+            }
+        }
+        guard current == expected else { return false }
+        profiles[index].actions.insert(RingAction.dailyDefaults[3], at: 3)
+        return true
+    }
+
     mutating func upgradeFileSlots() -> Bool {
         guard let index = profiles.firstIndex(where: { $0.id == WheelProfile.originalID }),
               profiles[index].actions.count == RingAction.defaults.count,

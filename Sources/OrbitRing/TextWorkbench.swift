@@ -4,6 +4,26 @@ import ApplicationServices
 import Translation
 #endif
 
+struct SelectionWheelToggle: View {
+    @ObservedObject var store: Toolbox
+    @State private var showConsent = false
+
+    var body: some View {
+        Toggle("启用划词轮盘", isOn: Binding(get: { store.automaticSelection }, set: { value in
+            if value { showConsent = true } else { store.setAutomaticSelection(false) }
+        })).labelsHidden().toggleStyle(.switch).controlSize(.small)
+        .alert("启用划词轮盘？", isPresented: $showConsent) {
+            Button("取消", role: .cancel) {}
+            Button("启用") {
+                store.setAutomaticSelection(true)
+                if !AXIsProcessTrusted() { SelectionReader.requestPermission() }
+            }
+        } message: {
+            Text("需要辅助功能权限。只在你唤出轮盘时读取其他应用中选中的文字，最多 64 KB。不会模拟复制。使用网页服务前仍需点击对应按钮。")
+        }
+    }
+}
+
 struct TextWorkbench: View {
     @ObservedObject var store: Toolbox
     let close: (() -> Void)?
@@ -17,7 +37,6 @@ struct TextWorkbench: View {
     @State private var translating = false
     @State private var translation = ""
     @State private var copied = false
-    @State private var showConsent = false
     @State private var trusted = false
     @State private var externalError: String?
     @FocusState private var inputFocused: Bool
@@ -97,15 +116,6 @@ struct TextWorkbench: View {
         .onChange(of: compact) { _, _ in copied = false }
         .onChange(of: unit) { _, _ in copied = false }
         .onChange(of: translating) { _, active in changedTranslation(active) }
-        .alert("启用划词轮盘？", isPresented: $showConsent) {
-            Button("取消", role: .cancel) {}
-            Button("启用") {
-                store.setAutomaticSelection(true)
-                if !trusted { SelectionReader.requestPermission() }
-            }
-        } message: {
-            Text("需要辅助功能权限。只在你唤出轮盘时读取其他应用中选中的文字，最多 64 KB。不会模拟复制。使用网页服务前仍需点击对应按钮。")
-        }
     }
 
     private var header: some View {
@@ -119,9 +129,7 @@ struct TextWorkbench: View {
                 }.buttonStyle(.plain).accessibilityLabel("关闭")
             } else {
                 fieldTitle("选中文字时使用划词轮盘")
-                Toggle("启用划词轮盘", isOn: Binding(get: { store.automaticSelection }, set: { value in
-                    if value { showConsent = true } else { store.setAutomaticSelection(false) }
-                })).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                SelectionWheelToggle(store: store)
             }
         }.frame(height: 33)
     }

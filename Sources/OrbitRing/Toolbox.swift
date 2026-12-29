@@ -46,7 +46,9 @@ enum ToolEntry: Equatable, Identifiable {
         switch self {
         case .file(let url): return url.isFileURL ? (url.path as NSString).abbreviatingWithTildeInPath : url.absoluteString
         case .clip(let clip):
-            return "\(clip.date.formatted(date: .omitted, time: .shortened))  ·  \(clip.text.count) 字符"
+            let size = clip.image.map { ByteCountFormatter.string(fromByteCount: Int64($0.data.count), countStyle: .file) }
+                ?? "\(clip.text.count) 字符"
+            return "\(clip.kind.rawValue) · \(clip.date.formatted(date: .omitted, time: .shortened))  ·  \(size)"
         }
     }
     var button: String {
@@ -60,7 +62,7 @@ enum ToolEntry: Equatable, Identifiable {
         guard !query.isEmpty else { return true }
         switch self {
         case .file: return title.localizedCaseInsensitiveContains(query) || detail.localizedCaseInsensitiveContains(query)
-        case .clip(let clip): return clip.text.localizedCaseInsensitiveContains(query)
+        case .clip(let clip): return clip.text.localizedCaseInsensitiveContains(query) || detail.localizedCaseInsensitiveContains(query)
         }
     }
 }
@@ -152,6 +154,7 @@ final class Toolbox: NSObject, ObservableObject {
     @Published private(set) var loading = false
     @Published private(set) var recentError: String?
     @Published private(set) var loginStatus = SMAppService.Status.notRegistered
+    @Published var loginError: String?
     @Published var error: String?
     private var query: NSMetadataQuery?
     private var timeout: DispatchWorkItem?
@@ -186,7 +189,7 @@ final class Toolbox: NSObject, ObservableObject {
             if enabled { try SMAppService.mainApp.register() }
             else { try SMAppService.mainApp.unregister() }
         } catch {
-            self.error = "登录项未更新。请将 OrbitRing 放入「应用程序」后再试。\n\(error.localizedDescription)"
+            loginError = "请将 OrbitRing 放入「应用程序」后再试。\n\(error.localizedDescription)"
         }
         refreshLogin()
     }

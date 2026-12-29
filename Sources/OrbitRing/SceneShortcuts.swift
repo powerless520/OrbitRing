@@ -4,6 +4,7 @@ import Carbon.HIToolbox
 /// Register only the local chords that were explicitly assigned. No keyboard event stream.
 @MainActor
 final class SceneShortcuts {
+    static let searchID = 10 // scene slots are 1...9
     private static let signature: OSType = 0x4F525343 // ORSC
     private static let keys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
                                kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
@@ -12,15 +13,22 @@ final class SceneShortcuts {
     var fire: (Int) -> Void = { _ in }
 
     private func register(_ number: Int) -> EventHotKeyRef? {
-        guard (1...9).contains(number) else { return nil }
+        let key: Int
+        let modifiers: Int
+        switch number {
+        case 1...9: key = Self.keys[number - 1]; modifiers = controlKey | optionKey
+        case Self.searchID: key = kVK_Space; modifiers = controlKey | shiftKey
+        default: return nil
+        }
         var ref: EventHotKeyRef?
         let id = EventHotKeyID(signature: Self.signature, id: UInt32(number))
-        let status = RegisterEventHotKey(UInt32(Self.keys[number - 1]), UInt32(controlKey | optionKey),
+        let status = RegisterEventHotKey(UInt32(key), UInt32(modifiers),
                                          id, GetApplicationEventTarget(), 0, &ref)
         return status == noErr ? ref : nil
     }
 
     func available(_ number: Int) -> Bool {
+        guard (1...9).contains(number) else { return false }
         if registrations[number] != nil { return true }
         guard let ref = register(number) else { return false }
         UnregisterEventHotKey(ref)

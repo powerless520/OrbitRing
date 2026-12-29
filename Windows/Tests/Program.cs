@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using OrbitRing;
 
 internal static class Tests
@@ -43,6 +45,605 @@ internal static class Tests
         Check(group.Text.Contains("二级有变化") && group.Matches(eight.actions[0].children[0]), "nested change and practice");
         Check(!DirectionReview.Compare(five, five).Any() && !DirectionReview.Compare(null, five).Any(),
             "no direction modal for same or disabled layout");
+    }
+
+    private static void CheckProjectWheel()
+    {
+        var rows = Json.Read<string[][]>(File.ReadAllBytes("Shared/Fixtures/ProjectWheel.json"), 8192);
+        string dir = Path.Combine(Path.GetTempPath(), "OrbitRing-wheel-" + Guid.NewGuid().ToString("N"));
+        try {
+            var settings = new Settings { terminalPath = @"C:\Tools\Terminal.exe" };
+            foreach (string folder in new[] { "demo-a", "demo-b" }) {
+                var draft = WorkflowDraft.Workspace(Path.Combine(dir, folder), @"C:\Apps\Code.exe");
+                var entry = new InstalledPlugin { manifest = draft.File, project = draft.Project, bindings = draft.Bindings, enabled = true };
+                settings.plugins.Add(entry);
+            }
+            var options = ProjectWheel.Choices(settings.plugins).ToList();
+            Check(options.Count == 2, "one option per workspace, no isolated actions");
+            var selection = new ProjectWheelSelection(dir);
+            Check(selection.Arm(settings, null) == null, "normal wheel by default");
+            selection.Select(options[0]);
+            selection.Save(options[0], "https://example.org/a");
+            var a = selection.Arm(settings, null);
+            Check(a.Profile.actions[1].target == "https://example.org/a", "project-specific address");
+            selection.Select(options[1]);
+            Check(!selection.Valid(a, settings, null), "mid-gesture switch cancels previous target");
+            var b = selection.Arm(settings, null);
+            Check(b.Profile.actions[1].kind == "unassigned" && b.Profile.actions[1].target == "", "missing docs stay empty");
+            selection.Save(options[1], "https://example.org/b");
+            Check(!selection.Valid(b, settings, null), "stale doc cannot execute");
+            var shot = selection.Arm(settings, null);
+            var items = shot.Profile.actions;
+            Check(selection.Valid(shot, settings, null) && items.Count == rows.Length, "valid project selection");
+            for (int i = 0; i < rows.Length; ++i) {
+                var angle = Math.PI * 2 * i / rows.Length - Math.PI / 2;
+                var aim = new Aim();
+                aim.Track(items, .33 * Math.Cos(angle), .33 * Math.Sin(angle), 110, false, 0);
+                Check(aim.Selected(items) == items[i] && items[i].kind == rows[i][0] && items[i].Label == rows[i][1],
+                    "consistent direction " + i);
+            }
+            Check(items[0].target == settings.plugins[1].project && items[0].terminalOverride == settings.terminalPath &&
+                items[3].target == items[0].target && items[2].target == options[1].Link.reference &&
+                items[4].target == options[1].Link.editor, "targets follow B");
+            Check(!Encoding.UTF8.GetString(Json.Write(settings)).Contains("example.org"), "documents remain separate");
+            const string app = @"C:\Apps\Other.exe";
+            settings.Bind(app, settings.DefaultProfile.id);
+            Check(selection.Arm(settings, app) == null, "keep per-app wheel");
+            settings.Bind(app, null);
+            Check(selection.Arm(settings, app) == null && !selection.Valid(shot, settings, app), "respect disabled app");
+            selection.Save(options[1], "");
+            var restored = new ProjectWheelSelection(dir);
+            Check(restored.Selected == null && restored.Address(options[1]) == "" &&
+                restored.Address(options[0]) == "https://example.org/a", "restart restores links but not selection");
+            foreach (var value in new[] { "file:///tmp", "https://me:pw@example.org", "https://example.org/a b" })
+                Invalid(() => selection.Save(options[1], value));
+            settings.plugins[0].enabled = false;
+            settings.plugins[1].project = "elsewhere";
+            Check(ProjectWheel.Choices(settings.plugins).Count() == 1 && !options[1].Current(settings), "changed projects expire");
+        } finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    private static void CheckLocalTools()
+    {
+        foreach (var row in Json.Read<string[][]>(File.ReadAllBytes("Shared/Fixtures/LocalDrafts.json"), 8192)) {
+            if (row[1] == "") Invalid(() => SceneTools.Draft(row[0]));
+            else {
+                var recipe = SceneTools.Draft(row[0]);
+                Check(string.Join(",", recipe.steps.Select(s => s.kind + "=" + s.value)) == row[1] && recipe.text == "", "Draft");
+            }
+        }
+        var examples = SceneTools.Examples().ToList();
+        Check(examples.Count == 10, "Template count");
+        foreach (var example in SceneRecipe.Templates().Concat(examples))
+            Check(SceneTools.Guidance(example).Contains("不会执行") && SceneRecipe.Parse(example.Export()).name == example.name, "Template");
+        for (int n = 3; n <= 8; n++) for (int i = 0; i < n; i++) {
+            double angle = i * 2 * Math.PI / n, edge = angle + Math.PI / n;
+            Check(Math.Abs(GesturePractice.Margin(Math.Sin(angle), -Math.Cos(angle), n) - 180d/n) < .00001, "Center");
+            Check(GesturePractice.Margin(Math.Sin(edge), -Math.Cos(edge), n) < .00001, "Boundary");
+        }
+        Check(!GesturePractice.Blocks(0, 0) && !GesturePractice.Blocks(99, 0), "Disabled boundary");
+        var timing = new GestureTiming();
+        timing.Add(0, 10);
+        Check(timing.Summary == "", "Timing off by default");
+        timing.Enabled = true;
+        for (int i = 1; i <= 300; i++) timing.Add(0, i);
+        Check(timing.Summary.Contains("256 次 · P50 172.00 / P95 288.00"), "Timing percentiles");
+        timing.Clear();
+        Check(timing.Summary == "", "Clear timing");
+        var practice = new GesturePractice();
+        practice.Record(true, 3); practice.Record(false, 1); practice.Record(false, 5);
+        Check(practice.Saved.SequenceEqual(new[] {0,1,1,2}) && practice.Lost.SequenceEqual(new[] {0,0,1,1}), "Guard comparison");
+        var target = new Settings { boundaryDegrees = 4 };
+        var before = Json.Write(target);
+        Check(Settings.Load(before).boundaryDegrees == 4, "Boundary setting");
+        var file = WorkflowDraft.Workspace("演示", @"C:\secret-app.exe").File;
+        var plugin = new InstalledPlugin { manifest = file, enabled = true, project = @"C:\secret-path\演示",
+            bindings = { ["editor"] = @"C:\secret-app.exe" } };
+        var profile = new Profile("项目", file.commands.Select(c => new Sector("plugin", c.name, file.id + "/" + c.id)).ToList());
+        var data = ScenePack.Export(profile, new Settings { plugins = { plugin } });
+        Check(!Encoding.UTF8.GetString(data).Contains("secret-") && !Encoding.UTF8.GetString(data).Contains(file.id), "Private project");
+        ScenePack.Draft Verify(byte[] bytes)
+        {
+            var draft = ScenePack.Preview(bytes, target);
+            var entry = draft.Workflows.Single();
+            Check(!entry.enabled && entry.project == null && entry.bindings.Count == 0, "Disabled and detached");
+            Check(entry.manifest.commands.SelectMany(c => c.steps).Select(s => s.kind).SequenceEqual(
+                new[] { "projectApp", "projectTerminal", "projectApp", "projectTerminal" }), "Project steps");
+            Check(draft.Wheel.actions.Select(i => i.target).SequenceEqual(entry.manifest.commands.Select(c => entry.manifest.id + "/" + c.id)), "Routes");
+            var history = new ImportHistory(target, _ => {});
+            history.CommitPack(draft, false);
+            Check(target.plugins.Single() == entry && history.CanUndo, "Project commit");
+            history.Undo();
+            Check(before.SequenceEqual(Json.Write(target)), "Project undo");
+            return draft;
+        }
+        Verify(data);
+        var pack = Json.Read<ScenePack>(data, ScenePack.Limit);
+        pack.projects[0].steps.Add(new PluginStep { kind = "script", value = "unsafe" });
+        Invalid(() => ScenePack.Preview(Json.Write(pack), target));
+        string dir = Environment.GetEnvironmentVariable("ORBITRING_PACK_TEST_DIR");
+        if (!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, "project-mac.json"))) {
+            var mac = Verify(File.ReadAllBytes(Path.Combine(dir, "project-mac.json")));
+            mac.Workflows.Single().enabled = true;
+            File.WriteAllBytes(Path.Combine(dir, "project-win.json"), ScenePack.Export(mac.Wheel, new Settings { plugins = mac.Workflows }));
+            Console.WriteLine("Validated project-mac.json and re-exported project-win.json");
+        }
+    }
+
+    private static void CheckScenePack()
+    {
+        var scene = new Scene {
+            recipe = new SceneRecipe { name = "开发 🛠️", text = "secret-template", steps = new List<PluginStep> {
+                new PluginStep { kind = "application", value = "editor" },
+                new PluginStep { kind = "website", value = "https://example.org/" }
+            } },
+            bindings = { ["editor"] = @"C:\secret-app.exe" }
+        };
+        var model = new Settings { scenes = { scene } };
+        model.look.tint = "blue";
+        var child = new Sector("scene", "启动", scene.id);
+        model.Active.actions = new List<Sector> {
+            new Sector("scene", "工程 👩‍💻", scene.id),
+            new Sector("group", "工具") { primaryId = child.id, children = new List<Sector> {
+                new Sector("terminal", "终端"), child, new Sector("browser", "浏览器")
+            } },
+            new Sector("website", "隐私", "https://example.org/?secret-token"),
+            new Sector("folder", "目录", @"C:\secret-path"),
+            new Sector("browser", "网页")
+        };
+        var bytes = ScenePack.Export(model.Active, model);
+        string json = Encoding.UTF8.GetString(bytes);
+        Check(!json.Contains("secret-") && !json.Contains(scene.id), "Private pack data");
+        void Verify(ScenePack.Draft draft)
+        {
+            var saved = draft.Scenes.Single();
+            Check(saved.bindings.Count == 0 && saved.recipe.text == "" && saved.recipe.Slots.SequenceEqual(new[] { "editor" }) &&
+                saved.recipe.steps.Select(s => s.value).SequenceEqual(new[] { "editor", "https://example.org/" }), "Recipe order");
+            var items = draft.Wheel.actions;
+            Check(items.Select(s => s.kind).SequenceEqual(new[] { "scene", "group", "unassigned", "unassigned", "browser" }),
+                "Pack directions");
+            Check(items[0].name == "工程 👩‍💻" && items[0].target == saved.id && items[1].Primary?.target == saved.id &&
+                items[1].children.Select(c => c.name).SequenceEqual(new[] { "终端", "启动", "浏览器" }), "Nested primary");
+            Check(draft.Theme.tint == "blue", "Portable theme");
+        }
+        var plugin = new InstalledPlugin { manifest = new Plugin { id = "org.work", commands = new List<PluginCommand> {
+            new PluginCommand { id = "open", name = "查资料", steps = new List<PluginStep> { new PluginStep { kind = "browser", value = "" } } },
+            new PluginCommand { id = "local", name = "脚本", steps = new List<PluginStep> { new PluginStep { kind = "script", value = "secret-body" } } },
+            new PluginCommand { id = "private", name = "内网", steps = new List<PluginStep> { new PluginStep { kind = "website", value = "https://example.org/#secret" } } }
+        } } };
+        string id = Guid.NewGuid().ToString();
+        var workflow = new Profile("办公", new List<Sector> {
+            new Sector("plugin", "资料", "org.work/open"), new Sector("plugin", "本机", "org.work/local"),
+            new Sector("plugin", "内网", "org.work/private"), new Sector(LocalScript.Reference, "脚本", id)
+        });
+        foreach (bool enabled in new[] { false, true }) {
+            plugin.enabled = enabled;
+            var exported = ScenePack.Export(workflow, new Settings { plugins = { plugin } });
+            var text = Encoding.UTF8.GetString(exported);
+            Check(!text.Contains("secret") && !text.Contains("org.work") && !text.Contains(id), "Local command leaked");
+            var preview = ScenePack.Preview(exported, new Settings());
+            Check(preview.Wheel.PendingCount == (enabled ? 3 : 4) &&
+                preview.Scenes.SingleOrDefault()?.recipe.name == (enabled ? "查资料" : null), "Portable command conversion");
+        }
+        var copy = ScenePack.Preview(bytes, model);
+        Verify(copy);
+        Check(copy.Wheel.name != model.Active.name && copy.Wheel.id != model.Active.id &&
+              copy.Scenes.Single().recipe.name != scene.recipe.name, "Scene pack copy");
+        void Reject(Action<ScenePack> change)
+        {
+            var pack = Json.Read<ScenePack>(bytes, ScenePack.Limit);
+            change(pack);
+            Invalid(() => ScenePack.Preview(Json.Write(pack), model));
+        }
+        Reject(p => p.minReader = 2);
+        Reject(p => p.roles[0][0] = "other");
+        Reject(p => p.routes[1][2] = 4);
+        Reject(p => p.primary[1] = 3);
+        Reject(p => p.routes[4][0] = 0);
+        Invalid(() => ScenePack.Preview(new byte[ScenePack.Limit + 1], model));
+        var target = new Settings();
+        var before = Json.Write(target);
+        var draft = ScenePack.Preview(bytes, target);
+        var history = new ImportHistory(target, _ => {});
+        Invalid(() => new ImportHistory(target, _ => throw new InvalidDataException()).CommitPack(draft, true));
+        Check(before.SequenceEqual(Json.Write(target)), "Persistence failure mutated settings");
+        foreach (bool apply in new[] { false, true }) {
+            history.CommitPack(draft, apply);
+            Check(target.Active == draft.Wheel && target.DefaultProfile != draft.Wheel && target.scenes.Count == 1 &&
+                (target.look.tint == "blue") == apply && history.CanUndo, "Pack import");
+            Invalid(() => history.CommitPack(draft, apply));
+            history.Undo();
+            Check(before.SequenceEqual(Json.Write(target)), "Undo pack");
+        }
+        string dir = Environment.GetEnvironmentVariable("ORBITRING_PACK_TEST_DIR");
+        if (!string.IsNullOrEmpty(dir)) {
+            File.WriteAllBytes(Path.Combine(dir, "win-origin.json"), bytes);
+            var file = Path.Combine(dir, "mac.json");
+            if (File.Exists(file)) {
+                var mac = ScenePack.Preview(File.ReadAllBytes(file), target);
+                Verify(mac);
+                var restored = new Settings { scenes = mac.Scenes, look = mac.Theme };
+                File.WriteAllBytes(Path.Combine(dir, "windows.json"), ScenePack.Export(mac.Wheel, restored));
+                Console.WriteLine("Validated mac.json and re-exported windows.json");
+            }
+        }
+    }
+
+    private static void CheckProjectWindows()
+    {
+        CheckProjectWheel();
+        var rows = Json.Read<string[][]>(File.ReadAllBytes("Shared/Fixtures/ProjectWindows.json"), 8192);
+        string id = Guid.NewGuid().ToString();
+        var items = new List<Sector>();
+        foreach (var command in ProjectCommand.All) {
+            foreach (var row in rows) {
+                var state = Enum.Parse<ProjectCommand.State>(row[0]);
+                Check(command.Decide(state).ToString() == row[command.Fill ? 2 : 1], command.Key + row[0]);
+            }
+            string target = command.Target(id);
+            Check(ProjectCommand.Parse(target, out var decoded) == command && decoded == id, "project action id");
+            var item = new Sector("layoutRef", command.Title, target);
+            Check(item.InvalidReason == null, "valid session action");
+            items.Add(item);
+        }
+        Check(ProjectCommand.Observed(true, true, false) == ProjectCommand.State.ready, "bound identity");
+        Check(ProjectCommand.Observed(true, false, true) == ProjectCommand.State.uncertain, "title or identity changed");
+        Check(ProjectCommand.Observed(false, false, false) == ProjectCommand.State.uncertain, "unknown replacement");
+        Check(ProjectCommand.Observed(false, false, true) == ProjectCommand.State.closed, "confirmed missing");
+        foreach (var bad in new[] { "backEditor", "fillTerminal:invalid", "launch:" + id, items[0].target + ":x" })
+            Check(new Sector("layoutRef", "", bad).InvalidReason != null, "bad project action rejected");
+        var profile = new Profile("项目窗口", items);
+        var local = Json.Read<Profile>(Json.Write(profile), Settings.MaxBytes);
+        Check(local.actions.Select(a => a.target).SequenceEqual(items.Select(a => a.target)), "local references survive");
+        var data = Archive.Export(profile);
+        Check(!Encoding.UTF8.GetString(data).Contains(id) && Archive.Import(data).actions.All(a => a.kind == "unassigned"),
+            "session references removed from export");
+    }
+
+    private static void CheckWindowsParity()
+    {
+        var options = new ToolOptions { previewSeconds = 0 };
+        options.Normalize();
+        Check(options.previewSeconds == 8 && !options.textSelection, "legacy tool defaults");
+        foreach (int seconds in new[] { 4, 8, 15, 30 }) {
+            options.previewSeconds = seconds; options.Normalize();
+            Check(options.Snapshot().previewSeconds == seconds, "preview duration");
+        }
+        foreach (var query in new[] { "Git Bash", "Windows Terminal", "PowerShell", "Ghostty" })
+            Check(PreferenceIndex.Find(query).Single() == "文件与资源管理器", "terminal preference search");
+        Check(PreferenceIndex.Find("JSON").Single() == "划词工具", "text preferences");
+
+        var clips = new[] { new SearchEntry("clips", "pin-A", "", null), new SearchEntry("clips", "A", "", null) };
+        Check(SearchEntry.Results(clips, "clips", "A").First() == clips[0], "preserve pin order when filtering clips");
+
+        var slot = new LayoutSlot { path = @"C:\Test\Editor.exe" };
+        var area = new System.Drawing.Rectangle(0, 0, 2880, 1704);
+        var frame = new System.Drawing.Rectangle(220, 440, 1116, 836);
+        slot.Record(frame, area, "A");
+        var saved = Json.Read<LayoutSlot>(Json.Write(slot), 4096);
+        Check(saved.Target(area) == frame, "exact desktop pixels");
+        Check(saved.Target(new System.Drawing.Rectangle(-1440, 20, 1440, 852)) ==
+              new System.Drawing.Rectangle(-1330, 240, 558, 418), "recorded edges across screens");
+        saved.recordedEdges = null;
+        Check(saved.Target(area) == new System.Drawing.Rectangle(230, 443, 1095, 835), "legacy percentages");
+
+        var shortcut = new Sector("shortcut", "", "^f");
+        Check(shortcut.Label == "Ctrl + F" && shortcut.InvalidReason == null, "recorded shortcut");
+        foreach (var value in new[] { "f", "^", "^f{ENTER}", "^f\n", "^%+ff", null })
+            Check(!Chord.Valid(value), "reject unsafe chord");
+        var id = Guid.NewGuid().ToString("N");
+        var root = new Sector("browser") { customIconId = id, iconMode = "custom" };
+        var profile = new Profile("测试", new List<Sector> { shortcut, root, WheelMenus.Tool("textTools") });
+        Check(WheelMenus.Present(profile.actions, options, false)[1].customIconId == id, "fan icon");
+        var portable = Archive.Export(profile);
+        var json = Encoding.UTF8.GetString(portable);
+        var imported = Archive.Import(portable);
+        Check(!json.Contains(id) && !json.Contains("^f") && !json.Contains("iconMode") &&
+            imported.actions[0].kind == "unassigned" && imported.actions[1].customIconId == null &&
+            imported.actions[2].kind == "unassigned" && root.customIconId == id, "local actions and icons stay private");
+
+        string raw = "{\"x\":12345678901234567890,\"x\":\"a b\\u0020\",\"v\":[-0.10e+2,true,false,null,{}]}";
+        var pretty = TextOperations.Convert(raw, TextOperation.Json);
+        Check(pretty.Contains("\n  \"x\": ") && TextOperations.Convert(pretty, TextOperation.Json, 1) == raw, "preserve JSON tokens");
+        foreach (var bad in new[] { "[,]", "01", "[1,]", "{\"a\":}", "{a:1}", "\"\\z\"", "true false", new string('[', 65) + new string(']', 65) })
+            Invalid(() => TextOperations.Convert(bad, TextOperation.Json));
+        Check(TextOperations.Convert("Ab 中", TextOperation.Upper) == "AB 中" && TextOperations.Convert("Ab 中", TextOperation.Lower) == "ab 中", "case conversion");
+        Check(TextOperations.Milliseconds("-0.125", EpochUnit.Auto) == -125 &&
+            TextOperations.Milliseconds("1700000000", EpochUnit.Auto) == 1700000000000 &&
+            TextOperations.Milliseconds("1700000000000", EpochUnit.Auto) == 1700000000000 &&
+            TextOperations.Milliseconds("1", EpochUnit.Milliseconds) == 1 &&
+            TextOperations.Milliseconds("1970-01-01T08:00:00.025+08:00", EpochUnit.Auto) == 25 &&
+            TextOperations.Milliseconds("1970-01-01T00:00:00Z", EpochUnit.Auto) == 0, "epoch conversion");
+        foreach (var bad in new[] { "2025-02-29 00:00:00", "0.0001", "999999999999999999", "2025-02-30T00:00:00Z" })
+            Invalid(() => TextOperations.Milliseconds(bad, EpochUnit.Auto));
+        Invalid(() => TextOperations.Milliseconds("0.1", EpochUnit.Milliseconds));
+        Check(TextOperations.Link("a+b &c", TextOperation.Search, 1) == "https://www.bing.com/search?q=a%2Bb%20%26c" &&
+            TextOperations.Link("abc", TextOperation.Translate, 2).EndsWith("&tl=ja&text=abc"), "preview encoded destinations");
+        Invalid(() => TextOperations.Link(new string('中', 1000), TextOperation.Search, 0));
+        Invalid(() => TextOperations.Convert(new string('中', 22000), TextOperation.Lower));
+    }
+
+    private static void CheckLayoutGroups()
+    {
+        CheckProjectWindows();
+        CheckScenePack();
+        CheckLocalTools();
+        Console.WriteLine("Shared preflight enabled: " + RustCore.SupportsPlan);
+        Check(SceneCheck.Order(new[] {0,-2,500,0}).SequenceEqual(new[] {1,3,4}), "Preflight order");
+        Check(SceneCheck.Order(new[] {-1,0,-2,-1}).SequenceEqual(new[] {-1,-4}), "Preflight issues");
+        Invalid(() => SceneCheck.Order(new[] {-2}));
+        Invalid(() => SceneCheck.Order(new[] {30001}));
+        var titles = Json.Read<string[][]>(File.ReadAllBytes("Shared/Fixtures/LayoutTitles.json"), 8192);
+        foreach (var row in titles) Check(LayoutTitle.Matches(row[0], row[1]) == (row[2] == "1"), "layout title " + row[0]);
+        Check(LayoutTitle.Matches("任意窗口", null), "unfiltered window");
+        var draft = WorkflowDraft.Workspace("/tmp/demo-b", @"C:\Apps\Code.exe");
+        var link = LayoutWorkspace.From(draft);
+        var linked = new LayoutGroup { name = "开发", workspace = link, slots = new List<LayoutSlot> {
+            new LayoutSlot { path = link.editor, titleRule = link.ProjectName }
+        } };
+        linked.Validate();
+        Check(link.Same(linked.Copy().workspace) && linked.Copy().slots[0].titleRule == "demo-b", "workspace persistence");
+        linked.slots[0].titleRule = null;
+        Invalid(() => linked.Validate());
+        linked.slots[0].titleRule = " ";
+        Invalid(() => linked.Validate());
+        draft.Select(1);
+        Check(!link.Same(LayoutWorkspace.From(draft)), "single action must not trigger layout");
+        draft.Select(0);
+        draft.Project = "/tmp/demo-a";
+        Check(!link.Same(LayoutWorkspace.From(draft)), "workspace directory changed");
+        draft.Project = link.directory;
+        draft.Bindings["editor"] = @"C:\Apps\Cursor.exe";
+        Check(!link.Same(LayoutWorkspace.From(draft)), "workspace editor changed");
+        var rows = Json.Read<int[][]>(File.ReadAllBytes("Shared/Fixtures/LayoutRegions.json"), 8192);
+        var slot = new LayoutSlot { path = @"C:\Apps\Editor.exe", screen = "A" };
+        foreach (var row in rows) {
+            var area = new System.Drawing.Rectangle(row[0], row[1], row[2], row[3]);
+            var frame = new System.Drawing.Rectangle(row[8], row[9], row[10], row[11]);
+            slot.Record(frame, area, "A");
+            Check(slot.Valid && slot.x == row[4] && slot.y == row[5] && slot.width == row[6] && slot.height == row[7],
+                "layout capture percentages");
+            Check(slot.Target(area) == frame, "layout custom screen coordinates");
+            foreach (var left in new[] { "leftThird", "leftTwoThirds" }) {
+                var first = WindowLayout.Tile(left, area, area.Size);
+                var second = WindowLayout.Tile(left == "leftThird" ? "rightTwoThirds" : "rightThird", area, area.Size);
+                Check(first.Right == second.Left && first.Width + second.Width == area.Width, "gapless thirds");
+            }
+        }
+        var group = new LayoutGroup { name = "开发", automatic = true, launch = true, slots = new List<LayoutSlot> { slot } };
+        group.Validate();
+        var copy = group.Copy();
+        Check(copy.automatic && copy.launch && copy.slots[0].screen == "A", "local group persisted");
+        copy.slots.Add(slot);
+        Invalid(() => copy.Validate());
+        slot.x = int.MaxValue;
+        Invalid(() => group.Validate());
+        slot.x = 0;
+        slot.width = 0;
+        Invalid(() => group.Validate());
+        var ratios = new[] { "leftThird", "rightThird", "leftTwoThirds", "rightTwoThirds" };
+        var items = ratios.Select(s => new Sector("window") { placement = s }).ToList();
+        items.Add(new Sector("layoutRef", group.name, group.id));
+        items.Add(new Sector("layoutRef", "还原", "undo"));
+        var data = Archive.Export(new Profile("桌面", items));
+        var imported = Archive.Import(data);
+        Check(!Encoding.UTF8.GetString(data).Contains(group.id) &&
+            imported.actions.Skip(4).All(s => s.kind == "unassigned") &&
+            imported.actions.Take(4).Select(s => s.placement).SequenceEqual(ratios), "share ratios without local layouts");
+    }
+
+    private static void CheckWindowLayout()
+    {
+        CheckWindowsParity();
+        CheckLayoutGroups();
+        foreach (var viewport in new[] { (980, 650), (720, 900), (1440, 860), (420, 300), (1200, 400) }) {
+            var canvas = WindowLayout.StudioCanvas(viewport.Item1, viewport.Item2);
+            Check(canvas.Width >= 980 && canvas.Height >= 650, "studio control bounds");
+            Check(Math.Abs(canvas.Width / canvas.Height - (double)viewport.Item1 / viewport.Item2) < .0001,
+                "studio fits the split viewport without letterboxing");
+        }
+        var work = new System.Drawing.Rectangle(-1200, 30, 1200, 800);
+        var corner = WindowLayout.Tile("bottomRight", work, work.Size);
+        Check(WindowLayout.FitStudioTarget(corner, work, 1.5) == new System.Drawing.Rectangle(-630, 380, 630, 450),
+            "studio minimum stays on the selected screen at 150 percent DPI");
+        Check(WindowLayout.FitStudioTarget(corner, work, 1) == corner, "no unnecessary layout changes");
+        var profile = WindowLayout.Preset();
+        var second = WindowLayout.Preset();
+        Check(profile.actions.Select(a => a.placement ?? a.kind).SequenceEqual(new[] {
+            "maximize", "topRight", "right", "bottomRight", "group", "bottomLeft", "left", "topLeft"
+        }), "window preset directions");
+        Check(profile.actions[4].children.Select(a => a.placement).SequenceEqual(new[] {
+            "minimize", "previousDisplay", "center", "restore", "nextDisplay", "toggleTopmost"
+        }) && profile.actions[4].Primary?.placement == "minimize" && profile.actions[0].toggleZoom, "window state actions");
+        var shown = WheelMenus.Present(profile.actions, new ToolOptions(), false);
+        Check(shown[4].children.Count == 4 && shown[4].children.Last().placement == "toggleTopmost",
+            "pin remains available on a single screen");
+        var aim = new Aim();
+        aim.Track(shown, 0, .32, 105, false, 0);
+        Check(aim.Selected(shown)?.placement == "minimize", "downward release minimizes");
+        var actions = SearchEntry.Actions(new Settings(), profile).Where(a => a.kind == "window").ToList();
+        var rows = actions.Select(a => SearchEntry.ActionRow(a, false, null)).ToList();
+        Check(SearchEntry.Results(rows, "actions", "zxh").First().Title == "最小化" &&
+            SearchEntry.Results(rows, "actions", "zd").First().Title == "置顶", "search window state by initials");
+        var pin = actions.Single(a => a.placement == "toggleTopmost");
+        var pinned = actions.Select(a => SearchEntry.ActionRow(a, true, null)).ToList();
+        Check(SearchEntry.Results(pinned, "actions", "zd").First().Title == "取消置顶" &&
+            SearchEntry.Results(pinned, "actions", "qxzd").First().Title == "取消置顶", "find unpin by both initials");
+        Check(SearchEntry.ActionRow(pin, true, null).Title == "取消置顶" && pin.Label == "置顶",
+            "topmost title follows window without changing config");
+        Check(!profile.All.Select(a => a.id).Intersect(second.All.Select(a => a.id)).Any(), "independent preset IDs");
+        var copy = Archive.Import(Archive.Export(profile));
+        Check(copy.PendingCount == 0 && copy.All.Select(a => a.placement).SequenceEqual(profile.All.Select(a => a.placement)),
+            "window profile round trip");
+        var config = new Settings();
+        Check(!config.tools.noWindowPreview, "preview enabled by default");
+        config.tools.noWindowPreview = true;
+        Check(Settings.Load(Json.Write(config.Snapshot())).tools.noWindowPreview, "preview preference persists");
+        var area = new System.Drawing.Rectangle(-1601, 40, 1601, 901);
+        var next = new System.Drawing.Rectangle(0, -100, 800, 600);
+        var before = new System.Drawing.Rectangle(-1601, 40, 801, 451);
+        var areas = new[] { area, next };
+        var original = new System.Drawing.Rectangle(-1000, 170, 400, 360);
+        System.Drawing.Rectangle Target(string op) => WindowLayout.Destination(op, before, original, areas, 0);
+        Check(Target("maximize") == area && Target("restore") == original, "maximize and restore");
+        Check(Target("center") == new System.Drawing.Rectangle(-1201, 265, 801, 451), "center");
+        Check(Target("left").Right == Target("right").Left && Target("top").Bottom == Target("bottom").Top,
+            "odd area splits meet");
+        foreach (var key in new[] { "topLeft", "bottomLeft", "topRight", "bottomRight" })
+            Check(Target(key) == System.Drawing.Rectangle.Intersect(Target(key.StartsWith("top") ? "top" : "bottom"),
+                Target(key.EndsWith("Left") ? "left" : "right")), "quadrant " + key);
+        Check(Target("nextDisplay") == new System.Drawing.Rectangle(0, -100, 400, 300) &&
+            Target("previousDisplay") == Target("nextDisplay"), "scaled monitor transition");
+        Check(WindowLayout.Destination("restore", before, original, new[] { next }, 0) ==
+            new System.Drawing.Rectangle(200, 20, 400, 360), "disconnected monitor");
+        foreach (var op in new[] { "restore", "previousDisplay", "nextDisplay" }) {
+            try { WindowLayout.Destination(op, before, null, new[] { area }, 0); }
+            catch (InvalidOperationException) { count++; continue; }
+            throw new Exception("Missing display/history accepted: " + op);
+        }
+    }
+
+    private static void CheckPresets(Profile current)
+    {
+        var titles = Json.Read<string[]>(File.ReadAllBytes("Shared/Fixtures/Presets.json"), 4096);
+        Check(titles.SequenceEqual(WheelMenus.Presets), "shared preset menu");
+        foreach (var title in titles) {
+            var fresh = WheelMenus.Preset(title, current);
+            fresh.Validate(false);
+            Check(!fresh.All.Select(s => s.id).Intersect(current.All.Select(s => s.id)).Any(), "independent " + title);
+            Check(fresh.All.All(s => s.kind == "unassigned" || s.InvalidReason == null), "valid " + title);
+        }
+        foreach (var title in new[] { "复制当前轮盘", "六项基础工具" }) {
+            var fresh = WheelMenus.Preset(title, current);
+            Check(fresh.actions.Select(s => s.kind).SequenceEqual(current.actions.Select(s => s.kind)) &&
+                fresh.actions[5].Primary?.placement == "maximize", "preserve release and daily actions");
+        }
+        var editing = WheelMenus.Preset("文本编辑", current);
+        Check(editing.actions.Select(s => s.target).SequenceEqual(
+            new[] { "key:^c", "key:^v", "key:^f", "key:^a", "key:^z", "key:^y" }), "editing shortcuts");
+        Check(Archive.Import(Archive.Export(editing)).All.All(s => s.kind == "unassigned"), "local shortcuts stay local");
+        Check(WheelMenus.Preset("开发与文件", current).actions[1].children.Count == 4, "developer folders");
+        Check(WheelMenus.Preset("日常效率", current).actions.Select(s => s.target).SequenceEqual(
+            new[] { "", "recent", "favorites", "", "clips" }), "productivity tools");
+        foreach (var mode in new[] { "tab", "switch", "new" }) {
+            var browser = new Sector("browser") { browserMode = mode };
+            Check(WheelMenus.WithMenu(browser).Primary.browserMode == mode, "browser release choice");
+        }
+    }
+
+    private static void CheckSearch()
+    {
+        var config = new Settings();
+        WheelMenus.Upgrade(config.Active);
+        var before = Json.Write(config.Active);
+        WheelMenus.UpgradeDaily(config);
+        CheckPresets(config.Active);
+        var shown = WheelMenus.Present(config.Active.actions, config.tools, true);
+        Check(shown.Select(x => x.Primary?.kind).SequenceEqual(new[] {
+            "terminal", "captureClipboard", "browser", "search", "folder", "window"
+        }), "six release actions");
+        Check(shown[2].Primary.browserMode == "tab" && shown[3].children.Select(c => c.searchScope)
+            .SequenceEqual(new[] { "apps", "actions", "files", "favorites", "clips" }), "search fan and browser default");
+        var aim = new Aim();
+        aim.Track(shown, 0, .33, 110, false, 0);
+        Check(aim.Selected(shown)?.kind == "search" && shown[3].Duplicate().Primary.kind == "search", "downward search");
+        Check(WheelMenus.WithMenu(config.Active.actions[3]).Primary.kind == "search", "editable fan release");
+        Check(!SearchEntry.Actions(config, config.Active).Any(x => x.kind == "search"), "no recursive search");
+        foreach (bool pinned in new[] { false, true }) {
+            var daily = SearchEntry.Actions(config, config.Active).Select(a => SearchEntry.ActionRow(a, pinned, null)).ToList();
+            var matches = SearchEntry.Results(daily, "actions", "zd");
+            Check(matches.First().Title == (pinned ? "取消置顶" : "置顶") && matches.Any(row => row.Title == "终端"),
+                "explicit window shortcut wins over terminal initials in the daily wheel");
+            Check(SearchEntry.Results(daily, "actions", "zhongduan").First().Title == "终端", "terminal by spelling");
+        }
+        config.Active.actions.RemoveAt(3);
+        var restored = Settings.Load(Json.Write(config));
+        WheelMenus.UpgradeDaily(restored);
+        Check(Json.Write(restored.Active).SequenceEqual(before), "removal persists");
+        var custom = new Settings();
+        custom.Active.actions[2].browserMode = "switch";
+        WheelMenus.UpgradeDaily(custom);
+        Check(custom.Active.actions.Count == 5 && WheelMenus.WithMenu(custom.Active.actions[2]).Primary.browserMode == "switch",
+            "explicit browser choice preserved");
+        var fixture = File.ReadAllBytes("Shared/Fixtures/Search.orbitring.json");
+        Invalid(() => Archive.Import(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(fixture).Replace("\"apps\"", "\"invalid\""))));
+        var shared = Archive.Import(fixture);
+        var copy = Archive.Import(Archive.Export(shared));
+        Check(copy.All.Where(c => c.kind == "search").Select(c => c.searchScope).SequenceEqual(
+            new string[] { null, "apps", "actions", "files", "favorites", "clips" }), "shared search scopes");
+        var rows = new[] {
+            new SearchEntry("actions", "左半屏", "窗口", null), new SearchEntry("apps", "Ghostty", "应用", null),
+            new SearchEntry("files", "secret", "", null), new SearchEntry("clips", "secret", "", null)
+        };
+        Check(SearchEntry.Results(rows, "all", "ZBP 窗口").Single() == rows[0] &&
+            SearchEntry.Results(rows, "actions", "zuoban").Single() == rows[0], "search initials and spelling");
+        Check(SearchEntry.Results(rows, "all", "").Count == 2 && SearchEntry.Results(rows, "all", "secret").Count == 0 &&
+            SearchEntry.Results(rows, "clips", "secret").Single() == rows[3], "private scopes excluded");
+        Check(PreferenceIndex.Find("文件 终端").Single() == "文件与资源管理器" &&
+            PreferenceIndex.Find("ocr").Single() == "截图与贴图", "settings keywords");
+    }
+
+    private static void CheckWheelMenus()
+    {
+        var config = new Settings();
+        WheelMenus.Upgrade(config.Active);
+        var items = WheelMenus.Present(config.Active.actions,config.tools,false);
+        Check(items.Select(s=>s.Primary?.kind).SequenceEqual(new[]{"terminal","captureClipboard","browser","folder","window"}), "five release actions");
+        Check(items[4].children.Count==6 && items[3].children.First().target=="~/Downloads", "single display and files");
+        var stock = config.Active.actions[4];
+        Check(stock.children.Select(c => c.placement).SequenceEqual(new[] {
+            "maximize", "right", "nextDisplay", "minimize", "toggleTopmost", "center", "left"
+        }) && stock.Primary == stock.children[0] && stock.Primary.toggleZoom, "daily window order and release");
+        var extras = Enumerable.Range(0, 3).Select(i => new Sector("utility", "key", "key:^" + i));
+        foreach (bool multi in new[] { false, true }) {
+            var shown = WheelMenus.Present(config.Active.actions, config.tools, multi);
+            WheelMenus.AddWindowShortcuts(shown, multi, extras);
+            var group = shown[4];
+            Check(group.name == "窗口与应用" && group.children.Count == 8 && group.primaryId == stock.primaryId &&
+                group.children.Count(c => c.kind == "utility") == (multi ? 1 : 2) &&
+                group.children[6].placement == "center" && group.children[7].placement == "left" &&
+                stock.children.Count == 7, "shortcuts fill remaining slots only");
+        }
+        var old = config.Snapshot();
+        old.Active.actions[4].children.RemoveRange(3, 2);
+        var customized = old.Snapshot();
+        customized.Active.actions[4].children[1].name = "我的右侧";
+        WheelMenus.UpgradeDaily(customized);
+        Check(customized.Active.actions[4].children.Count == 5, "preserve customized window menu");
+        var legacy = WheelMenus.Present(old.Active.actions, old.tools, true);
+        WheelMenus.AddWindowShortcuts(legacy, true, extras);
+        Check(legacy[4].children.Count == 8, "legacy shortcuts");
+        WheelMenus.UpgradeDaily(old);
+        Check(old.Active.actions.Count == 6 && old.Active.actions[5].children.Count == 7 &&
+            old.Active.actions[5].primaryId == stock.primaryId, "upgrade window menu before search");
+        old.Active.actions[5].children.RemoveRange(3, 2);
+        var restarted = Settings.Load(Json.Write(old));
+        WheelMenus.UpgradeDaily(restarted);
+        Check(restarted.Active.actions[5].children.Count == 5, "window removal persists");
+        restarted.windowMenuMigrated = false;
+        WheelMenus.UpgradeDaily(restarted);
+        Check(restarted.Active.actions[5].children.Count == 7, "upgrade after search migration");
+        Check(items[1].children.Count==7 && items[1].children[0].target=="pin", "camera menu");
+        var copy=items[4].Duplicate();
+        copy.children.Reverse();
+        Check(copy.Primary.toggleZoom && copy.primaryId!=items[4].primaryId,"duplicate and reorder preserve release");
+        copy.noDwell=true;
+        Check(WheelMenus.Present(new List<Sector>{copy},config.tools,true)[0].kind=="window","hide submenu keeps primary");
+        copy.children.Remove(copy.Primary);
+        Check(copy.Primary==null,"deleting primary clears release");
+        for(int parent=0;parent<5;parent++)for(int n=3;n<=8;n++)for(int i=0;i<n;i++){
+            double a=Aim.Bearing(parent,5,-1,0)+WheelMenus.Slot(i,n)*2*Math.PI/WheelMenus.Slots;
+            Check(WheelMenus.Hit(Math.Cos(a),Math.Sin(a),parent,5,n,-1)==i,"fan rendering matches hit");
+            Check(WheelMenus.Hit(0,1,0,5,n,-1)==-1,"empty space cancels");
+        }
+        var custom=Profile.Default();custom.actions[3].name="私人目录";
+        WheelMenus.Upgrade(custom);
+        Check(custom.actions[4].kind=="folder","leave custom wheel alone");
+        config.Active.actions[0].terminalOverride=@"C:\Private\terminal.exe";
+        var local=Settings.Load(Json.Write(config.Snapshot()));
+        Check(local.Active.actions[4].Primary.toggleZoom && local.Active.actions[0].terminalOverride!=null,"local menus persist");
+        var export=Archive.Export(config.Active);
+        Check(!Encoding.UTF8.GetString(export).Contains("Private") && Archive.Import(export).actions[3].children[3].kind=="unassigned","local menu actions stay local");
     }
 
     private static void CheckTriggers()
@@ -179,6 +780,263 @@ internal static class Tests
         }
     }
 
+    private static async Task CheckLocalScripts()
+    {
+        var script = new LocalScript { name = "项目检查", category = "开发", code = "Write-Output 'sample'" };
+        var settings = new Settings();
+        settings.scripts.Add(script);
+        var scene = new Scene { recipe = SceneRecipe.Templates()[0], executionMode = SceneMode.Parallel };
+        scene.recipe.steps.Insert(2, new PluginStep { kind = LocalScript.Reference, value = script.id });
+        settings.scenes.Add(scene);
+        settings.Active.actions[0] = new Sector(LocalScript.Reference, script.name, script.id);
+        var restored = Settings.Load(Json.Write(settings.Snapshot()));
+        var entry = LocalScript.Resolve(restored.scripts, script.id);
+        Check(entry.Uses(restored).Count() == 2 && entry.Trial().Current.steps.Single().value == script.code,
+            "script source and both references survive restart");
+        entry.enabled = false;
+        Invalid(() => LocalScript.Resolve(restored.scripts, script.id));
+        Invalid(() => LocalScript.Resolve(settings.scripts, "missing"));
+        Invalid(() => LocalScript.ValidateAll(new[] { script, script.Copy() }));
+        Invalid(() => new LocalScript { name = "bad", path = @"C:\bad.cmd" }.Validate());
+        Check(script.enabled, "script snapshot isolated");
+        var portable = Archive.Export(settings.Active);
+        Check(Archive.Import(portable).actions[0].kind == "unassigned" &&
+            !Encoding.UTF8.GetString(portable).Contains(script.id), "no script binding in portable wheel");
+        Invalid(() => scene.recipe.Export());
+        Invalid(() => ImportLink.ForScene(scene.recipe));
+        Invalid(() => SceneRecipe.Parse(Encoding.UTF8.GetString(Json.Write(scene.recipe))));
+        var groups = new List<string>();
+        await SceneFlow.ExecuteAsync(scene, scene.Plan(_ => true), (index, sector, concurrent) => {
+            if (index == 2) Check(!concurrent && sector.target == script.id, "script always isolated");
+            return Task.CompletedTask;
+        }, default, (start, end) => groups.Add($"{start}-{end}"));
+        Check(string.Join(",", groups) == "0-1,2-2,3-3", "script separates simultaneous launch groups");
+        scene.executionMode = SceneMode.Mixed;
+        var last = -1;
+        try {
+            await SceneFlow.ExecuteAsync(scene, scene.Plan(_ => true), (index, sector, concurrent) => {
+                last = index;
+                if (index == 2) throw new IOException("fixture");
+                return Task.CompletedTask;
+            }, default, (_, _) => { });
+            throw new Exception("did not stop on script failure");
+        } catch (InvalidOperationException) { Check(last == 2, "script failure stops later steps"); }
+    }
+
+    private static async Task CheckAutomation()
+    {
+        var field = new ScriptField { key = "NAME", label = "名称" };
+        var sample = new ScriptDraft { name = "Python 示例", language = "python", fields = new List<ScriptField> { field },
+            code = "import os\nprint(os.environ['ORBIT_NAME'])" };
+        var parsed = ScriptDraft.Parse(Encoding.UTF8.GetString(Json.Write(sample)));
+        Check(parsed.options.python && parsed.options.fields.Single().Variable == "ORBIT_NAME", "AI parameter form");
+        var cloned = parsed.Copy();
+        cloned.options.fields[0].label = "changed";
+        Check(parsed.options.fields[0].label == "名称", "detached parameter editor");
+        Invalid(() => new ScriptField { key = "INPUT", label = "bad" }.Validate());
+        Invalid(() => new ScriptField { key = "X", label = "bad", type = "multi" }.Validate());
+        Invalid(() => new ScriptOptions { fields = new List<ScriptField>{field,field} }.Validate());
+        foreach (var item in ScriptDraft.Samples()) item.Validate();
+        var source = parsed.Source;
+        source.node = Guid.NewGuid().ToString();
+        var other = new PluginStep { kind = "script", value = "Write-Output $env:ORBIT_INPUT", condition = StepCondition.Contains,
+            match = "ok", after = source.node, passOutput = true };
+        StepGraph.Validate(new[] { source, other });
+        Invalid(() => StepGraph.Validate(new[] { other, source }));
+        var graph = new StepGraph();
+        Check(!graph.Allows(other, 1, out _), "missing upstream skipped");
+        graph.Record(source, true, "ok!");
+        Check(graph.Allows(other, 1, out var input) && input == "ok!", "conditional data edge");
+        other.condition = StepCondition.Failed;
+        Check(!graph.Allows(other, 1, out _), "failure branch skipped");
+        graph.Record(source, false, "");
+        Check(graph.Allows(other, 1, out _), "failure branch taken");
+        var config = new Settings();
+        config.scripts.Add(parsed);
+        Check(Settings.Load(Json.Write(config)).scripts[0].options.fields.Count == 1, "parameter persistence");
+        if (Environment.GetEnvironmentVariable("ORBIT_TEST_PYTHON") != "1") return;
+        using (var first = new WorkflowScript(source, null))
+        using (var second = new WorkflowScript(other, null)) {
+            const string literal = "中文 & | $HOME ' test";
+            first.Values["ORBIT_NAME"] = literal;
+            await first.Run(default);
+            Check(first.Output == literal, "python unicode environment");
+            second.Values["ORBIT_INPUT"] = first.Output;
+            await second.Run(default);
+            Check(second.Output == literal, "powershell unicode environment");
+        }
+    }
+
+    private static async Task CheckStepRecovery()
+    {
+        var scene = new Scene { recipe = SceneRecipe.Templates()[0] };
+        var step = scene.recipe.steps[1];
+        var scriptError = new ScriptExitException(1, 2288, "正在检查工作环境……",
+            "C:\\示例\\07-模拟失败（预期\n退出码1）.ps1 : 模拟错误：工作环境检查未通过\r\n    + CategoryInfo : NotSpecified",
+            "PowerShell details");
+        Check(scriptError.Reason == "模拟错误：工作环境检查未通过", "show stderr without wrapped paths or metadata");
+        var prompt = new Queue<FailureChoice>();
+        var recovery = new StepRecovery(f => {
+            Check(f.Number == 2 && f.ExitCode == 1 && f.Milliseconds == 2288 &&
+                f.Details == "PowerShell details", "structured failure context");
+            return prompt.Dequeue();
+        });
+        var calls = new int[3];
+        async Task Run()
+        {
+            var plan = scene.Plan(_ => true);
+            await SceneFlow.ExecuteAsync(scene, plan, async (index, item, parallel) => {
+                await recovery.Run(scene.recipe.steps[index], index, "test", () => {
+                    calls[index]++;
+                    return index == 1 ? Task.FromException(scriptError) : Task.CompletedTask;
+                }, default);
+            }, default, (_, _) => { });
+        }
+        step.failure = FailureMode.Ask;
+        prompt.Enqueue(FailureChoice.Retry);
+        prompt.Enqueue(FailureChoice.Skip);
+        await Run();
+        Check(calls.SequenceEqual(new[] { 1, 2, 1 }) && recovery.Skipped.SetEquals(new[] { 2 }),
+            "retry only failed step then skip and resume");
+        step.failure = FailureMode.Continue;
+        await Run();
+        Check(calls.SequenceEqual(new[] { 2, 3, 2 }), "continue without prompting");
+        step.failure = FailureMode.Retry;
+        step.retries = 1;
+        Check(scene.Snapshot().recipe.steps[1].retries == 1, "local retries saved");
+        Invalid(() => scene.recipe.Export());
+        prompt.Enqueue(FailureChoice.Stop);
+        try { await Run(); throw new Exception("expected stop after retry"); }
+        catch (OperationCanceledException) {
+            Check(calls.SequenceEqual(new[] { 3, 5, 2 }) && recovery.StoppedAt?.Attempt == 2, "bounded retry and stop");
+        }
+        step.retries = 6;
+        Invalid(scene.Validate);
+        step.retries = 0;
+        step.failure = FailureMode.Stop;
+        recovery = new StepRecovery(f => { Check(!f.CanChoose, "default stop"); return FailureChoice.Skip; });
+        try { await Run(); throw new Exception("expected default stop"); }
+        catch (OperationCanceledException) { Check(calls[2] == 2, "no further launches"); }
+        step.failure = FailureMode.Retry;
+        step.retries = 2;
+        recovery = new StepRecovery(f => throw new Exception("unexpected prompt"));
+        int attempts = 0;
+        Check(await recovery.Run(step, 0, "retry", () => ++attempts == 1 ?
+            Task.FromException(scriptError) : Task.CompletedTask, default) && attempts == 2, "successful automatic retry");
+        using var stop = new CancellationTokenSource();
+        var run = recovery.Run(step, 1, "cancel", () => { attempts++; return Task.FromException(scriptError); }, stop.Token);
+        stop.Cancel();
+        try { await run; throw new Exception("cancel did not stop recovery"); }
+        catch (OperationCanceledException) { Check(attempts == 3, "cancel during retry delay"); }
+        var draft = new WorkflowDraft();
+        draft.Current.steps[0].failure = FailureMode.Ask;
+        Check(draft.SaveCopy().manifest.commands[0].steps[0].failure == FailureMode.Ask, "workflow policy persists");
+        Invalid(() => draft.File.Export());
+    }
+
+    private static async Task CheckLongPlans()
+    {
+        var scene = new Scene { recipe = new SceneRecipe { name = "长场景" }, executionMode = SceneMode.Mixed };
+        for (int i = 0; i < 32; i++) scene.recipe.steps.Add(WorkflowDraft.NewStep("browser"));
+        Check(SceneRecipe.Parse(scene.recipe.Export()).steps.Count == 32, "32 portable steps");
+        scene.recipe.steps.Add(WorkflowDraft.NewStep("browser"));
+        Invalid(scene.Validate);
+        scene.recipe.steps.RemoveAt(32);
+        int active = 0, peak = 0, calls = 0;
+        await SceneFlow.ExecuteAsync(scene, scene.Plan(_ => true), async (index, step, concurrent) => {
+            if (index == 31) Check(!concurrent && active == 0, "last step after all batches");
+            int now = Interlocked.Increment(ref active);
+            peak = Math.Max(peak, now);
+            Interlocked.Increment(ref calls);
+            await Task.Delay(8);
+            Interlocked.Decrement(ref active);
+        }, default, (_, _) => { });
+        Check(peak == 4 && calls == 32, "bounded mixed launches");
+        var steps = scene.recipe.steps;
+        steps.RemoveRange(9, 23);
+        steps[1] = new PluginStep { kind = "application", value = "missing", disabled = true };
+        steps[8] = new PluginStep { kind = LocalScript.Reference, value = Guid.NewGuid().ToString() };
+        var plan = scene.Snapshot().Plan(_ => false);
+        Check(plan.Count == 8 && plan.Last().EditorIndex == 8, "disabled app excluded before preflight");
+        try {
+            await SceneFlow.ExecuteAsync(scene, plan, (_, item, _) => {
+                if (item.kind == LocalScript.Reference) throw new IOException("fixture");
+                return Task.CompletedTask;
+            }, default, (_, _) => { });
+            throw new Exception("ninth step did not fail");
+        } catch (InvalidOperationException ex) { Check(ex.Message.Contains("第 9 步"), "original error index"); }
+        steps[8].disabled = true;
+        Check(scene.Plan(_ => true).All(op => op.Kind != LocalScript.Reference), "no disabled script dispatch");
+        steps[7] = WorkflowDraft.NewStep("wait");
+        Invalid(scene.Validate);
+        steps.ForEach(s => s.disabled = true);
+        Invalid(scene.Validate);
+        var draft = new WorkflowDraft();
+        draft.Current.steps.Clear();
+        for (int i = 0; i < 32; i++) draft.AddStep("browser");
+        draft.Current.steps[2] = new PluginStep { kind = "application", value = "missing", disabled = true };
+        var stored = draft.SaveCopy();
+        stored.enabled = true;
+        Check(stored.Plan(draft.Current.id, _ => false).Count == 31, "disabled workflow step stays skipped");
+        Invalid(() => stored.manifest.Export());
+        Check(StepLimits.ScriptSeconds(0) == 30 && StepLimits.ScriptSeconds(600) == 600, "timeout range");
+        Invalid(() => StepLimits.ScriptSeconds(601));
+    }
+
+    private static async Task CheckSceneModes()
+    {
+        var scene = new Scene { recipe = SceneRecipe.Templates()[0] };
+        var plan = scene.Plan(_ => true);
+        Check(scene.Snapshot().executionMode == SceneMode.Serial, "legacy scenes are serial");
+        foreach (var mode in new[] { SceneMode.Serial, SceneMode.Parallel, SceneMode.Mixed }) {
+            scene.executionMode = mode;
+            Check(scene.Snapshot().executionMode == mode && !scene.recipe.Export().Contains("executionMode"),
+                "local execution mode round trip");
+            var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var calls = new List<int>();
+            var run = SceneFlow.ExecuteAsync(scene, plan, (index, item, concurrent) => {
+                calls.Add(index);
+                Check(concurrent == (mode == SceneMode.Parallel || (mode == SceneMode.Mixed && index < 2)),
+                    "only concurrent launches suppress focus");
+                return index == 0 ? gate.Task : Task.CompletedTask;
+            }, default, (_, _) => { });
+            Check(calls.Count == (mode == SceneMode.Serial ? 1 : mode == SceneMode.Mixed ? 2 : 3),
+                "dispatch up to the first barrier");
+            gate.SetResult(true);
+            await run;
+            Check(calls.SequenceEqual(new[] { 0, 1, 2 }), "all steps exactly once");
+        }
+        scene.executionMode = SceneMode.Parallel;
+        scene.recipe.steps.Add(new PluginStep { kind = "application", value = "editor" });
+        scene.bindings["editor"] = @"C:\Tools\editor.exe";
+        scene.prefill = true;
+        scene.recipe.steps.Insert(2, new PluginStep { kind = "wait", value = "1" });
+        plan = scene.Plan(_ => true);
+        var groups = new List<string>();
+        await SceneFlow.ExecuteAsync(scene, plan, (_, _, _) => Task.CompletedTask, default,
+            (a, b) => groups.Add($"{a}-{b}"));
+        Check(string.Join(",", groups) == "0-1,2-2,3-3,4-4", "wait separates groups and prefill runs alone");
+        using var stop = new CancellationTokenSource();
+        try {
+            await SceneFlow.ExecuteAsync(scene, plan, (index, item, concurrent) => {
+                Check(index < 2, "no later batches on cancellation");
+                stop.Cancel();
+                return Task.CompletedTask;
+            }, stop.Token, (_, _) => { });
+            throw new Exception("Scene ignored cancellation");
+        } catch (OperationCanceledException) { }
+        try {
+            await SceneFlow.ExecuteAsync(scene, plan, (index, item, concurrent) => {
+                if (index == 1) throw new IOException("test failure");
+                Check(index == 0, "no later batches on failure");
+                return Task.CompletedTask;
+            }, default, (_, _) => { });
+            throw new Exception("Scene ignored failure");
+        } catch (InvalidOperationException error) {
+            Check(error.Message.Contains("第 2 步"), "concurrent failure preserves editor step");
+        }
+    }
+
     private static void CheckScenes()
     {
         CheckSceneExamples();
@@ -251,7 +1109,7 @@ internal static class Tests
         Invalid(() => SceneRecipe.Parse(new string('a', Plugin.Limit + 1)));
         scene.recipe.steps.Add(WorkflowDraft.NewStep("wait"));
         Invalid(scene.recipe.Validate);
-        scene.recipe.steps = Enumerable.Repeat(WorkflowDraft.NewStep("browser"), 9).ToList();
+        scene.recipe.steps = Enumerable.Repeat(WorkflowDraft.NewStep("browser"), 33).ToList();
         Invalid(scene.recipe.Validate);
     }
 
@@ -273,6 +1131,15 @@ internal static class Tests
             File.WriteAllBytes(args[2], source.Export());
             return 0;
         }
+        if (args.Length == 3 && args[0] == "--exchange-daily") {
+            var daily = Archive.Import(File.ReadAllBytes(args[1]));
+            var stock = WheelMenus.Preset("六项基础工具", null);
+            Check(daily.actions.Select(s => s.kind).SequenceEqual(stock.actions.Select(s => s.kind)) &&
+                daily.actions[5].children.Select(s => s.placement).SequenceEqual(stock.actions[5].children.Select(s => s.placement)),
+                "Mac daily wheel and window actions");
+            File.WriteAllBytes(args[2], Archive.Export(daily));
+            return 0;
+        }
         if (args.Length == 3 && args[0] == "--exchange") {
             var source = Archive.Import(File.ReadAllBytes(args[1]));
             var original = Archive.Import(File.ReadAllBytes("Shared/Example.orbitring.json"));
@@ -287,8 +1154,16 @@ internal static class Tests
         foreach (string input in new[] { url+"1.2",url+"3.0.1-beta",url+"2.1.2?param=x", "https://example.org/tag/v9.0.0" })
             Check(Product.ReleaseVersion(new Uri(input)) == null, "reject unexpected release " + input);
         CheckTriggers();
+        CheckWindowLayout();
+        CheckSearch();
+        CheckWheelMenus();
         CheckDirectionReview();
         CheckScenes();
+        CheckSceneModes().GetAwaiter().GetResult();
+        CheckLongPlans().GetAwaiter().GetResult();
+        CheckStepRecovery().GetAwaiter().GetResult();
+        CheckAutomation().GetAwaiter().GetResult();
+        CheckLocalScripts().GetAwaiter().GetResult();
         SharedSceneTests.Run();
         CheckImports();
         var defaults = new Settings();
@@ -736,6 +1611,8 @@ internal static class Tests
         Check(WheelMotion.Fit(440, 1.64, 500, 320, -10)*1.64 <= 311, "fit small work area");
         bool Flick(long ms, double dx = 100, double clearance = 320, bool same = true) =>
             WheelMotion.Flick(ms, dx, 0, 330, 1.64, clearance, same);
+        Check(WheelMotion.FlickHint(330, 220).Contains("93 DIP") && WheelMotion.FlickHint(330, 220).Contains("55–220"), "quick hint defaults");
+        Check(WheelMotion.FlickHint(260, 600).Contains("80 DIP") && WheelMotion.FlickHint(440, 600).Contains("55–280"), "quick hint limits");
         Check(Flick(55) && Flick(280) && !Flick(54) && !Flick(281), "quick time");
         Check(!Flick(100, 90) && !Flick(100, 102, 229) && !Flick(100, 110, 320, false), "quick safeguards");
         var settings = new Settings();
@@ -768,11 +1645,13 @@ internal static class Tests
         draft.AddStep("wait");
         draft.AddStep("application");
         var steps = draft.Current.steps;
-        steps[1].value = "3000";
-        steps[4].value = "2001";
-        Check(draft.Problem().Contains("5 秒"), "combined wait limit");
-        steps[4].value = "2000";
+        steps[1].value = "30000";
+        steps[4].value = "30000";
+        for (int i = 0; i < 3; i++) steps.Insert(5, new PluginStep { kind = "wait", value = "20001" });
+        Check(draft.Problem().Contains("120 秒"), "combined wait limit");
+        steps[4].value = "29997";
         Check(draft.Problem() == null, "wait boundary");
+        steps.RemoveRange(5, 3);
         Invalid(() => draft.TrialStep(-1, null, _ => true));
         Invalid(() => draft.TrialStep(draft.Current.steps.Count, null, _ => true));
         Invalid(() => draft.TrialStep(5, null, _ => true));
@@ -835,9 +1714,9 @@ internal static class Tests
         Check(effects.SequenceEqual(new[] { "https://example.org" }), "single step only");
         Check(WorkflowDraft.NewStep("terminal", "~/Desktop").value == "~/Desktop", "preserve folder");
         Check(WorkflowDraft.NewStep("browser", "x").value == "", "clear unrelated fields");
-        for (int n = 0; n < 10; n++) draft.AddStep("browser");
-        Check(steps.Count == 8, "max steps");
-        for (int n = 0; n < 10; n++) draft.RemoveStep(0);
+        for (int n = 0; n < 36; n++) draft.AddStep("browser");
+        Check(steps.Count == 32, "max steps");
+        for (int n = 0; n < 36; n++) draft.RemoveStep(0);
         Check(steps.Count == 1, "min steps");
         for (int n = 0; n < 14; n++) draft.AddCommand();
         string id = draft.Current.id;
@@ -1002,7 +1881,7 @@ internal static class Tests
             serialized.Replace("OrbitRingPlugin","OrbitRing"),
             serialized.Replace("\"revision\":1","\"revision\":0"),
             serialized.Replace("\"kind\":\"folder\"","\"kind\":\"shell\""),
-            serialized.Replace("\"value\":\"350\"","\"value\":\"3500\""),
+            serialized.Replace("\"value\":\"350\"","\"value\":\"30001\""),
             serialized.Replace("\"value\":\"350\"","\"value\":\"-1\""),
             serialized.Replace("\"value\":\"350\"","\"value\":350"),
             serialized.Replace("\"kind\":\"wait\"","\"kind\":\"wait\",\"script\":\"not allowed\""),
@@ -1018,7 +1897,7 @@ internal static class Tests
         var badSteps = Plugin.Parse(desk.Export());
         badSteps.commands[0].steps.Add(new PluginStep { kind = "wait", value = "300" });
         Invalid(badSteps.Validate);
-        badSteps.commands[0].steps = Enumerable.Repeat(new PluginStep { kind = "browser", value = "" }, 9).ToList();
+        badSteps.commands[0].steps = Enumerable.Repeat(new PluginStep { kind = "browser", value = "" }, 33).ToList();
         Invalid(badSteps.Validate);
         var model = new Settings();
         model.Install(dev);

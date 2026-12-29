@@ -6,6 +6,7 @@ using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Xml;
 
 namespace OrbitRing
@@ -23,9 +24,16 @@ namespace OrbitRing
 
         public IEnumerable<string> Slots => steps.Where(s => s.kind == "application").Select(s => s.value).Distinct();
 
-        public void Validate()
+        internal bool HasScripts => steps?.Any(s => s?.kind == LocalScript.Reference) == true;
+        internal bool LocalOnly => HasScripts || steps?.Any(s => s != null && (s.disabled || s.timeoutSeconds != 0 || s.CustomFailure || s.Linked || s.options != null)) == true;
+        internal PluginStep LastEnabled => steps.LastOrDefault(s => !s.disabled);
+
+        public void Validate() => Validate(false);
+
+        internal void Validate(bool local)
         {
-            if (RustCore.SupportsScenes) {
+            if (LocalOnly && !local) throw new InvalidDataException("含本机步骤、流程连线或自定义失败策略的场景仅限本机。");
+            if (RustCore.SupportsScenes && !LocalOnly) {
                 RustCore.Config(RustCore.ConfigOp.EncodeScene, Json.Write(this), validateOnly: true);
                 return;
             }
@@ -34,20 +42,30 @@ namespace OrbitRing
                 throw new InvalidDataException("场景名称需要 1–32 个字符。");
             if (text == null || text.Length > 4000 || Plugin.Unsafe(text.Replace("\r", "").Replace("\n", "").Replace("\t", "")))
                 throw new InvalidDataException("模板最多 4000 字，不能包含隐藏控制字符。");
-            if (steps == null || steps.Count < 1 || steps.Count > 8 || steps.Any(s => s == null))
-                throw new InvalidDataException("每个场景需要 1–8 步。");
+            if (steps == null || steps.Count < 1 || steps.Count > StepLimits.Count || steps.Any(s => s == null))
+                throw new InvalidDataException("每个场景需要 1–32 步。");
             int delay = 0;
+            StepGraph.Validate(steps);
+            if (LastEnabled == null) throw new InvalidDataException("请至少启用一个步骤。");
             for (int i = 0; i < steps.Count; i++) {
+                steps[i].ValidateFailure();
+                if (steps[i].disabled) continue;
+                if (steps[i].kind == LocalScript.Reference) {
+                    if (!Guid.TryParseExact(steps[i].value, "D", out _))
+                        throw new InvalidDataException("第 " + (i + 1) + " 步 · 请选择本机脚本。");
+                    continue;
+                }
                 try { delay += steps[i].Validate(); }
                 catch (InvalidDataException e) { throw new InvalidDataException("第 " + (i + 1) + " 步 · " + e.Message); }
             }
-            if (delay > 5000 || steps.Last().kind == "wait")
-                throw new InvalidDataException("累计等待不能超过 5 秒，末步不能是等待。");
+            if (delay > StepLimits.Total || LastEnabled.kind == "wait")
+                throw new InvalidDataException("累计等待不能超过 120 秒，末步不能是等待。");
             if (Json.Write(this).Length > Plugin.Limit) throw new InvalidDataException("场景不能超过 64 KB。");
         }
 
         internal byte[] Encoded()
         {
+            if (LocalOnly) throw new InvalidDataException("含本机步骤、流程连线或自定义失败策略的场景仅限本机。");
             if (RustCore.SupportsScenes) return RustCore.Config(RustCore.ConfigOp.EncodeScene, Json.Write(this));
             Validate();
             return Json.Write(this);
@@ -126,23 +144,110 @@ namespace OrbitRing
         {
             scene.Validate();
             SceneId = scene.id;
+            var checks = Enumerable.Repeat(-2, scene.recipe.steps.Count).ToArray();
+            var candidates = new Dictionary<int, PluginOperation>();
             for (int index = 0; index < scene.recipe.steps.Count; index++) {
                 token.ThrowIfCancellationRequested();
                 var step = scene.recipe.steps[index];
+                if (step.disabled) continue;
+                checks[index] = -1;
                 try {
-                    var operation = new PluginOperation(step,
-                        slot => scene.bindings.TryGetValue(slot, out string path) ? path : null, exists);
+                    var operation = step.kind == LocalScript.Reference
+                        ? new PluginOperation(Guid.Parse(step.value))
+                        : new PluginOperation(step, slot => scene.bindings.TryGetValue(slot, out string path) ? path : null, exists);
+                    operation.EditorIndex = index;
                     string issue = inspect?.Invoke(operation);
                     if (issue != null) issues.Add(index + 1, issue);
-                    else operations.Add(operation);
+                    else {
+                        candidates.Add(index + 1, operation);
+                        checks[index] = operation.Delay;
+                    }
                 } catch (InvalidDataException e) { issues.Add(index + 1, e.Message); }
             }
+            token.ThrowIfCancellationRequested();
+            int[] order = Order(checks);
+            if (issues.Count > 0) {
+                if (!order.SequenceEqual(issues.Keys.Select(i => -i))) throw new InvalidDataException("场景预检结果无效。");
+                return;
+            }
+            if (order.Length == 0 || !order.SequenceEqual(candidates.Keys.OrderBy(i => i)))
+                throw new InvalidDataException("场景步骤顺序无效。");
+            operations.AddRange(order.Select(i => candidates[i]));
+        }
+
+        internal static int[] Order(int[] checks)
+        {
+            if (RustCore.SupportsPlan) return Json.Read<int[]>(RustCore.Config(RustCore.ConfigOp.PlanScene, Json.Write(checks)), 512);
+            if (checks.Length < 1 || checks.Length > 32 || checks.Any(n => n < -2 || n > 30000) ||
+                checks.All(n => n == -2) || checks.Where(n => n > 0).Sum() > 120000)
+                throw new InvalidDataException("场景步骤无效。");
+            var rows = Enumerable.Range(1, checks.Length);
+            return checks.Contains(-1) ? rows.Where(i => checks[i-1] == -1).Select(i => -i).ToArray()
+                : rows.Where(i => checks[i-1] >= 0).ToArray();
         }
 
         public List<PluginOperation> Plan()
         {
             if (Issues.Count != 0) throw new InvalidDataException(Issues.First().Value);
             return operations;
+        }
+    }
+
+    internal enum SceneMode { Serial, Parallel, Mixed }
+
+    internal static class SceneFlow
+    {
+        internal static readonly string[] Labels = { "串行", "并行", "混合" };
+        internal static string Description(SceneMode mode, bool prefill)
+        {
+            if (mode == SceneMode.Serial) return "逐步打开并尝试置前，适合有先后依赖的操作。";
+            if (prefill) return "同组并行，等待可分组。预填应用始终最后单独打开。";
+            return mode == SceneMode.Mixed ? "每批最多并行 4 项，最后一步单独执行并尝试置前。"
+                : "每批最多并行 4 项。添加等待可分组。";
+        }
+
+        // Keep the original workflow (including Rust state transitions) for serial scenes.
+        // Each concurrent operation gets its own workflow state and original step number.
+        internal static async Task ExecuteAsync(Scene scene, IReadOnlyList<PluginOperation> plan,
+            Func<int, Sector, bool, Task> dispatch, CancellationToken token, Action<int, int> progress)
+        {
+            if (scene.executionMode == SceneMode.Serial) {
+                int current = 0;
+                await PluginFlow.ExecuteAsync(plan, item => dispatch(current, item, false), token,
+                    onStep: index => { current = index; progress(index, index); });
+                return;
+            }
+            int limit = plan.Count - (scene.executionMode == SceneMode.Mixed || scene.prefill ? 1 : 0);
+            for (int start = 0; start < plan.Count;) {
+                token.ThrowIfCancellationRequested();
+                int end = start + 1;
+                // Script steps run alone, after all preceding launches have settled.
+                bool CanGroup(int i) => plan[i].Delay == 0 && plan[i].Kind != LocalScript.Reference &&
+                    !scene.recipe.steps[plan[i].EditorIndex ?? i].Linked;
+                if (CanGroup(start))
+                    while (end < limit && CanGroup(end)) end++;
+                progress(start, end - 1);
+                var batch = new List<Task>();
+                var apps = new HashSet<string>(LocalApp.Comparer);
+                bool concurrent = end - start > 1;
+                for (int i = start; i < end; i++) {
+                    if (token.IsCancellationRequested) {
+                        await Task.WhenAll(batch);
+                        token.ThrowIfCancellationRequested();
+                    }
+                    int index = i;
+                    var step = plan[index];
+                    if (scene.reuseApps && step.Kind == "application" && !apps.Add(step.Target)) continue;
+                    batch.Add(PluginFlow.ExecuteAsync(new[] { step },
+                        item => dispatch(index, item, concurrent), token, index));
+                    if (batch.Count == StepLimits.Parallel) {
+                        await Task.WhenAll(batch);
+                        batch.Clear();
+                    }
+                }
+                await Task.WhenAll(batch);
+                start = end;
+            }
         }
     }
 
@@ -157,6 +262,8 @@ namespace OrbitRing
         [DataMember] public bool prefill;
         // Old settings without this member retain their launch-a-new-process behavior.
         [DataMember] public bool reuseApps = true;
+        // Local preference only. Shared recipes and legacy settings default to serial.
+        [DataMember(EmitDefaultValue = false)] public SceneMode executionMode;
         public static string ShortcutName(int number) => number == 0 ? "未设置" : "Ctrl + Alt + " + number;
 
         public Scene Snapshot()
@@ -166,13 +273,14 @@ namespace OrbitRing
 
         public void Validate()
         {
-            if (!Guid.TryParse(id, out _) || recipe == null || shortcut < 0 || shortcut > 9 || bindings == null)
+            if (!Guid.TryParse(id, out _) || recipe == null || shortcut < 0 || shortcut > 9 || bindings == null ||
+                !Enum.IsDefined(typeof(SceneMode), executionMode))
                 throw new InvalidDataException("场景设置无效。");
-            recipe.Validate();
+            recipe.Validate(local: true);
             if (bindings.Any(p => !recipe.Slots.Contains(p.Key) || LocalApp.Canonical(p.Value) == null))
                 throw new InvalidDataException("请选择有效的本机应用。");
-            if (prefill && (copyText || recipe.steps.Last().kind != "application" ||
-                !bindings.ContainsKey(recipe.steps.Last().value) || string.IsNullOrWhiteSpace(recipe.text) ||
+            if (prefill && (copyText || recipe.LastEnabled.kind != "application" ||
+                !bindings.ContainsKey(recipe.LastEnabled.value) || string.IsNullOrWhiteSpace(recipe.text) ||
                 recipe.text.Any(char.IsControl)))
                 throw new InvalidDataException("预填需要单行文字，末步需选择本机应用。");
         }

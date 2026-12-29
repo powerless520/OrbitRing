@@ -13,7 +13,7 @@ namespace OrbitRing
         internal Dictionary<string, string> Bindings = new Dictionary<string, string>();
         internal string Project;
         internal static bool SupportsProject(string path) =>
-            new[] { "Code.exe", "Code - Insiders.exe", "Cursor.exe" }.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
+            new[] { "Code.exe", "Code - Insiders.exe", "Cursor.exe" }.Contains(Path.GetFileName(path?.Replace('\\', '/')), StringComparer.OrdinalIgnoreCase);
         internal string Fingerprint => Convert.ToBase64String(Json.Write(File)) + "|" + Project + "|" +
             Convert.ToBase64String(Json.Write(Bindings));
         internal static readonly string[] Folders = { "~", "~/Desktop", "~/Documents", "~/Downloads" };
@@ -133,7 +133,7 @@ namespace OrbitRing
 
         internal void AddStep(string kind)
         {
-            if (Current.steps.Count < 8) Current.steps.Add(Create(kind));
+            if (Current.steps.Count < StepLimits.Count) Current.steps.Add(Create(kind));
         }
 
         internal void RemoveStep(int index)
@@ -163,17 +163,20 @@ namespace OrbitRing
                 int wait = 0;
                 for (int i = 0; i < command.steps.Count; ++i) {
                     var step = command.steps[i];
+                    if (step.disabled) continue;
                     string at = prefix + "第 " + (i+1) + " 步 · ";
                     try { wait += step.Validate(true); }
                     catch (InvalidDataException error) {
                         if (step.IsScript) return at + error.Message;
                         return at + (step.kind == "website" ? "请输入完整的 HTTPS 网址" :
                             step.kind == "application" ? "应用代号需以小写字母开头，最多 32 位" :
-                            step.kind == "wait" ? "等待时长需为 1–3000 的整数" : "请检查参数");
+                            step.kind == "wait" ? "等待时长需为 1–30000 的整数" : "请检查参数");
                     }
-                    if (wait > 5000) return at + "累计等待超过 5 秒";
+                    if (wait > StepLimits.Total) return at + "累计等待超过 120 秒";
                 }
-                if (command.steps.Last().kind == "wait") return prefix + "最后一步不能是等待";
+                var last = command.steps.LastOrDefault(s => !s.disabled);
+                if (last == null) return prefix + "请至少启用一步";
+                if (last.kind == "wait") return prefix + "最后一步不能是等待";
             }
             try {
                 File.Validate(true);

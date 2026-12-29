@@ -21,10 +21,14 @@ pub extern "C" fn orbit_v1_workflow(
 }
 
 fn transform(op: u32, bytes: &[u8]) -> Result<Vec<u8>, i32> {
-    if matches!(op, 8..=10) {
+    if op == 11 {
+        return orbit_core::search::rank(bytes).map_err(|_| -1);
+    }
+    if matches!(op, 8..=10 | 12) {
         return match op {
             8 => scene::read(bytes),
             9 => scene::encode(bytes),
+            12 => scene::plan(bytes),
             _ => scene::unique_name(bytes),
         }
         .map_err(|error| match error {
@@ -271,7 +275,9 @@ fn abi_contract() {
 
 #[test]
 fn scene_abi_reports_invalid_indices_and_never_writes_on_failure() {
-    let input = br#"{"format":"OrbitRingScene","version":1,"name":"A","steps":[{"kind":"browser","value":""},{"kind":"wait","value":"3001"}],"text":""}"#;
+    assert_eq!(transform(12, b"[0,-1,0,-1]").unwrap(), b"[-2,-4]");
+    assert_eq!(transform(12, b"[0,-2,100,0]").unwrap(), b"[1,3,4]");
+    let input = br#"{"format":"OrbitRingScene","version":1,"name":"A","steps":[{"kind":"browser","value":""},{"kind":"wait","value":"30001"}],"text":""}"#;
     let valid = br#"{"format":"OrbitRingScene","version":1,"name":"A","steps":[{"kind":"browser","value":""}],"text":""}"#;
     let mut output = [0xa5; 256];
     for op in [8, 9] {

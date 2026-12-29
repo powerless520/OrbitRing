@@ -118,7 +118,7 @@ unset ORBIT_SCENE_INPUT ORBIT_SCENE_OUTPUT
 
 ## 插件与工作流检查
 
-Rust、Windows 和 Mac 共用 [21 个插件样例](../Shared/Fixtures/plugins.json)，覆盖六种步骤、8 步和 5 秒边界、无效目标、隐藏格式字符等。运行各端现有测试即可。工作流测试注入模拟执行器，检查缺少绑定时零调用、失败中断、取消和试运行的步骤编号。
+Rust、Windows 和 Mac 共用 [21 个插件样例](../Shared/Fixtures/plugins.json)，覆盖六种步骤、32 步、单步 30 秒和累计 120 秒的限制、无效目标、隐藏格式字符等。运行各端现有测试即可。工作流测试注入模拟执行器，检查缺少绑定时零调用、失败中断、取消和试运行的步骤编号。
 
 在 Mac 项目根目录运行以下命令。C# 导出开发助手，Swift 读入并绑定模拟路径，导出后由 C# 对照原始清单。CI 对两种 Swift 引擎各执行一次。
 
