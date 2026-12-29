@@ -27,7 +27,7 @@ final class ConfigurationRecoveryTests: XCTestCase {
     }
 
     func testFreshInstallAndBackupRotation() throws {
-        XCTAssertEqual(try store.open { _ in XCTFail(); return false }, Configuration())
+        XCTAssertEqual(try store.open { _ in XCTFail(); return false }, .fresh)
         XCTAssertNil(defaults.object(forKey: current))
         let initial = saved
         XCTAssertTrue(initial.save(to: defaults))
@@ -90,7 +90,7 @@ final class ConfigurationRecoveryTests: XCTestCase {
         XCTAssertEqual(defaults.data(forKey: current), bytes)
         XCTAssertEqual(defaults.string(forKey: backup), "wrong type")
         XCTAssertFalse(Configuration().save(to: defaults))
-        XCTAssertEqual(try store.open { $0 == .reset }, Configuration())
+        XCTAssertEqual(try store.open { $0 == .reset }, .fresh)
         let all = defaults.dictionaryRepresentation()
         XCTAssertTrue(all.contains { $0.key.hasPrefix(current + ".damaged.") && $0.value as? Data == bytes })
         XCTAssertTrue(all.contains { $0.key.hasPrefix(backup + ".damaged.") && $0.value as? String == "wrong type" })

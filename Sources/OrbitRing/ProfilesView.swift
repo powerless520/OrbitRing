@@ -275,7 +275,7 @@ struct ProfilesView: View {
     private func editName(new: Bool) {
         creating = new
         name = new ? "" : model.editingProfile.name
-        preset = .copy
+        preset = .eight
         editingName = true
     }
 

@@ -154,7 +154,7 @@ struct SearchItem: Identifiable {
                 let menu = root.hasBuiltInMenu ? root.forPresentation(plan: nil, displays: 1) : root
                 guard menu.hasSubmenu else { continue }
                 for child in menu.children ?? [] {
-                    let name = child.browserCommand?.rawValue ?? child.captureCommand?.rawValue ?? child.id.uuidString
+                    let name = root.hasBuiltInMenu ? (child.browserCommand?.rawValue ?? child.captureCommand?.rawValue ?? child.kind.rawValue) : child.id.uuidString
                     append(child, "\(profile.name) › \(root.displayName)", key + ":" + name)
                 }
             }
@@ -185,7 +185,7 @@ struct SearchItem: Identifiable {
             }
         }
         for kind in [ActionKind.terminal, .browser, .captureClipboard, .screenshot, .textTools,
-                     .recentFiles, .favorites, .clipboardHistory] where !covered.contains(kind.rawValue) {
+                     .recentFiles, .favorites, .clipboardHistory, .color, .colorHex, .colorRGB, .colorHSL, .recentColors] where !covered.contains(kind.rawValue) {
             append(RingAction(kind: kind), "效率工具", "tool:" + kind.rawValue)
         }
         for placement in WindowPlacement.allCases where !covered.contains("window" + placement.rawValue) {

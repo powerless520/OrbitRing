@@ -81,6 +81,7 @@ namespace OrbitRing
             var covered = new HashSet<string>();
             if (profile != null) {
                 foreach (var root in WheelMenus.Present(profile.actions, settings.tools, true)) {
+                    if (root.release?.kind == "color") { covered.Add("color"); yield return root.release; }
                     foreach (var action in root.kind == "group" ? root.children : new List<Sector> { root }) {
                         if (action.kind == "layoutRef" || action.kind == "search" || action.kind == "scene" || action.kind == "plugin" ||
                             action.kind == LocalScript.Reference || action.InvalidReason != null) continue;
@@ -91,7 +92,7 @@ namespace OrbitRing
             }
             foreach (var placement in Sector.Placements.Keys)
                 if (!covered.Contains("window" + placement)) yield return new Sector("window") { placement = placement };
-            foreach (string kind in new[] { "terminal", "browser", "captureClipboard", "screenshot" })
+            foreach (string kind in new[] { "terminal", "browser", "captureClipboard", "screenshot", "color", "colorHex", "colorRGB", "colorHSL", "recentColors" })
                 if (!covered.Contains(kind)) yield return new Sector(kind) { browserMode = kind == "browser" ? "tab" : null };
             foreach (var scene in settings.scenes) yield return new Sector("scene", scene.recipe.name, scene.id);
             foreach (var plugin in settings.plugins.Where(p => p.enabled))
@@ -112,7 +113,7 @@ namespace OrbitRing
             "窗口管理 组合布局 项目工作区 项目窗口 返回编辑器 返回终端 补开 窗口标题 检查匹配 自动排窗 还原整组 1/3 2/3 划选时预览窗口位置 窗口布局 最小化 置顶 取消置顶 快捷操作 分屏 左半屏 右半屏 最大化 还原 居中 多显示器",
             "划词工具 选中文字 划词轮盘 搜索 翻译 大小写 JSON 时间戳",
             "截图与贴图 预览 停留 时长 标注 识字 OCR 翻译 历史 取色",
-            "剪贴板 历史 智能粘贴 纯文本 图片 排除 HEX RGB 取色",
+            "剪贴板 历史 智能粘贴 纯文本 图片 排除 HEX RGB HSL 取色 格式 最近颜色",
             "文件与资源管理器 终端 默认 terminal powershell Git Bash Windows Terminal Ghostty cmd 命令提示符 目录 跟随当前路径 选中项 拖拽 收藏夹 编辑器",
             "插件与工作流 场景 脚本管理 自动化 条件 Python",
             "快捷键 超级搜索 Ctrl 空格 全局 撤销 重做 复制分区",

@@ -7,6 +7,28 @@ struct ClipColor: Equatable {
     let blue: Int
     var hex: String { String(format: "#%02X%02X%02X", red, green, blue) }
     var rgb: String { "rgb(\(red), \(green), \(blue))" }
+    var hsl: String {
+        let r = Double(red), g = Double(green), b = Double(blue)
+        let high = max(r, g, b), low = min(r, g, b)
+        let delta = high - low, sum = high + low
+        var hue = 0.0
+        if delta > 0 {
+            if high == r { hue = (g - b) / delta }
+            else if high == g { hue = 2 + (b - r) / delta }
+            else { hue = 4 + (r - g) / delta }
+        }
+        let h = Int((hue * 60 + 360).rounded()) % 360
+        let s = delta == 0 ? 0 : Int((100 * delta / min(sum, 510 - sum)).rounded())
+        let l = Int((100 * sum / 510).rounded())
+        return "hsl(\(h), \(s)%, \(l)%)"
+    }
+    func formatted(_ format: String) -> String {
+        switch format {
+        case "RGB": return rgb
+        case "HSL": return hsl
+        default: return hex
+        }
+    }
     var swatch: NSColor { NSColor(srgbRed: CGFloat(red)/255, green: CGFloat(green)/255, blue: CGFloat(blue)/255, alpha: 1) }
 
     init?(_ color: NSColor) {

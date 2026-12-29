@@ -315,7 +315,7 @@ final class AppModel: ObservableObject {
 
     func performSearchAction(_ action: RingAction, front: NSRunningApplication?) {
         guard action.validationMessage == nil else { return }
-        if action.kind == .window || action.kind == .keyPress || action.kind == .terminal {
+        if action.kind == .window || action.kind == .keyPress || action.kind.isPaste || action.kind == .terminal {
             guard let front, !front.isTerminated,
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == front.processIdentifier else {
                 searchNotice("前台应用已切换，请重新搜索。")
@@ -328,6 +328,8 @@ final class AppModel: ObservableObject {
             let plan = windows.prepare(app: front, preview: false, point: NSEvent.mouseLocation)
             let resolved = action.forPresentation(plan: plan, displays: NSScreen.screens.count)
             windows.execute(resolved.placement ?? placement) { [weak self] in self?.searchNotice($0) }
+        } else if action.kind.isPaste {
+            paste(action, to: KeySender.capture(front))
         } else if let chord = action.chord, action.kind == .keyPress {
             sender.send(chord, to: KeySender.capture(front), trigger: config.trigger) { [weak self] in
                 self?.searchNotice($0.message)
@@ -347,7 +349,7 @@ final class AppModel: ObservableObject {
         let key = "orbit.didOfferPractice"
         guard !defaults.bool(forKey: key) else { return }
         defaults.set(true, forKey: key)
-        guard access == .needsPermission, config == Configuration(),
+        guard access == .needsPermission, config == .fresh,
               !ConfigurationStore(defaults: defaults).hasSavedSettings else { return }
         guideStep = .practice
         showsAccess = true
@@ -522,7 +524,7 @@ final class AppModel: ObservableObject {
             monitor.isEnabled = false
         }
         let front = NSWorkspace.shared.frontmostApplication
-        guard var profile = preview ? editingProfile : config.profile(for: front?.bundleIdentifier) else { return }
+        guard let profile = preview ? editingProfile : config.profile(for: front?.bundleIdentifier) else { return }
         if !preview, let shot = projectWheel.press {
             guard shot.project.isCurrent(plugins.installed), shot.generation == projectWheel.generation else {
                 overlay.notice("工作区已更改，请在菜单栏重新选择项目。")
@@ -535,7 +537,6 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        let clipboardWheel = ClipboardWheel(profile: &profile)
         if let source = SelectionReader.read(front: front, enabled: tools.automaticSelection, preview: preview) {
             overlay.present(at: point, config: config, items: SelectionMenu.entries, preview: false,
                             quick: quick, releasedAt: releasedAt) { [weak self] item in
@@ -551,7 +552,7 @@ final class AppModel: ObservableObject {
         let plan = profile.hasWindowPlacement ? windows.prepare(app: front, preview: preview, point: point) : nil
         let screens = plan?.desktop.screens.count ?? NSScreen.screens.count
         let activeProfile = preview ? profile : ContextWheel.applying(config, to: profile, bundle: front?.bundleIdentifier, displays: screens)
-        let target = !preview && activeProfile.hasKeyPress ? KeySender.capture(front) : .unavailable
+        let target = !preview && (activeProfile.hasKeyPress || activeProfile.needsPasteTarget) ? KeySender.capture(front) : .unavailable
         let menu = activeProfile.actions.map { $0.forPresentation(plan: plan, displays: screens) }
         var folderMenu = menu
         let finder = FinderActions(menu: &folderMenu, front: front, preview: preview)
@@ -573,18 +574,8 @@ final class AppModel: ObservableObject {
                 } else {
                     showToast("试用已取消，没有执行动作")
                 }
-            } else if let action, let command = clipboardWheel.command(for: action) {
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    let notice: (String) -> Void = { [weak self] in self?.overlay.notice($0) }
-                    switch command {
-                    case .history: showTool?(.clipboard)
-                    case .hex, .rgb: ClipboardWheel.pickColor(rgb: command == .rgb, notice: notice)
-                    case .plain, .smart:
-                        ClipboardWheel.paste(smart: command == .smart, sender: sender, target: target,
-                                             trigger: config.trigger, notice: notice)
-                    }
-                }
+            } else if let action, action.kind.isPaste, action.validationMessage == nil {
+                paste(action, to: target)
             } else if let action, action.kind == .window, let placement = action.placement, action.validationMessage == nil {
                 windows.execute(placement) { [weak self] message in self?.overlay.notice(message) }
             } else if let action, action.kind == .keyPress, let chord = action.chord, action.validationMessage == nil {
@@ -614,7 +605,7 @@ final class AppModel: ObservableObject {
     }
 
     func sampleColor(rgb: Bool) {
-        ClipboardWheel.pickColor(rgb: rgb) { [weak self] in self?.overlay.notice($0) }
+        ClipboardWheel.pickColor(rgb ? .colorRGB : .colorHex) { [weak self] in self?.overlay.notice($0) }
     }
 
     func runBrowser(_ action: RingAction, command: BrowserWheel.Command) {
@@ -671,7 +662,19 @@ final class AppModel: ObservableObject {
         showToast("已绑定「\(item.name)」，可按 ⌘Z 撤销。")
     }
 
+    private func paste(_ action: RingAction, to target: KeySender.Destination) {
+        ClipboardWheel.paste(smart: action.kind == .pasteSmart, sender: sender, target: target,
+                             trigger: config.trigger) { [weak self] in self?.overlay.notice($0) }
+    }
+
     func run(_ action: RingAction, fromFinder: Bool = false) {
+        if action.kind.isColor {
+            DispatchQueue.main.async { [weak self] in
+                ClipboardWheel.pickColor(action.kind) { [weak self] in self?.overlay.notice($0) }
+            }
+            return
+        }
+        if action.kind.isPaste { return }
         if action.kind == .layoutRef {
             guard persists else { return }
             DispatchQueue.main.async { LayoutLibrary.shared.run(action.target) }
@@ -1007,7 +1010,7 @@ final class AppModel: ObservableObject {
         selected = 0
         parentID = nil
         let index = profileIndex
-        config.profiles[index].actions = RingAction.dailyDefaults.map { $0.duplicate() }
+        config.profiles[index].actions = RingAction.eightDefaults.map { $0.duplicate() }
         showToast("当前轮盘已恢复默认分区")
     }
 
@@ -1181,6 +1184,7 @@ final class AppModel: ObservableObject {
 
 enum Preset: String, CaseIterable, Identifiable {
     case copy = "复制当前轮盘"
+    case eight = "八项通用工具"
     case original = "六项基础工具"
     case developer = "开发与文件"
     case editing = "文本编辑"
@@ -1191,6 +1195,7 @@ enum Preset: String, CaseIterable, Identifiable {
     func items(copying profile: WheelProfile) -> [RingAction] {
         switch self {
         case .copy: return profile.actions.map { $0.duplicate() }
+        case .eight: return RingAction.eightDefaults.map { $0.duplicate() }
         case .original: return RingAction.dailyDefaults.map { $0.duplicate() }
         case .editing: return KeyChord.editorActions()
         case .windows: return WindowPlacement.preset()

@@ -4,11 +4,16 @@ import UniformTypeIdentifiers
 struct ClipboardOptions: View {
     @ObservedObject var history: ClipboardHistory
     var width: CGFloat? = 352
-    @AppStorage("orbit.clipboard.wheel") private var wheel = true
+    @AppStorage("orbit.color.format") private var format = "HEX"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SettingsToggle("在默认终端外圈显示剪贴板与取色", isOn: $wheel)
+            Picker("默认取色格式", selection: $format) {
+                ForEach(["HEX", "RGB", "HSL"], id: \.self) { Text($0).tag($0) }
+            }.pickerStyle(.segmented)
+            Text("屏幕取色与最近颜色使用此格式。最近 12 种颜色仅保存在本次运行的内存中。")
+                .font(.caption).foregroundStyle(Color.secondaryInk)
+            Button("清空最近颜色") { ClipboardWheel.clearColors() }.buttonStyle(.link)
             SettingsToggle("同时记录新复制的图片", isOn: Binding(get: { history.images }, set: history.setImages))
                 .disabled(!history.enabled)
             Text("图片与文字共用 20 条记录。单张限 16 MiB，图片总计最多 48 MiB。置顶项也只在内存中保留，关闭图片记录会清除图片。")

@@ -92,7 +92,7 @@ namespace OrbitRing
             if (current != null) return current;
             string backup = path + ".bak";
             var previous = ReadFile(backup, out bool invalidBackup);
-            if (!invalid && previous == null && !invalidBackup) return new Settings();
+            if (!invalid && previous == null && !invalidBackup) return Settings.Fresh();
 
             string problem = invalid ? "设置文件无效或超过 8 MB。" : "设置文件缺失。";
             string action = previous != null ? "是否从备份恢复上一次的设置？" : "没有可用的备份。是否使用默认设置重新开始？";
@@ -100,7 +100,7 @@ namespace OrbitRing
             if (!confirm(problem + action + notice + "\n\n设置目录为 " + Path.GetDirectoryName(path) +
                          "\n选择「否」将退出，不改动任何文件。")) return null;
 
-            var restored = previous ?? new Settings();
+            var restored = previous ?? Settings.Fresh();
             string suffix = ".corrupt-" + Guid.NewGuid().ToString("N");
             // Never rotate the unreadable primary into the known-good backup.
             if (invalidBackup) File.Copy(backup, backup + suffix);

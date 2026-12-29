@@ -2,12 +2,18 @@ import AppKit
 
 extension RingAction {
     var hasBuiltInMenu: Bool {
-        kind == .browser || (kind == .captureClipboard && captureCommand == nil) ||
+        kind == .color || kind == .clipboard || kind == .browser || (kind == .captureClipboard && captureCommand == nil) ||
             (kind == .search && (searchScope ?? .all) == .all)
     }
 
     private var builtInEntries: [RingAction]? {
         guard hasBuiltInMenu else { return nil }
+        if kind == .color {
+            return [ActionKind.colorHex, .colorRGB, .colorHSL, .recentColors].map { RingAction(kind: $0) }
+        }
+        if kind == .clipboard {
+            return [ActionKind.pastePlain, .clipboardHistory, .pasteSmart].map { RingAction(kind: $0) }
+        }
         if kind == .browser { return BrowserWheel.children(of: self) }
         if kind == .search {
             return [SearchScope.apps, .actions, .files, .favorites, .clips].map { scope in
@@ -20,8 +26,8 @@ extension RingAction {
     }
 
     var primaryAction: RingAction? {
-        // The center releases into All. Only the five narrower scopes occupy the fan.
-        if kind == .search, hasSubmenu {
+        // Search and color retain their own release action without duplicating it in the fan.
+        if (kind == .search || kind == .color), hasSubmenu {
             var action = self
             action.children = nil
             return action
@@ -61,6 +67,14 @@ extension RingAction {
         return entries
     }()
 
+    // Keep the six-slot layout available for existing profiles and the previous migrations.
+    static let eightDefaults: [RingAction] = {
+        var entries = dailyDefaults
+        entries.insert(RingAction(kind: .color), at: 3)
+        entries.insert(RingAction(kind: .clipboard), at: 6)
+        return entries
+    }()
+
     fileprivate static let previousDailyDefaults: [RingAction] = {
         var entries = defaults
         let finder = RingAction(kind: .folder, name: "打开访达", symbol: "house", target: "~")
@@ -74,18 +88,22 @@ extension RingAction {
     }()
 
     private func releaseAction(in entries: [RingAction]) -> RingAction {
+        if kind == .clipboard { return entries[1] }
         if kind == .browser {
             return entries.first { $0.browserCommand == (browserCommand ?? .newTab) } ?? entries[0]
         }
         return entries.first { $0.captureCommand == .copy } ?? entries[0]
     }
 
-    func addingMenu() -> RingAction {
+    func addingMenu(includeColor: Bool = false) -> RingAction {
         guard kind != .group, kind != .unassigned else { return self }
         var entries = builtInEntries ??
             [duplicate(), RingAction(kind: .unassigned), RingAction(kind: .unassigned)]
+        if includeColor && kind == .captureClipboard && hasBuiltInMenu {
+            entries.append(RingAction(kind: .color))
+        }
         // Editable groups store the release action as a real child.
-        if kind == .search && hasBuiltInMenu { entries.insert(duplicate(), at: 0) }
+        if (kind == .search || kind == .color) && hasBuiltInMenu { entries.insert(duplicate(), at: 0) }
         var group = Self.menu(id: id, name: displayName, symbol: displaySymbol,
                               entries: entries, primary: releaseAction(in: entries))
         group.iconMode = iconMode == .native ? nil : iconMode
@@ -99,7 +117,7 @@ extension RingAction {
         if let entries = builtInEntries {
             var root = self
             root.children = entries
-            if kind != .search {
+            if kind != .search && kind != .color {
                 root.primaryID = releaseAction(in: entries).id
             }
             return root

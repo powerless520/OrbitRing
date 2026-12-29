@@ -146,6 +146,12 @@ fn level<T>(items: &mut [Item<T>]) -> Result<(), Error> {
             item.search_scope = None;
         }
         let keep = match item.kind.as_str() {
+            "color" | "colorHex" | "colorRGB" | "colorHSL" | "recentColors" | "clipboard" => {
+                if !item.target.is_empty() {
+                    return Err(Invalid);
+                }
+                true
+            }
             "search" => {
                 if !item.target.is_empty()
                     || !matches!(
