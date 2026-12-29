@@ -1,5 +1,5 @@
 using System;
-using System.Diagnostics;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -19,12 +19,17 @@ namespace OrbitRing
     {
         internal static BitmapSource ImageOf(System.Drawing.Bitmap bitmap)
         {
-            using (var stream = new MemoryStream())
+            // Copy the pixels while locked. A decoded PNG frame can still access its
+            // thread-bound decoder for metadata, even after the frame is frozen.
+            var bounds = new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height);
+            var data = bitmap.LockBits(bounds, ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
             {
-                bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png); stream.Position = 0;
-                var result = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                var result = BitmapSource.Create(data.Width, data.Height, 96, 96, PixelFormats.Bgra32, null,
+                    data.Scan0, checked(data.Stride * data.Height), data.Stride);
                 result.Freeze(); return result;
             }
+            finally { bitmap.UnlockBits(data); }
         }
         internal static void Write(BitmapSource image, Stream stream)
         {
@@ -116,6 +121,8 @@ namespace OrbitRing
         internal static void Edit(BitmapSource image) => new MarkupWindow(image).Show();
         internal static async void Recognize(BitmapSource image, bool translate)
         {
+            if (!image.IsFrozen) image = (BitmapSource)image.GetAsFrozen();
+            var recognition = Task.Run(() => ReadText(image));
             var w = Panel(translate ? "截图翻译" : "截图识字", 580, 380);
             var dock = new DockPanel { Margin = new Thickness(15) }; w.Content = dock;
             var text = new TextBox
@@ -140,11 +147,22 @@ namespace OrbitRing
             DockPanel.SetDock(bar, Dock.Bottom); dock.Children.Add(bar); dock.Children.Add(text); w.Show();
             try
             {
-                var result = await Task.Run(() => ReadText(image));
+                var result = await recognition;
+                if (!w.IsVisible) return;
                 text.Text = string.IsNullOrWhiteSpace(result) ? "未识别到文字，请重新框选。" : result;
                 text.IsReadOnly = false; bar.IsEnabled = !string.IsNullOrWhiteSpace(result);
             }
-            catch (Exception ex) { text.Text = "无法识别，请检查 Windows 语言包中的 OCR 组件。\n" + ex.GetBaseException().Message; }
+            catch (Exception ex) { if (w.IsVisible) text.Text = "无法识别。\n" + ex.GetBaseException().Message; }
+        }
+
+        internal static byte[] OcrPixels(BitmapSource image)
+        {
+            if (image.Format != PixelFormats.Bgra32)
+                image = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+            int stride = checked(image.PixelWidth * 4);
+            var pixels = new byte[checked(stride * image.PixelHeight)];
+            image.CopyPixels(pixels, stride, 0);
+            return pixels;
         }
 
         // Use the system WinRT projection at runtime; builds don't require the Windows UWP SDK.
@@ -162,25 +180,24 @@ namespace OrbitRing
                 return job.GetType().GetProperty("Result").GetValue(job);
             }
             var engine = Win("Media.Ocr.OcrEngine");
+            int width = image.PixelWidth, height = image.PixelHeight;
+            var limit = (uint)engine.GetProperty("MaxImageDimension").GetValue(null);
+            if (width > limit || height > limit)
+                throw new InvalidOperationException($"选区过大，请将宽度和高度缩小到 {limit} 像素以内。");
             var ocr = engine.GetMethod("TryCreateFromUserProfileLanguages").Invoke(null, null);
-            if (ocr == null) throw new InvalidOperationException("未安装可用的文字识别语言。");
-            using (var bytes = new MemoryStream())
+            if (ocr == null) throw new InvalidOperationException("请在 Windows 语言包中安装文字识别组件。");
+
+            var extension = runtime.GetType("System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions");
+            var buffer = extension.GetMethod("AsBuffer", new[] { typeof(byte[]) }).Invoke(null, new object[] { OcrPixels(image) });
+            var software = Win("Graphics.Imaging.SoftwareBitmap");
+            var fromBuffer = software.GetMethods().Single(m => m.Name == "CreateCopyFromBuffer" && m.GetParameters().Length == 5);
+            var format = Enum.Parse(Win("Graphics.Imaging.BitmapPixelFormat"), "Bgra8");
+            var alpha = Enum.Parse(Win("Graphics.Imaging.BitmapAlphaMode"), "Ignore");
+            using (var pixels = (IDisposable)fromBuffer.Invoke(null, new object[] { buffer, format, width, height, alpha }))
             {
-                Write(image, bytes); bytes.Position = 0;
-                var extension = runtime.GetType("System.IO.WindowsRuntimeStreamExtensions");
-                using (var random = (IDisposable)extension.GetMethod("AsRandomAccessStream").Invoke(null, new object[] { bytes }))
-                {
-                    var decoder = Win("Graphics.Imaging.BitmapDecoder");
-                    var fromStream = decoder.GetMethods().Single(m => m.Name == "CreateAsync" && m.GetParameters().Length == 1);
-                    var decoded = await Wait(fromStream.Invoke(null, new object[] { random }), decoder);
-                    var software = Win("Graphics.Imaging.SoftwareBitmap");
-                    using (var pixels = (IDisposable)await Wait(decoder.GetMethod("GetSoftwareBitmapAsync", Type.EmptyTypes).Invoke(decoded, null), software))
-                    {
-                        var output = Win("Media.Ocr.OcrResult");
-                        var result = await Wait(engine.GetMethod("RecognizeAsync").Invoke(ocr, new object[] { pixels }), output);
-                        return (string)output.GetProperty("Text").GetValue(result);
-                    }
-                }
+                var output = Win("Media.Ocr.OcrResult");
+                var result = await Wait(engine.GetMethod("RecognizeAsync").Invoke(ocr, new object[] { pixels }), output);
+                return (string)output.GetProperty("Text").GetValue(result);
             }
         }
     }

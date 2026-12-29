@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
@@ -7,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 
@@ -15,6 +15,7 @@ namespace OrbitRing
     internal sealed class Snip : Window
     {
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insert, int x, int y, int w, int h, uint flags);
+        [DllImport("dwmapi.dll")] private static extern int DwmFlush();
         private static int activeWindows;
         public static bool Active => activeWindows > 0;
         private readonly string command;
@@ -80,15 +81,22 @@ namespace OrbitRing
             Hide();
             try {
                 if (region.Width < 3 || region.Height < 3) return;
-                await Task.Delay(120);
-                using (var bitmap = new Drawing.Bitmap(region.Width, region.Height)) {
-                    using (var gfx = Drawing.Graphics.FromImage(bitmap))
-                        gfx.CopyFromScreen(region.Location, Drawing.Point.Empty, region.Size);
-                    CaptureUI.Finish(CaptureUI.ImageOf(bitmap),command);
-                }
+                var image = await Task.Run(() => CaptureRegion(region));
+                CaptureUI.Finish(image, command);
             } catch (Exception ex) {
                 MessageBox.Show("截图失败。 " + ex.Message, "Vekori");
             } finally { Close(); }
+        }
+
+        private static async Task<BitmapSource> CaptureRegion(Drawing.Rectangle region)
+        {
+            // Wait for the compositor to remove the selection overlay, off the UI thread.
+            if (DwmFlush() != 0) await Task.Delay(120).ConfigureAwait(false);
+            using (var bitmap = new Drawing.Bitmap(region.Width, region.Height)) {
+                using (var gfx = Drawing.Graphics.FromImage(bitmap))
+                    gfx.CopyFromScreen(region.Location, Drawing.Point.Empty, region.Size);
+                return CaptureUI.ImageOf(bitmap);
+            }
         }
     }
 }
