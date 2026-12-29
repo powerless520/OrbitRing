@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -124,53 +123,11 @@ namespace OrbitRing
             }
         }
         internal static string terminalPath;
-        private static IEnumerable<string> Walk(string path)
-        {
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("请跳过链接或重解析点：" + path);
-            yield return path;
-            if (Directory.Exists(path))
-                foreach (var child in Directory.EnumerateFileSystemEntries(path))
-                    foreach (var item in Walk(child)) yield return item;
-        }
         private static async void Transfer(string[] files, string action, string destination)
         {
             try
             {
-                await Task.Run(() =>
-                {
-                    var paths = new HashSet<string>(LocalApp.Comparer);
-                    foreach (var file in files)
-                    {
-                        if (destination.StartsWith(file + "\\", StringComparison.OrdinalIgnoreCase)) throw new IOException("目标不能位于选中的文件夹内。");
-                        string target = Path.Combine(destination, Path.GetFileName(file));
-                        if (!paths.Add(target) || File.Exists(target) || Directory.Exists(target)) throw new IOException("存在重名项目，已停止。");
-                    }
-                    if (action == "zip")
-                    {
-                        using (var output = File.Open(destination, FileMode.CreateNew, FileAccess.Write))
-                        using (var zip = new ZipArchive(output, ZipArchiveMode.Create))
-                        {
-                            foreach (string path in files.SelectMany(Walk))
-                            {
-                                var entry = path.Substring(Path.GetDirectoryName(files[0]).TrimEnd('\\').Length + 1).Replace('\\', '/');
-                                if (Directory.Exists(path)) zip.CreateEntry(entry + "/"); else zip.CreateEntryFromFile(path, entry);
-                            }
-                        }
-                    }
-                    else foreach (var file in files)
-                        {
-                            var target = Path.Combine(destination, Path.GetFileName(file));
-                            if (action == "move")
-                            {
-                                if (Directory.Exists(file)) Directory.Move(file, target); else File.Move(file, target);
-                            }
-                            else foreach (var path in Walk(file))
-                                {
-                                    string to = target + path.Substring(file.Length);
-                                    if (Directory.Exists(path)) Directory.CreateDirectory(to); else File.Copy(path, to, false);
-                                }
-                        }
-                });
+                await Task.Run(() => FileTransfer.Run(files, action, destination));
                 Notify("已完成 · " + FileLabels[action]);
             }
             catch (Exception e) { MessageBox.Show("操作中断，已完成的项目会保留。\n" + e.Message, "OrbitRing"); }

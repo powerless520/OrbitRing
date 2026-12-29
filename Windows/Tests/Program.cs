@@ -368,7 +368,16 @@ internal static class Tests
         CheckProjectWindows();
         CheckScenePack();
         CheckLocalTools();
-        Console.WriteLine("Shared preflight enabled: " + RustCore.SupportsPlan);
+        Console.WriteLine($"Shared preflight enabled: {RustCore.SupportsPlan}, search: {RustCore.SupportsSearch}, automation: {RustCore.SupportsAutomation}");
+        void CheckProbe(string key, bool enabled)
+        {
+            var expected = Environment.GetEnvironmentVariable("ORBITRING_EXPECT_" + key) ??
+                Environment.GetEnvironmentVariable("ORBITRING_EXPECT_ENGINE");
+            if (!string.IsNullOrEmpty(expected)) Check(enabled == (expected == "rust"), "engine for " + key);
+        }
+        CheckProbe("PLAN", RustCore.SupportsPlan);
+        CheckProbe("SEARCH", RustCore.SupportsSearch);
+        CheckProbe("AUTOMATION", RustCore.SupportsAutomation);
         Check(SceneCheck.Order(new[] {0,-2,500,0}).SequenceEqual(new[] {1,3,4}), "Preflight order");
         Check(SceneCheck.Order(new[] {-1,0,-2,-1}).SequenceEqual(new[] {-1,-4}), "Preflight issues");
         Invalid(() => SceneCheck.Order(new[] {-2}));
@@ -602,6 +611,18 @@ internal static class Tests
             SearchEntry.Results(rows, "actions", "zuoban").Single() == rows[0], "search initials and spelling");
         Check(SearchEntry.Results(rows, "all", "").Count == 2 && SearchEntry.Results(rows, "all", "secret").Count == 0 &&
             SearchEntry.Results(rows, "clips", "secret").Single() == rows[3], "private scopes excluded");
+        var catalog = rows.Take(2).Concat(new[] {
+            new SearchEntry("apps", "a\"b", @"C:\Tools\编辑器", null),
+            new SearchEntry("favorites", "Orbit", "website", null)
+        }).ToList();
+        var index = new SearchIndex(catalog);
+        foreach (var scope in new[] { "all", "favorites", "actions", "apps", "all" })
+            foreach (var query in new[] { "ghostty", "左半屏", "zbp 窗口", "a\"b", @"C:\Tools", new string('a', 256),
+                         "g", "g", "", "o", "orbit", "   ", "ghostty" })
+                Check(index.Results(scope, query).SequenceEqual(SearchEntry.Results(catalog, scope, query)),
+                      "cached versus fresh rank " + scope);
+        Check(index.Results("apps", "a\"b").Single() == catalog[2], "escaped query after changing scope");
+        Check(new SearchIndex(catalog.Take(1)).Results("apps", "ghost").Count == 0, "new app list invalidates search");
         Check(PreferenceIndex.Find("文件 终端").Single() == "文件与资源管理器" &&
             PreferenceIndex.Find("ocr").Single() == "截图与贴图", "settings keywords");
     }
@@ -1136,6 +1157,128 @@ internal static class Tests
         Invalid(scene.recipe.Validate);
     }
 
+    private static void CheckAutomationSafety()
+    {
+        var source = new PluginStep { kind = "script", node = Guid.NewGuid().ToString() };
+        using var fixture = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes("Shared/Fixtures/automation.json"));
+        foreach (var row in fixture.RootElement.EnumerateArray()) {
+            var step = new PluginStep { kind = "script", after = source.node,
+                condition = (StepCondition)row.GetProperty("condition").GetInt32(),
+                match = row.GetProperty("pattern").GetString() };
+            var graph = new StepGraph();
+            graph.Record(source, row.GetProperty("ok").GetBoolean(), row.GetProperty("output").GetString());
+            Check(graph.Allows(step, 1, out _) == row.GetProperty("run").GetBoolean(), "shared condition " + row);
+        }
+        foreach (var orphan in new[] { new PluginStep { condition = StepCondition.Failed },
+            new PluginStep { match = "missing" }, new PluginStep { passOutput = true } }) {
+            Invalid(() => StepGraph.Validate(new[] { orphan }));
+            Invalid(() => new StepGraph().Allows(orphan, 0, out _));
+        }
+        var result = new StepGraph();
+        Check(!result.CanDeliver, "empty run blocks delivery");
+        result.Record(source, true, "ok");
+        Check(result.CanDeliver, "successful actions permit delivery");
+        result.Record(source, false, "stale");
+        var onFailure = new PluginStep { after = source.node, condition = StepCondition.Failed, passOutput = true };
+        Check(result.Allows(onFailure, 1, out var input) && input == "", "no stale upstream data");
+        result.Record(onFailure, true, "");
+        Check(!result.CanDeliver, "recovery branch cannot overwrite clipboard");
+    }
+
+    private static void CheckFileTransfers()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "orbit-files-" + Guid.NewGuid().ToString("N"));
+        var folder = Directory.CreateDirectory(Path.Combine(root, "folder")).FullName;
+        var destination = Directory.CreateDirectory(Path.Combine(root, "out")).FullName;
+        var file = Path.Combine(folder, "示例.txt");
+        var missing = Path.Combine(root, "missing");
+        var target = Path.Combine(destination, Path.GetFileName(file));
+        var zip = Path.Combine(destination, "test.zip");
+        void Refuse(string[] paths, string action, string to)
+        {
+            try { FileTransfer.Run(paths, action, to); }
+            catch (IOException) { count++; return; }
+            throw new Exception("Unsafe file transfer was accepted");
+        }
+        try {
+            File.WriteAllText(file, "sample");
+            Directory.CreateDirectory(Path.Combine(folder, "empty"));
+            Refuse(new[] { folder, file }, "move", destination);
+            Refuse(new[] { file, folder }, "move", destination);
+            Refuse(new[] { file, missing }, "move", destination);
+            Refuse(new[] { folder }, "copy", folder);
+            Refuse(new[] { folder }, "zip", Path.Combine(folder, "inside.zip"));
+            Check(File.Exists(file) && !Directory.EnumerateFileSystemEntries(destination).Any(), "complete batch preflight");
+            FileTransfer.Run(new[] { file }, "copy", destination);
+            Refuse(new[] { file }, "move", destination);
+            Check(File.ReadAllText(file) == "sample" && File.ReadAllText(target) == "sample", "no overwrite");
+            FileTransfer.Run(new[] { folder }, "zip", zip);
+            Refuse(new[] { folder }, "zip", zip);
+            using (var stream = File.OpenRead(zip))
+            using (var archive = new System.IO.Compression.ZipArchive(stream)) {
+                Check(archive.GetEntry("folder/empty/") != null, "empty ZIP directories");
+                using var text = new StreamReader(archive.GetEntry("folder/示例.txt").Open());
+                Check(text.ReadToEnd() == "sample", "Unicode ZIP roundtrip");
+            }
+            FileTransfer.Run(new[] { folder }, "move", destination);
+            Check(!Directory.Exists(folder) && File.Exists(Path.Combine(destination, "folder", "示例.txt")), "directory move");
+            Check(!Directory.EnumerateFiles(destination, "*.tmp").Any(), "no temporary ZIP left");
+        } finally { Directory.Delete(root, true); }
+    }
+
+    private static void CheckSettingsMigration()
+    {
+        foreach (bool preview in new[] { false, true }) {
+            var directory = Path.Combine(Path.GetTempPath(), "orbit-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try {
+                string legacy = Path.Combine(directory, "settings.json");
+                string current = Path.Combine(directory, SettingsWriter.CurrentFile);
+                var fresh = SettingsWriter.Open(directory, _ => throw new Exception("unexpected recovery"));
+                Check(fresh.Active.actions.Select(s => s.kind).SequenceEqual(new[] {
+                    "terminal", "captureClipboard", "browser", "color", "search", "group", "clipboard", "group"
+                }), "first launch through settings migration keeps the eight-action wheel");
+                Check(!File.Exists(current) && !File.Exists(legacy), "fresh startup does not rewrite settings");
+                var settings = new Settings { size = 375, searchHotkey = true, searchMigrated = true };
+                settings.tools.colorFormat = "HSL";
+                settings.profiles.Add(WheelMenus.Preset("八项通用工具", settings.Active));
+                var scene = new Scene { recipe = SceneRecipe.Templates()[0] };
+                if (preview) scene.recipe.steps[1].disabled = true;
+                settings.scenes.Add(scene);
+                settings.Active.actions[0] = new Sector("scene", scene.recipe.name, scene.id);
+                if (preview) settings.Active.actions[1] = new Sector(LocalScript.Reference, "script", Guid.NewGuid().ToString());
+                var bytes = Json.Write(settings);
+                File.WriteAllBytes(legacy, bytes);
+                File.WriteAllBytes(legacy + ".bak", bytes);
+                var migrated = SettingsWriter.Open(directory, _ => throw new Exception("unexpected recovery"));
+                Check(migrated.scenes.Single().recipe.steps[1].disabled == preview, "preserve preview state");
+                Check(migrated.Active.actions.Count == settings.Active.actions.Count &&
+                    migrated.Active.actions[0].target == scene.id, "retain custom wheel and linked scene");
+                Check(migrated.tools.DefaultColor == "HSL" && migrated.searchHotkey && migrated.searchMigrated &&
+                    migrated.profiles[1].actions.Select(x => x.kind).SequenceEqual(fresh.Active.actions.Select(x => x.kind)),
+                    "migration keeps colors, search and eight-sector preset");
+                migrated.scenes[0].recipe.steps[1].disabled = true;
+                migrated.size = 401;
+                SettingsWriter.SaveFile(current, migrated);
+                foreach (string path in new[] { legacy, legacy + ".bak" }) {
+                    if (!preview) Check(File.ReadAllBytes(path).SequenceEqual(bytes), "keep legacy settings unchanged");
+                    else {
+                        var safe = Settings.Load(File.ReadAllBytes(path));
+                        Check(safe.scenes.Count == 0 && safe.Active.actions.Take(2).All(s => s.kind == "unassigned"), "rollback safe");
+                        var saved = Directory.GetFiles(directory, Path.GetFileName(path) + ".pre-automation-*").Single();
+                        Check(File.ReadAllBytes(saved).SequenceEqual(bytes), "archive original preview before replacing");
+                    }
+                }
+                File.WriteAllText(legacy, "{");
+                var reload = SettingsWriter.Open(directory, _ => false);
+                Check(reload.size == 401 && reload.scenes[0].recipe.steps[1].disabled, "never reimport old settings");
+                File.WriteAllText(current, "{");
+                Check(SettingsWriter.Open(directory, _ => false) == null, "decline v2 recovery");
+                Check(SettingsWriter.Open(directory, _ => true).size == 375, "v2 backup takes priority");
+            } finally { Directory.Delete(directory, true); }
+        }
+    }
+
     public static int Main(string[] args)
     {
         string engine = RustCore.Enabled ? "rust" : "native";
@@ -1186,6 +1329,9 @@ internal static class Tests
         CheckLongPlans().GetAwaiter().GetResult();
         CheckStepRecovery().GetAwaiter().GetResult();
         CheckAutomation().GetAwaiter().GetResult();
+        CheckAutomationSafety();
+        CheckSettingsMigration();
+        CheckFileTransfers();
         CheckLocalScripts().GetAwaiter().GetResult();
         SharedSceneTests.Run();
         CheckImports();

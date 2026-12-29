@@ -70,6 +70,40 @@ final class ScreenshotAdjustmentTests: XCTestCase {
         }
     }
 
+    @MainActor func testRegionResamplingMatchesFullFrameAcrossCropsAndOverlappingMasks() throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 400, height: 240, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor.white)
+        context.fill(area)
+        for i in stride(from: 0, to: 240, by: 23) {
+            context.setFillColor(CGColor(red: 0.1, green: 0.35, blue: 0.8, alpha: 1))
+            context.fill(CGRect(x: i / 2, y: i, width: 260, height: 10))
+        }
+        let source = try XCTUnwrap(context.makeImage())
+        func mark(_ tool: DrawingTool, _ x: Int, _ y: Int, _ w: Int, _ h: Int) -> ScreenshotMark {
+            ScreenshotMark(tool: tool, color: .black, width: 3, points: [CGPoint(x: x, y: y), CGPoint(x: x+w, y: y+h)])
+        }
+        let layer = mark(.cover, 59, 67, 110, 72)
+        var reference = [layer, mark(.mosaic, 4, 4, 181, 131), mark(.crop, 30, 21, 310, 190),
+                         mark(.mosaic, 109, 68, 183, 123), mark(.crop, 53, 35, 230, 155),
+                         mark(.mosaic, 64, 50, 160, 112)]
+        let updated = try XCTUnwrap(ScreenshotMark.replacing(0, with: layer, in: reference, image: source))
+        for i in reference.indices where reference[i].tool == .mosaic {
+            let prefix = Array(reference.prefix(i))
+            let full = try XCTUnwrap(ScreenshotMark.render(source, prefix))
+            XCTAssertTrue(reference[i].pixelate(full, viewport: ScreenshotMark.viewport(source, prefix)))
+        }
+        func pixels(_ image: CGImage) throws -> Data {
+            let bitmap = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                bytesPerRow: 4 * image.width, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            bitmap.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return Data(bytes: try XCTUnwrap(bitmap.data), count: 4 * image.width * image.height)
+        }
+        XCTAssertEqual(try pixels(XCTUnwrap(ScreenshotMark.render(source, updated))),
+                       try pixels(XCTUnwrap(ScreenshotMark.render(source, reference))))
+    }
+
     func testReturnSubmitsAndShiftReturnInsertsLineBreak() async {
         await MainActor.run {
             _ = NSApplication.shared

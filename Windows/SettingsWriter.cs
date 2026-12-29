@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Collections.Generic;
 using System.Runtime.Serialization;
 using System.Threading.Tasks;
 using System.Xml;
@@ -84,6 +86,59 @@ namespace OrbitRing
                 invalid = true;
                 return null;
             }
+        }
+
+        internal const string CurrentFile = "settings-v2.json";
+
+        // Leave ordinary legacy files byte-for-byte intact. Early preview builds used the old
+        // file name for conditional steps. Archive them before making an old-reader-safe copy.
+        private static void ProtectPreview(string path, Settings legacy)
+        {
+            if (legacy == null) return;
+            bool UnsafeSteps(List<PluginStep> steps) => steps.Count > 8 || steps.Any(step =>
+                step.disabled || step.Linked || step.CustomFailure || step.options != null || step.timeoutSeconds != 0 ||
+                step.kind == LocalScript.Reference || (step.kind == "wait" && step.Validate(true) > 3000)) ||
+                steps.Where(s => s.kind == "wait").Sum(s => s.Validate(true)) > 5000;
+            bool UnsafePlugin(InstalledPlugin entry) => entry.manifest.commands.Any(c => UnsafeSteps(c.steps));
+            var removed = new HashSet<string>(legacy.scenes.Where(s => UnsafeSteps(s.recipe.steps)).Select(s => s.id));
+            var plugins = legacy.plugins.Where(UnsafePlugin).Select(p => p.manifest.id).ToArray();
+            bool draft = legacy.workflowDraft != null && UnsafePlugin(legacy.workflowDraft);
+            if (removed.Count == 0 && plugins.Length == 0 && !draft && legacy.scripts.Count == 0 &&
+                !legacy.profiles.SelectMany(p => p.All).Any(item => item.kind == LocalScript.Reference)) return;
+            var safe = Settings.Load(Encode(legacy));
+            safe.scenes.RemoveAll(s => removed.Contains(s.id));
+            foreach (var item in safe.profiles.SelectMany(p => p.All)) {
+                if (item.kind == LocalScript.Reference || (item.kind == "scene" && removed.Contains(item.target))) {
+                    item.kind = "unassigned";
+                    item.target = "";
+                }
+            }
+            foreach (var id in plugins) safe.RemovePlugin(id);
+            if (draft) safe.workflowDraft = null;
+            safe.scripts.Clear();
+            Commit(path, Encode(safe), path + ".pre-automation-" + Guid.NewGuid().ToString("N"));
+        }
+
+        internal static Settings Open(string directory, Func<string, bool> confirm)
+        {
+            string path = Path.Combine(directory, CurrentFile);
+            if (File.Exists(path) || File.Exists(path + ".bak")) return LoadFile(path, confirm);
+            string legacy = Path.Combine(directory, "settings.json");
+            var original = ReadFile(legacy, out bool invalid);
+            var previous = ReadFile(legacy + ".bak", out bool invalidBackup);
+            bool primary = original != null;
+            if (original == null) {
+                original = previous;
+                if (!invalid && original == null && !invalidBackup) return Settings.Fresh();
+                string action = original != null ? "从旧版备份恢复" : "使用默认设置";
+                if (!confirm("旧版设置缺失或无效。是否" + action + "？旧版文件将保留。\n" + directory)) return null;
+                if (original == null) original = Settings.Fresh();
+            }
+            // Create only after validation. Never rotate or overwrite an existing newer snapshot.
+            Commit(path, Encode(original), null);
+            if (primary) ProtectPreview(legacy, original);
+            ProtectPreview(legacy + ".bak", previous);
+            return original;
         }
 
         public static Settings LoadFile(string path, Func<string, bool> confirm)

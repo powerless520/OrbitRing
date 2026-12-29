@@ -128,6 +128,32 @@ struct HoldGesture {
     }
 }
 
+/// System sleep, display sleep and an inactive login session can overlap.
+/// Each matching wake only releases its own reason for suspending input.
+struct WorkspaceSuspension {
+    static let wakeForSleep: [Notification.Name: Notification.Name] = [
+        NSWorkspace.willSleepNotification: NSWorkspace.didWakeNotification,
+        NSWorkspace.screensDidSleepNotification: NSWorkspace.screensDidWakeNotification,
+        NSWorkspace.sessionDidResignActiveNotification: NSWorkspace.sessionDidBecomeActiveNotification
+    ]
+    private var waitingFor = Set<Notification.Name>()
+    var active: Bool { !waitingFor.isEmpty }
+
+    mutating func changed(_ name: Notification.Name) -> Bool {
+        let before = active
+        if let wake = Self.wakeForSleep[name] { waitingFor.insert(wake) }
+        else { waitingFor.remove(name) }
+        return active != before
+    }
+
+    static func observe(_ observer: NSObject, selector: Selector, in center: NotificationCenter) {
+        for (sleep, wake) in wakeForSleep {
+            center.addObserver(observer, selector: selector, name: sleep, object: nil)
+            center.addObserver(observer, selector: selector, name: wake, object: nil)
+        }
+    }
+}
+
 struct ConnectionRetry {
     private var seconds: TimeInterval = 2
 
@@ -228,7 +254,8 @@ final class TriggerMonitor: NSObject {
 
     private var retry = ConnectionRetry()
     var contextChanged: () -> Void = {}
-    private(set) var suspended = false
+    private var suspension = WorkspaceSuspension()
+    var suspended: Bool { suspension.active }
     var diameter: CGFloat = 330
     var onArm: (NSRunningApplication?) -> Void = { _ in }
     var layoutDiameter: (String?) -> CGFloat? = { _ in 330 }
@@ -242,9 +269,8 @@ final class TriggerMonitor: NSObject {
             contextChanged()
         }
     }
-    var permission: TriggerPermission {
-        .check(trigger, input: CGPreflightListenEventAccess(), accessibility: KeySender.hasAccess)
-    }
+    private let permissionCheck: @MainActor (TriggerKey) -> TriggerPermission
+    var permission: TriggerPermission { permissionCheck(trigger) }
     var isListening: Bool {
         guard let tap, CFMachPortIsValid(tap) else { return false }
         return CGEvent.tapIsEnabled(tap: tap)
@@ -272,7 +298,11 @@ final class TriggerMonitor: NSObject {
     }
 
     init(onShow: @escaping (NSPoint, Bool, NSPoint?) -> Void, onMove: @escaping (NSPoint) -> Void,
-         onRelease: @escaping (NSPoint) -> Void, onCancel: @escaping () -> Void) {
+         onRelease: @escaping (NSPoint) -> Void, onCancel: @escaping () -> Void,
+         permissionCheck: @escaping @MainActor (TriggerKey) -> TriggerPermission = {
+             .check($0, input: CGPreflightListenEventAccess(), accessibility: KeySender.hasAccess)
+         }) {
+        self.permissionCheck = permissionCheck
         self.onShow = onShow
         self.onMove = onMove
         self.onRelease = onRelease
@@ -291,26 +321,23 @@ final class TriggerMonitor: NSObject {
             started = true
             let center = NSWorkspace.shared.notificationCenter
             center.addObserver(self, selector: #selector(frontAppChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
-            for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
-                         NSWorkspace.sessionDidResignActiveNotification] {
-                center.addObserver(self, selector: #selector(suspend), name: name, object: nil)
-            }
-            for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
-                         NSWorkspace.sessionDidBecomeActiveNotification] {
-                center.addObserver(self, selector: #selector(resume), name: name, object: nil)
-            }
+            WorkspaceSuspension.observe(self, selector: #selector(workspaceChanged(_:)), in: center)
         }
         connect()
     }
 
     func stop() {
         started = false
+        suspension = WorkspaceSuspension()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         disconnect()
     }
 
-    @objc private func suspend(_ notification: Notification) { suspended = true; disconnect(); contextChanged() }
-    @objc private func resume(_ notification: Notification) { suspended = false; recheck(); contextChanged() }
+    @objc func workspaceChanged(_ notification: Notification) {
+        guard suspension.changed(notification.name) else { return }
+        if suspended { disconnect() } else { recheck() }
+        contextChanged()
+    }
     @objc private func frontAppChanged(_ notification: Notification) {
         contextChanged()
         interruptDelivery()

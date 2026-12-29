@@ -48,12 +48,17 @@ struct LocalStep: Codable, Equatable {
     var setup: ScriptSetup?
     static let conditions = ["完成", "成功", "失败", "输出包含", "输出等于", "输出非空"]
     static let policies = ["失败时停止", "失败时继续", "失败时询问", "自动重试"]
+    var missingParent: Bool { parent == nil && (condition != 0 || pass || !match.isEmpty) }
+
     static func validate(_ steps: [PluginManifest.Step]) throws {
         var seen: [UUID: PluginManifest.Step] = [:]
         for (i, step) in steps.enumerated() {
             guard let rule = step.rule else { continue }
             guard seen[rule.id] == nil, policies.indices.contains(rule.failure), (1...5).contains(rule.retries),
-                  conditions.indices.contains(rule.condition), rule.match.count <= 256 else { throw PluginManifest.Issue.step }
+                  conditions.indices.contains(rule.condition), rule.match.utf16.count <= 256,
+                  !PluginManifest.unsafe(rule.match), step.kind != .wait || rule.failure == 0
+            else { throw PluginManifest.Issue.step }
+            guard !rule.missingParent else { throw WorkflowFailure("第 \(i+1) 步缺少上游步骤。") }
             if let parent = rule.parent {
                 guard let source = seen[parent], source.kind != .wait, step.kind != .wait,
                       !rule.pass || (step.isScript && source.isScript),
@@ -103,15 +108,18 @@ struct LibraryScript: Codable, Equatable, Identifiable {
 
 @MainActor
 final class ScriptShelf: ObservableObject {
-    static let shared = ScriptShelf()
+    static let shared = ScriptShelf(defaults: .standard)
+    private let defaults: UserDefaults
     private let key = "orbit.automation.library.v1"
     @Published private(set) var items = [LibraryScript]()
-    @Published private(set) var history = UserDefaults.standard.stringArray(forKey: "orbit.automation.history") ?? []
-    @Published var output: [UUID: String] = [:]
+    @Published private(set) var history: [String]
+    @Published private(set) var output: [UUID: String] = [:]
     private var damaged = false
 
-    private init() {
-        if let data = UserDefaults.standard.data(forKey: key) {
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        history = defaults.stringArray(forKey: "orbit.automation.history") ?? []
+        if let data = defaults.data(forKey: key) {
             do { items = try JSONDecoder().decode([LibraryScript].self, from: data) }
             catch { damaged = true }
         }
@@ -126,15 +134,28 @@ final class ScriptShelf: ObservableObject {
         }
         let data = try JSONEncoder().encode(next)
         guard data.count <= 8 * 1024 * 1024 else { throw WorkflowFailure("脚本库超过 8 MB。") }
-        UserDefaults.standard.set(data, forKey: key)
+        defaults.set(data, forKey: key)
+        if remove || items.first(where: { $0.id == item.id }) != item {
+            output.removeValue(forKey: item.id)
+        }
         items = next
     }
+    func setOutput(_ text: String, for entry: LibraryScript) {
+        // A running script may finish after it has been edited or removed.
+        guard items.contains(entry) else { return }
+        output[entry.id] = text
+    }
+
     func record(_ name: String, _ status: String, _ elapsed: Int) {
         history.insert("\(Date().formatted()) · \(name) · \(status) · \(elapsed) ms", at: 0)
         history = Array(history.prefix(100))
-        UserDefaults.standard.set(history, forKey: "orbit.automation.history")
+        defaults.set(history, forKey: "orbit.automation.history")
     }
-    func clear() { history.removeAll(); UserDefaults.standard.removeObject(forKey: "orbit.automation.history") }
+    func clear() {
+        history.removeAll()
+        output.removeAll()
+        defaults.removeObject(forKey: "orbit.automation.history")
+    }
 }
 
 extension WorkflowScript {

@@ -2,13 +2,12 @@ import SwiftUI
 import Combine
 
 struct QuickSearchView: View {
-    let catalog: [SearchItem]
+    @State var index: SearchIndex
     @ObservedObject var history: ClipboardHistory
     let arrows: AnyPublisher<Int, Never>
     let choose: (SearchItem) -> Void
     let dismiss: () -> Void
     @StateObject private var files = SearchFiles()
-    @State private var apps: [SearchItem] = []
     @State private var indexing = true
     @State private var query = ""
     @State var scope: SearchScope = .all
@@ -20,8 +19,7 @@ struct QuickSearchView: View {
         switch scope {
         case .clips: source = history.enabled ? history.buffer.items.map(SearchItem.clip) : []
         case .files: source = files.input == query ? files.matches : []
-        case .apps: source = apps
-        default: source = catalog + apps
+        default: return index.results(query: query, scope: scope)
         }
         return SearchItem.results(source, query: query, scope: scope)
     }
@@ -123,8 +121,11 @@ struct QuickSearchView: View {
         .environment(\.colorScheme, .light)
         .onAppear { focused = true }
         .task {
+            guard indexing else { return }
             let work = Task.detached(priority: .userInitiated) { SearchItem.applications() }
-            apps = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+            let apps = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
+            guard !Task.isCancelled else { return }
+            index = SearchIndex(index.items + apps)
             indexing = false
         }
         .onChange(of: query) { _, _ in refresh() }

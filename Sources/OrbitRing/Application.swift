@@ -420,7 +420,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 self?.toolPanel = nil
                 self?.model.pauseForLocalInput(false)
             }) { panel, arrows in
-                QuickSearchView(catalog: catalog, history: self.model.tools.clipboard, arrows: arrows,
+                QuickSearchView(index: SearchIndex(catalog), history: self.model.tools.clipboard, arrows: arrows,
                                 choose: { [weak self, weak panel] item in
                     guard let self, let panel, toolPanel === panel else { return }
                     panel.dismissPanel()

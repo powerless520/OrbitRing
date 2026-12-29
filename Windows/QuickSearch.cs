@@ -97,6 +97,7 @@ namespace OrbitRing
                 var title = Sector.ValidWeb(path) ? path : Path.GetFileName(path);
                 catalog.Add(new SearchEntry("favorites", title, path, () => Open(path)));
             }
+            var searchIndex = new SearchIndex(catalog);
             var lifetime = new CancellationTokenSource();
             var token = lifetime.Token;
             CancellationTokenSource pending = null;
@@ -105,8 +106,8 @@ namespace OrbitRing
             void Display(bool preserveSelection = false)
             {
                 var previous = preserveSelection ? (list.SelectedItem as ListBoxItem)?.Tag : null;
-                var source = scope == "clips" ? ClipboardEntries() : scope == "files" ? files : catalog;
-                var hits = SearchEntry.Results(source, scope, input.Text);
+                var hits = scope == "clips" ? SearchEntry.Results(ClipboardEntries(), scope, input.Text) :
+                    scope == "files" ? SearchEntry.Results(files, scope, input.Text) : searchIndex.Results(scope, input.Text);
                 list.Items.Clear();
                 foreach (var hit in hits) {
                     var row = new StackPanel { Margin = new Thickness(9, 5, 9, 5), MaxWidth = 510 };
@@ -190,7 +191,7 @@ namespace OrbitRing
                 try {
                     var apps = await Task.Run(() => FindNames(true, "", token), token);
                     if (token.IsCancellationRequested) return;
-                    catalog.AddRange(apps);
+                    searchIndex = new SearchIndex(catalog.Concat(apps));
                 } catch (OperationCanceledException) { return; }
                   catch (Exception ex) { if (!token.IsCancellationRequested) Notify(ex.Message); }
                 loadingApps = false;

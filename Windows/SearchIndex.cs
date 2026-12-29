@@ -7,6 +7,30 @@ using TinyPinyin;
 
 namespace OrbitRing
 {
+    // The catalog is fixed until application discovery completes. Keep one scope's
+    // encoded rows per open panel, never clipboard history or live file matches.
+    internal sealed class SearchIndex
+    {
+        private readonly List<SearchEntry> items;
+        private List<SearchEntry> rows;
+        private string activeScope;
+        // Reserve a JSON token row inside the reusable request. No large per-keypress
+        // allocation even when the Start menu contains thousands of shortcuts.
+        private byte[] request;
+
+        internal SearchIndex(IEnumerable<SearchEntry> source) { items = source.ToList(); }
+
+        internal List<SearchEntry> Results(string scope, string query)
+        {
+            if (activeScope != scope) {
+                rows = SearchEntry.Candidates(items, scope);
+                activeScope = scope;
+                request = null;
+            }
+            return SearchEntry.Rank(rows, scope, query, ref request);
+        }
+    }
+
     internal sealed class SearchEntry
     {
         internal readonly string Scope, Title, Detail;
@@ -36,17 +60,40 @@ namespace OrbitRing
             return fields[1].Contains(term) ? 5 : -1;
         }
 
+        internal static List<SearchEntry> Candidates(IEnumerable<SearchEntry> source, string scope) =>
+            source.Where(x => x.Scope == scope || (scope == "all" && x.Scope != "clips" && x.Scope != "files")).ToList();
+
         internal static List<SearchEntry> Results(IEnumerable<SearchEntry> source, string scope, string query)
         {
-            var rows = source.Where(x => x.Scope == scope || (scope == "all" && x.Scope != "clips" && x.Scope != "files")).ToList();
+            byte[] request = null;
+            return Rank(Candidates(source, scope), scope, query, ref request);
+        }
+
+        internal static List<SearchEntry> Rank(List<SearchEntry> rows, string scope, string query, ref byte[] request)
+        {
+            if (rows.Count == 0) return new List<SearchEntry>();
             var terms = query.ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             if (terms.Length == 0) return rows.Take(60).ToList();
             if (scope == "clips") return rows.Where(row => terms.All(term => row.Score(term) >= 0)).Take(60).ToList();
-            if (RustCore.Enabled && scope != "files" && rows.Count < 7500) {
+            if (scope != "files" && RustCore.SupportsSearch && terms.Length <= 64 && rows.Count < 7500) {
                 try {
-                    var bytes = Json.Write(new[] { terms }.Concat(rows.Select(r => r.fields)).ToArray());
-                    var indexes = Json.Read<int[]>(RustCore.Config(RustCore.ConfigOp.SearchRank, bytes), 512);
-                    if (indexes.All(i => i >= 0 && i < rows.Count)) return indexes.Select(i => rows[i]).ToList();
+                    // Operation 11 accepts [terms, row1, ...]. Use JSON whitespace between
+                    // the query and comma so a shorter query never inherits prior characters.
+                    const int capacity = 2048; // 256 UTF-16 units, even when JSON-escaped.
+                    var tokens = Json.Write(terms);
+                    if (tokens.Length <= capacity) {
+                        if (request == null) {
+                            var data = Json.Write(rows.Select(r => r.fields).ToArray());
+                            request = new byte[1 + capacity + data.Length];
+                            request[0] = (byte)'[';
+                            request[1 + capacity] = (byte)',';
+                            Buffer.BlockCopy(data, 1, request, 2 + capacity, data.Length - 1);
+                        }
+                        Buffer.BlockCopy(tokens, 0, request, 1, tokens.Length);
+                        for (int i = 1 + tokens.Length; i <= capacity; i++) request[i] = (byte)' ';
+                        var indexes = Json.Read<int[]>(RustCore.Config(RustCore.ConfigOp.SearchRank, request), 512);
+                        if (indexes.All(i => i >= 0 && i < rows.Count)) return indexes.Select(i => rows[i]).ToList();
+                    }
                 } catch (Exception e) when (e is InvalidDataException || e is SerializationException) {
                     // Earlier v4 DLLs have no ranking operation.
                 }

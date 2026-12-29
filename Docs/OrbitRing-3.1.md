@@ -17,7 +17,7 @@ git pull --ff-only origin dev
 git log -2 --oneline
 ```
 
-新电脑可直接执行 `git clone -b dev https://github.com/powerless520/OrbitRing.git`。个人设置和本机应用绑定不随 Git 迁移。Windows 本机配置在 `%LOCALAPPDATA%\OrbitRing\settings.json`，升级或回退前备份整个设置目录。旧版无法识别 3.0 的场景分区。
+新电脑可直接执行 `git clone -b dev https://github.com/powerless520/OrbitRing.git`。个人设置和本机应用绑定不随 Git 迁移。Windows 本机配置在 `%LOCALAPPDATA%\OrbitRing\settings-v2.json`，升级或回退前备份整个设置目录。旧版无法识别 3.0 的场景分区。
 
 Windows 桌面项目使用 .NET 8 SDK 和 .NET Framework 4.8 引用程序集。在仓库根目录按需执行：
 
@@ -71,12 +71,12 @@ dotnet build Windows/OrbitRing.csproj -c Release -p:OrbitRust=true -o win-rust
 - [统一预览](../Sources/OrbitRing/PortableImport.swift) 识别跨平台轮盘 v7 与场景 v1。可从「场景」或「轮盘方案」粘贴 JSON 和链接。完整 macOS 轮盘继续使用原文件导入入口。
 - [场景管理](../Sources/OrbitRing/SceneCenter.swift) 支持导入文件、五套模板和同名副本。在「轮盘编辑」选中主分区或二级分区，切到「场景」，点「绑定当前分区」。确认时核对轮盘和分区，替换后可按 ⌘Z 撤销。删除场景会把关联分区改为待配置。导出轮盘不包含场景内容，场景需单独分享。
 - 点「检查场景」可检查应用包及其可执行文件、普通目录、终端和默认浏览器。网址只检查格式。详情、轮盘与快捷键每次运行都会重新[逐步检查](../Sources/OrbitRing/SceneCheck.swift)。检查失败时会列出步骤号，未启动任何步骤。从菜单栏或「场景」可停止后续步骤，已打开的项目会保留。
-- 默认请求 macOS 使用已打开的应用。取消「优先使用已打开的应用」后会请求新实例，部分应用只支持单实例。每一步等待系统处理打开请求，应用内部加载和网页渲染可能仍在继续。文本默认手动复制。「复制到剪贴板」只在全部步骤成功时复制，用 ⌘V 自行粘贴。
+- 默认请求 macOS 使用已打开的应用。取消「优先使用已打开的应用」后会请求新实例，部分应用只支持单实例。每一步等待系统处理打开请求，应用内部加载和网页渲染可能仍在继续。文本默认手动复制。「复制到剪贴板」仅在至少一个动作成功且没有动作失败时复制。停用、条件未命中和等待不计入成功次数，用 ⌘V 自行粘贴。
 - [自动预填](../Sources/OrbitRing/ScenePrefill.swift) 需将末步设为「本机应用」，在编辑器选择「预填末步应用」，绑定程序并填写单行文字。保存后点「检查场景」，按提示授予辅助功能权限。检查只核对配置和权限。实际运行会请求新开末步应用，最多等约 5 秒，仅向焦点稳定的空白可写输入框插入文字。已有内容、密码框、排除的应用、复用旧进程、焦点改变或不支持辅助功能写入时会跳过。预填不改剪贴板、不模拟按键或回车。不要在模板中存放密码或密钥。
 - 应用复用、复制及预填选择只保存在本机。更换末步绑定后需重新开启预填。导入链接和 JSON 不会开启预填。[预填测试](../Tests/OrbitRingTests/ScenePrefillTests.swift) 覆盖本机授权、顺序、取消、超时和 AppKit 文本视图焦点切换。跨进程写入还需用已授予辅助功能权限的 Mac 验证。
 - 从「场景」或「轮盘方案」打开 [AI 助手](../Sources/OrbitRing/AssistantView.swift)。可生成入门练习、场景设计、轮盘设计或优化提示词。优化时仅引用当前主分区的类型。用户主动复制提示词到外部 AI，返回后可校验并预览结果。
 - macOS 应用包声明 `orbitring` 协议。首次使用时在「偏好设置」开启「允许从链接预览场景或轮盘」。关闭时系统仍可能唤起应用，但不会打开配置预览。
-- [配置存储](../Sources/OrbitRing/ConfigurationStore.swift) 使用 v12，保留原 v11 和它的备份。场景模板与应用绑定只存在本机配置中，分享场景时会包含模板，不包含应用路径。
+- [配置存储](../Sources/OrbitRing/ConfigurationStore.swift) 使用 v13。旧版轮盘、插件和草稿各自保留兼容副本，旧构建无法识别的规则仅在新版运行。场景模板与应用绑定只存在本机配置中，分享场景时会包含模板，不包含应用路径。
 - [场景编辑器](../Sources/OrbitRing/SceneEditor.swift) 可新建、修改和拖动排序步骤，编辑文本模板，指定 [⌃⌥1–9 快捷键](../Sources/OrbitRing/SceneShortcuts.swift)。快捷键只在本机保存，暂停监听、预览轮盘或进入排除的应用时释放。重命名时跟随更新轮盘上的原始名称，保留自定义名称。
 - 设置未改动时，可在本次运行期间从场景、轮盘方案或偏好设置撤销最近一次导入。
 - [场景测试](../Tests/OrbitRingTests/SceneRecipeTests.swift) 使用 Windows 的十份示例，覆盖二级分区绑定与撤销。[运行测试](../Tests/OrbitRingTests/SceneRunTests.swift) 使用本机目录和终端检查，记录打开和复制请求，覆盖多个错误、通过后再失效、重复触发和取消。仍需在 Mac 桌面验证冷启动、菜单栏驻留、窗口复用、快捷键冲突和链接导入。

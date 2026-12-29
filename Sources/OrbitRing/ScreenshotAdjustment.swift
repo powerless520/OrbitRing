@@ -87,8 +87,11 @@ extension ScreenshotMark {
         result[index] = mark
         for i in index..<result.count where result[i].tool == .mosaic {
             let prefix = Array(result.prefix(i))
-            guard let base = render(image, prefix),
-                  result[i].pixelate(base, viewport: viewport(image, prefix)) else { return nil }
+            // Replay earlier masks in order, but only allocate the pixels this mosaic samples.
+            // Coordinates stay in the original image even when a crop separates two layers.
+            let sample = result[i].bounds
+            guard let base = render(image, prefix, in: sample),
+                  result[i].pixelate(base, viewport: sample) else { return nil }
         }
         return result
     }

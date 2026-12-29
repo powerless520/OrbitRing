@@ -20,6 +20,7 @@ struct ScreenshotEditor: View {
     @State private var rendered: CGImage?
     @State private var draft: ScreenshotMark?
     @State private var message: String?
+    @State private var exportTask: Task<Void, Never>?
     @State private var text = ""
     @State private var textPoint: CGPoint?
     @State private var fontSize: CGFloat = 22
@@ -64,6 +65,8 @@ struct ScreenshotEditor: View {
                 Button("复制并关闭", action: copyImage).keyboardShortcut("c").buttonStyle(.borderedProminent)
             }.padding(12).disabled(drawing)
         }
+        .disabled(exportTask != nil)
+        .onDisappear { exportTask?.cancel() }
         .sheet(isPresented: Binding(get: { textPoint != nil }, set: { if !$0 { textPoint = nil } })) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -308,13 +311,21 @@ struct ScreenshotEditor: View {
     }
 
     private func copyImage() {
-        guard CaptureFeedback.copyImage(current) else { message = "复制失败，请重试或另存为 PNG"; return }
-        copied()
+        guard exportTask == nil else { return }
+        exportTask = Task { @MainActor in
+            defer { exportTask = nil }
+            guard await CaptureFeedback.copyImage(current) else { message = "未复制，请重试或另存为 PNG"; return }
+            copied()
+        }
     }
 
     private func save() {
-        do {
-            if let url = try CaptureFeedback.save(current) { message = "已保存 · \(url.lastPathComponent)" }
-        } catch { message = "保存失败。\(error.localizedDescription)" }
+        guard exportTask == nil else { return }
+        exportTask = Task { @MainActor in
+            defer { exportTask = nil }
+            do {
+                if let url = try await CaptureFeedback.save(current) { message = "已保存 · \(url.lastPathComponent)" }
+            } catch { message = "保存失败。\(error.localizedDescription)" }
+        }
     }
 }

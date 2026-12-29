@@ -110,8 +110,8 @@ namespace OrbitRing
 
         private bool Start()
         {
-            string path = Path.Combine(directory, "settings.json");
-            settings = SettingsWriter.LoadFile(path, message =>
+            string path = Path.Combine(directory, SettingsWriter.CurrentFile);
+            settings = SettingsWriter.Open(directory, message =>
                 MessageBox.Show(message, "OrbitRing · 恢复设置", MessageBoxButton.YesNo,
                     MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
             if (settings == null) return false;
@@ -520,6 +520,7 @@ namespace OrbitRing
                             throw new InvalidDataException("Imported scene did not save with safe defaults");
                         Snapshot(test, "windows-scene-detail.png");
                         await CheckSceneInteractions(test, config);
+                        await CheckSceneDelivery(test, config);
                         await CheckScriptLibrary(test, config);
                         CheckFailureDialog(test);
                         CheckWindowEditor(test, config);
@@ -765,6 +766,60 @@ namespace OrbitRing
             test.UpdateLayout();
             if (FindEditorControl<System.Windows.Controls.Button>(test, b => b.Content as string == "撤销上次导入") == null)
                 throw new InvalidDataException("Missing wheel import undo");
+        }
+
+        // Exercise the actual WPF completion path, with no shell launch or system clipboard changes.
+        private static async Task CheckSceneDelivery(Studio test, Settings config)
+        {
+            var dispatch = test.DispatchSceneStep;
+            var write = test.WriteClipboardText;
+            var prefill = test.StartPrefillApp;
+            var first = new PluginStep { kind = "website", value = "https://example.org/first",
+                node = Guid.NewGuid().ToString(), failure = FailureMode.Continue };
+            var next = new PluginStep { kind = "website", value = "https://example.org/next", after = first.node };
+            var scene = new Scene { recipe = new SceneRecipe { name = "交付验证", text = "fixture", steps = { first, next } } };
+            config.scenes.Add(scene);
+            try {
+                int calls = 0, copies = 0, launches = 0;
+                bool fail = false;
+                test.WriteClipboardText = text => copies += text == scene.recipe.text ? 1 : 100;
+                test.StartPrefillApp = (_, _) => { launches++; return Task.FromResult<Process>(null); };
+                test.DispatchSceneStep = (_, _, _, _, _, _) => {
+                    if (++calls == 1 && fail) throw new IOException("fixture");
+                    return Task.FromResult(true);
+                };
+                async Task Run(bool shouldFail, int expectedCalls, int expectedCopies)
+                {
+                    calls = copies = launches = 0;
+                    fail = shouldFail;
+                    test.RunScene(scene.id, IntPtr.Zero);
+                    for (int i = 0; i < 200 && test.PluginRunning; ++i) await Task.Delay(10);
+                    if (test.PluginRunning || calls != expectedCalls || copies != expectedCopies || launches != 0)
+                        throw new InvalidDataException($"Unexpected scene results: {scene.executionMode}, calls {calls}, copies {copies}, prefill launches {launches}");
+                }
+                foreach (var mode in new[] { SceneMode.Serial, SceneMode.Parallel, SceneMode.Mixed }) {
+                    scene.executionMode = mode;
+                    scene.copyText = true;
+                    next.condition = StepCondition.Succeeded;
+                    await Run(true, 1, 0);
+                    next.condition = StepCondition.Failed;
+                    await Run(true, 2, 0);
+                    await Run(false, 1, 1);
+                    first.disabled = true;
+                    await Run(false, 0, 0);
+                    first.disabled = false;
+                }
+                scene.copyText = false;
+                scene.prefill = true;
+                scene.recipe.steps[1] = new PluginStep { kind = "application", value = "editor" };
+                scene.bindings["editor"] = Assembly.GetExecutingAssembly().Location;
+                await Run(true, 2, 0);
+            } finally {
+                config.scenes.Remove(scene);
+                test.DispatchSceneStep = dispatch;
+                test.WriteClipboardText = write;
+                test.StartPrefillApp = prefill;
+            }
         }
 
         private static void CheckFailureDialog(Studio test)

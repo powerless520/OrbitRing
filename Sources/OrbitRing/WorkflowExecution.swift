@@ -130,7 +130,7 @@ enum WorkflowExecution {
                     }
                     return value
                 }
-                if !done { states[offset] = "已跳过" }
+                if !done { states[offset] = flow.failed.contains(index + 1) ? "失败，已跳过" : "条件未满足" }
                 else if case .delay = plan[offset] { states[offset] = "已完成" }
             }
         } catch {
@@ -143,7 +143,8 @@ enum WorkflowExecution {
         }
         if case .delay = plan[current] { states[current] = "已完成" }
         try Task.checkCancellation()
-        if only == nil && flow.skipped.isEmpty { onCompleted() }
+        // Linked layouts require a full successful run, including every conditional branch.
+        if only == nil && flow.failed.isEmpty && flow.skipped.isEmpty { onCompleted() }
         return ([summary()] + outputs).joined(separator: "\n\n")
     }
 }

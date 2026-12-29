@@ -19,7 +19,7 @@ shasum -a 256 -c OrbitRing-*.dmg.sha256
 
 ## Windows
 
-完整解压 ZIP，保留同目录中的配置文件，启动 `OrbitRing.exe`。应用使用当前账户权限，配置保存到 `%LOCALAPPDATA%\OrbitRing\settings.json`。升级前从托盘退出旧版，再解压新版本。程序未做 Authenticode 签名。需要 [.NET Framework 4.8 或更新版本](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server)。
+完整解压 ZIP，保留同目录中的配置文件，启动 `OrbitRing.exe`。应用使用当前账户权限，配置保存到 `%LOCALAPPDATA%\OrbitRing\settings-v2.json`。升级前从托盘退出旧版，再解压新版本。程序未做 Authenticode 签名。需要 [.NET Framework 4.8 或更新版本](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server)。
 
 在 PowerShell 中核对下载的 ZIP。以下示例只检查一个安装包。
 

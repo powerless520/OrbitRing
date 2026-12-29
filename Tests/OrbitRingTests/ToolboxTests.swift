@@ -31,6 +31,30 @@ private final class FakeClipboard: ClipboardSource {
 }
 
 final class ClipboardTests: XCTestCase {
+    @MainActor func testOverlappingSleepAndInactiveSessionCannotResumeClipboardEarly() async {
+        let board = FakeClipboard()
+        let history = ClipboardHistory(defaults: nil) { board }
+        defer { history.stop() }
+        history.setEnabled(true)
+        board.supply("before")
+        history.sample()
+        XCTAssertEqual(board.reads, 1)
+        history.workspaceChanged(Notification(name: NSWorkspace.screensDidSleepNotification))
+        history.workspaceChanged(Notification(name: NSWorkspace.sessionDidResignActiveNotification))
+        XCTAssertTrue(history.buffer.items.isEmpty)
+        board.supply("inactive")
+        history.workspaceChanged(Notification(name: NSWorkspace.screensDidWakeNotification))
+        board.supply("still inactive")
+        history.sample()
+        XCTAssertEqual(board.reads, 1)
+        history.workspaceChanged(Notification(name: NSWorkspace.sessionDidBecomeActiveNotification))
+        history.sample()
+        XCTAssertEqual(board.reads, 1)
+        board.supply("after")
+        history.sample()
+        XCTAssertEqual(history.buffer.items.map(\.text), ["after"])
+    }
+
     func testHistoryIsOptInAndDoesNotReadExistingClipboard() async {
         await MainActor.run {
             let board = FakeClipboard()

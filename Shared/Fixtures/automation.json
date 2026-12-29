@@ -1,0 +1,15 @@
+[
+  {"condition":0,"ok":false,"output":"","pattern":"","run":true},
+  {"condition":1,"ok":true,"output":"","pattern":"","run":true},
+  {"condition":1,"ok":false,"output":"","pattern":"","run":false},
+  {"condition":2,"ok":false,"output":"","pattern":"","run":true},
+  {"condition":2,"ok":true,"output":"","pattern":"","run":false},
+  {"condition":3,"ok":true,"output":"准备好了 🐾","pattern":"好了","run":true},
+  {"condition":3,"ok":true,"output":"Ready","pattern":"ready","run":false},
+  {"condition":3,"ok":false,"output":"stale","pattern":"stale","run":false},
+  {"condition":4,"ok":true,"output":"ready","pattern":"ready","run":true},
+  {"condition":4,"ok":true,"output":"e\u0301","pattern":"é","run":false},
+  {"condition":5,"ok":false,"output":"previous","pattern":"","run":false},
+  {"condition":5,"ok":true,"output":"🐾","pattern":"","run":true},
+  {"condition":5,"ok":true,"output":"","pattern":"","run":false}
+]

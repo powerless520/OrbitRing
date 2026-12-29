@@ -1,28 +1,41 @@
 //! Clients supply a token row followed by normalized title, spelling, initials and aliases.
 //! Return only indexes so execution, scope filtering and private history stay with the host.
+use serde::Deserialize;
+use std::borrow::Cow;
+
+// Most fields contain no JSON escapes. Borrow those directly from this call's
+// input buffer instead of allocating a String per field and per keystroke.
+#[derive(Deserialize)]
+struct Field<'a>(#[serde(borrow)] Cow<'a, str>);
+
 pub fn rank(input: &[u8]) -> Result<Vec<u8>, &'static str> {
-    let rows: Vec<Vec<String>> = serde_json::from_slice(input).map_err(|_| "input")?;
+    let rows: Vec<Vec<Field<'_>>> = serde_json::from_slice(input).map_err(|_| "input")?;
     let (terms, entries) = rows.split_first().ok_or("terms")?;
-    if terms.len() > 64 || entries.len() > 20000 || entries.iter().any(|v| v.len() != 4) {
+    if terms.len() > 64 || entries.len() > 20000 {
         return Err("shape");
     }
     let mut hits = Vec::new();
     'entry: for (index, fields) in entries.iter().enumerate() {
+        let [Field(name), Field(spelling), Field(initials), Field(aliases)] = fields.as_slice()
+        else {
+            return Err("shape");
+        };
         let mut score = 0;
-        for term in terms {
-            score += if fields[0] == *term {
+        for Field(query) in terms {
+            let term = query.as_ref();
+            score += if name == term {
                 0
-            } else if fields[0].starts_with(term)
-                || (fields[2] == *term && fields[3].split_whitespace().any(|word| word == term))
+            } else if name.starts_with(term)
+                || (initials == term && aliases.split_whitespace().any(|word| word == term))
             {
                 1
-            } else if fields[0].contains(term) || fields[2] == *term {
+            } else if name.contains(term) || initials == term {
                 2
-            } else if fields[1].starts_with(term) || fields[2].starts_with(term) {
+            } else if spelling.starts_with(term) || initials.starts_with(term) {
                 3
-            } else if fields[3].contains(term) {
+            } else if aliases.contains(term) {
                 4
-            } else if fields[1].contains(term) {
+            } else if spelling.contains(term) {
                 5
             } else {
                 continue 'entry;
@@ -30,9 +43,27 @@ pub fn rank(input: &[u8]) -> Result<Vec<u8>, &'static str> {
         }
         hits.push((score, index));
     }
+    // Include the source index in both comparisons to keep ties deterministic.
+    const LIMIT: usize = 60;
+    if hits.len() > LIMIT {
+        hits.select_nth_unstable(LIMIT);
+        hits.truncate(LIMIT);
+    }
     hits.sort_unstable();
-    let indexes: Vec<_> = hits.iter().take(60).map(|h| h.1).collect();
+    let indexes: Vec<_> = hits.into_iter().map(|(_, index)| index).collect();
     serde_json::to_vec(&indexes).map_err(|_| "output")
+}
+
+#[test]
+fn escaped_fields_and_late_exact_hits_keep_the_same_order() {
+    let mut rows = vec![vec!["a\"b"]];
+    for _ in 0..120 {
+        rows.push(vec!["a\"bc", "", "", "dir\\path"]);
+    }
+    rows.push(vec!["a\"b", "", "", ""]);
+    let output = rank(&serde_json::to_vec(&rows).unwrap()).unwrap();
+    let hits: Vec<usize> = serde_json::from_slice(&output).unwrap();
+    assert_eq!(hits, std::iter::once(120).chain(0..59).collect::<Vec<_>>());
 }
 
 #[test]

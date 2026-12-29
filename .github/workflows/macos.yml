@@ -16,6 +16,7 @@ on:
       - 'Shared/**'
       - 'Core/**'
       - 'Docs/OrbitRingProfile.schema.json'
+      - 'Docs/OrbitRingPlugin.schema.json'
       - 'Scripts/**'
       - 'Resources/**'
       - 'Package.swift'
@@ -117,12 +118,13 @@ jobs:
             test -s "$ORBIT_INTERCHANGE_OUTPUT"
             dotnet run --project Windows/Tests/Tests.csproj --no-build -- --exchange "$ORBIT_INTERCHANGE_OUTPUT" ".build/returned-$engine.json"
           done
-      - name: Validate portable exports against the v7 schema
+      - name: Validate portable profiles and plugin exports
         if: github.event_name != 'push'
         run: |
           npm install --prefix "$RUNNER_TEMP/orbit-schema" --no-save --ignore-scripts --no-audit --no-fund ajv@8.20.0
           NODE_PATH="$RUNNER_TEMP/orbit-schema/node_modules" node Scripts/check-profile-schema.cjs \
-            .build/windows.orbitring.json .build/mac-{native,rust}.orbitring.json .build/returned-{native,rust}.json
+            .build/windows.orbitring.json .build/mac-{native,rust}.orbitring.json .build/returned-{native,rust}.json \
+            .build/windows.plugin.json .build/mac-{native,rust}.plugin.json .build/returned-{native,rust}.plugin.json
       - name: Build universal disk image
         run: ./Scripts/package-macos.sh
       - name: Verify icons, licenses and signatures in disk images

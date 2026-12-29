@@ -72,6 +72,41 @@ final class QuickSearchTests: XCTestCase {
         }
     }
 
+    func testIndexReusesOnlyMatchingScopeAndCatalog() {
+        let app = SearchItem("a", "Orbit Studio", detail: #"C:\Tools\编辑器"#, icon: "app", scope: .apps,
+                             destination: .page(.wheel))
+        let base = [item("置顶", "置顶 取消置顶 zd qxzd"), item("终端"), item("左半屏", "窗口"),
+                    item("a\"b"), item("Orbit Wheel"), app]
+        let index = SearchIndex(base)
+        for scope in [SearchScope.all, .apps, .actions, .favorites, .all] {
+            for query in ["orbit", "orbit", "左半屏", "zbp 窗口", "zd", "qxzd", "a\"b", #"C:\Tools"#,
+                          "Orbit Studio", "o", "", "o", "搜不到"] {
+                XCTAssertEqual(index.results(query: query, scope: scope).map(\.id),
+                               SearchItem.results(base, query: query, scope: scope).map(\.id))
+            }
+        }
+        XCTAssertEqual(index.results(query: "zd", scope: .all).first?.title, "置顶")
+        XCTAssertEqual(index.results(query: "orbit", scope: .apps).map(\.id), ["a"])
+        XCTAssertTrue(SearchIndex(Array(base.dropLast())).results(query: "orbit", scope: .apps).isEmpty)
+        let many = (0..<100).map { item("hit\($0)") } + [item("hit")]
+        let results = SearchIndex(many).results(query: "hit", scope: .all)
+        XCTAssertEqual(results.count, 60)
+        XCTAssertEqual(results.first?.title, "hit")
+        XCTAssertEqual(results.last?.title, "hit58")
+    }
+
+    func testFeatureProbesDoNotDisableUnrelatedOperations() {
+        #if canImport(OrbitCore)
+        let env = ProcessInfo.processInfo.environment
+        for (key, enabled) in [("SEARCH", CoreConfig.supportsSearch), ("PLAN", CoreConfig.supportsPlan),
+                               ("AUTOMATION", CoreConfig.supportsAutomation)] {
+            if let expected = env["ORBITRING_EXPECT_" + key] ?? env["ORBITRING_EXPECT_ENGINE"] {
+                XCTAssertEqual(enabled, expected == "rust", key)
+            }
+        }
+        #endif
+    }
+
     func testLimitAndStableOrder() {
         let rows = (0..<150).map { item("应用\($0)") }
         XCTAssertEqual(SearchItem.results(rows, query: "应用", scope: .all).map(\.id), rows.prefix(60).map(\.id))

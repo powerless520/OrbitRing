@@ -85,11 +85,14 @@ struct ScreenshotMark {
     }
 
     // Preview, save, pin, OCR and clipboard all use this same flattened bitmap.
-    @MainActor static func render(_ original: CGImage, _ marks: [Self]) -> CGImage? {
-        guard !marks.isEmpty else { return original }
-        let viewport = viewport(original, marks)
-        guard let cropped = original.cropping(to: viewport),
-              let canvas = context(cropped.width, cropped.height) else { return nil }
+    @MainActor static func render(_ original: CGImage, _ marks: [Self], in region: CGRect? = nil) -> CGImage? {
+        let visible = viewport(original, marks)
+        let viewport = region ?? visible
+        guard !viewport.isEmpty, visible.contains(viewport) else { return nil }
+        if marks.isEmpty && region == nil { return original }
+        guard let cropped = original.cropping(to: viewport) else { return nil }
+        if marks.isEmpty { return cropped }
+        guard let canvas = context(cropped.width, cropped.height) else { return nil }
         canvas.draw(cropped, in: CGRect(origin: .zero, size: viewport.size))
         canvas.translateBy(x: -viewport.minX, y: viewport.maxY)
         canvas.scaleBy(x: 1, y: -1)

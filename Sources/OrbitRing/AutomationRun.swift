@@ -17,6 +17,30 @@ final class AutomationRun {
     typealias Step = PluginManifest.Step
     private var results: [UUID: (ok: Bool, output: String)] = [:]
     private(set) var skipped = [Int]()
+    private(set) var failed = [Int]()
+    private(set) var succeeded = 0
+
+    func canDeliver() throws -> Bool {
+        #if canImport(OrbitCore)
+        if CoreConfig.supportsAutomation { return try CoreConfig.decision(.deliver, [succeeded, failed.count]) == 1 }
+        #endif
+        return succeeded > 0 && failed.isEmpty
+    }
+
+    static func failurePolicy(_ policy: Int, remaining: Int) throws -> Int {
+        #if canImport(OrbitCore)
+        if CoreConfig.supportsAutomation { return try CoreConfig.decision(.failurePolicy, [policy, remaining]) }
+        #endif
+        return policy == 3 && remaining == 0 ? 2 : policy
+    }
+
+    static func parallelEnd(mode: Int, prefill: Bool, count: Int) throws -> Int {
+        guard (0...2).contains(mode), (1...32).contains(count) else { throw SceneRecipe.Issue.steps }
+        #if canImport(OrbitCore)
+        if CoreConfig.supportsAutomation { return try CoreConfig.decision(.parallelEnd, [mode, prefill, count]) }
+        #endif
+        return mode == 0 ? 0 : count - (mode == 2 || prefill ? 1 : 0)
+    }
 
     static func describe(_ step: Step) -> String {
         guard let rule = step.rule else { return "失败时停止" }
@@ -26,23 +50,29 @@ final class AutomationRun {
         return text
     }
 
-    static func matches(_ rule: LocalStep, ok: Bool, output: String) -> Bool {
+    static func matches(_ rule: LocalStep, ok: Bool, output: String) throws -> Bool {
+        #if canImport(OrbitCore)
+        if CoreConfig.supportsAutomation {
+            return try CoreConfig.decision(.matches, [rule.condition, ok, output, rule.match]) == 1
+        }
+        #endif
         switch rule.condition {
         case 0: return true
         case 1: return ok
         case 2: return !ok
-        case 3: return output.contains(rule.match)
-        case 4: return output == rule.match
-        case 5: return !output.isEmpty
-        default: return false
+        case 3 where !rule.match.isEmpty: return ok && output.range(of: rule.match, options: .literal) != nil
+        case 4 where !rule.match.isEmpty: return ok && output.utf8.elementsEqual(rule.match.utf8)
+        case 5: return ok && !output.isEmpty
+        default: throw PluginManifest.Issue.step
         }
     }
 
     func perform(_ step: Step, at index: Int, name: String, run: (String?) async throws -> String) async throws -> Bool {
         let rule = step.rule ?? LocalStep()
+        guard !rule.missingParent else { throw WorkflowFailure("第 \(index+1) 步缺少上游步骤。") }
         var input: String?
         if let parent = rule.parent {
-            guard let result = results[parent], Self.matches(rule, ok: result.ok, output: result.output)
+            guard let result = results[parent], try Self.matches(rule, ok: result.ok, output: result.output)
             else { skipped.append(index + 1); return false }
             if rule.pass { input = result.output }
         }
@@ -52,18 +82,21 @@ final class AutomationRun {
             let started = Date()
             do {
                 let text = try await run(input)
+                try Task.checkCancellation()
+                if step.kind != .wait { succeeded += 1 }
                 results[rule.id] = (true, text)
                 return true
             } catch is CancellationError { throw CancellationError() }
             catch {
                 try Task.checkCancellation()
-                if retries > 0 {
+                let policy = try Self.failurePolicy(rule.failure, remaining: retries)
+                if policy == 3 {
                     retries -= 1
                     try await Task.sleep(nanoseconds: 500_000_000)
                     continue
                 }
-                if rule.failure == 0 { throw error }
-                if rule.failure != 1 {
+                if policy == 0 { throw error }
+                if policy != 1 {
                     let alert = NSAlert()
                     alert.messageText = "第 \(index + 1) 步失败 · \(name)"
                     let reason = error.localizedDescription.split(separator: "\n").prefix(2).joined(separator: "\n")
@@ -79,7 +112,7 @@ final class AutomationRun {
                     guard choice == .alertThirdButtonReturn else { throw CancellationError() }
                 }
                 results[rule.id] = (false, "")
-                skipped.append(index + 1)
+                failed.append(index + 1)
                 return false
             }
         }
@@ -92,6 +125,7 @@ final class AutomationRun {
         let indices = steps.indices.filter { steps[$0].enabled }
         guard plan.count == indices.count else { throw SceneRecipe.Issue.steps }
         var prepared = [Int: WorkflowScript]()
+        var entries = [Int: LibraryScript]()
         for index in indices where steps[index].isScript {
             guard let entry = ScriptShelf.shared.find(steps[index].value), entry.enabled
             else { throw WorkflowFailure("第 \(index+1) 步脚本不可用。") }
@@ -99,14 +133,15 @@ final class AutomationRun {
             script.policy = Self.describe(steps[index])
             try script.collect()
             prepared[index] = script
+            entries[index] = entry
         }
         try Task.checkCancellation()
         try WorkflowScript.confirm(prepared)
         var filled: ScenePrefill.Outcome?
-        let parallel = (scene.runMode ?? 0) != 0
-        let limit = plan.count - (scene.runMode == 2 || scene.delivery == .prefill ? 1 : 0)
+        let limit = try Self.parallelEnd(mode: scene.runMode ?? 0, prefill: scene.delivery == .prefill,
+                                         count: plan.count)
         func canGroup(_ offset: Int) -> Bool {
-            guard parallel, offset < limit, case .open = plan[offset] else { return false }
+            guard offset < limit, case .open = plan[offset] else { return false }
             return steps[indices[offset]].rule == nil
         }
         func launch(_ action: RingAction) async throws {
@@ -131,23 +166,27 @@ final class AutomationRun {
                     }
                     try await group.waitForAll()
                 }
+                succeeded += offset - first
                 continue
             }
             let script = prepared[index]
             _ = try await perform(step, at: index, name: script?.name ?? step.title) { input in
                 var result = ""
                 try await PluginLibrary.execute([plan[offset]], startingAt: index, local: { _ in
-                    guard let script else { throw PluginManifest.Issue.localOnly }
+                    guard let script, let entry = entries[index] else { throw PluginManifest.Issue.localOnly }
+                    guard ScriptShelf.shared.find(step.value) == entry else {
+                        throw WorkflowFailure("脚本已修改或删除，请重新检查后运行。")
+                    }
                     do {
                         let run = try await script.execute(upstream: input)
                         result = run.output
-                        if let id = UUID(uuidString: step.value) { ScriptShelf.shared.output[id] = run.report }
+                        ScriptShelf.shared.setOutput(run.report, for: entry)
                     } catch {
-                        if let id = UUID(uuidString: step.value) { ScriptShelf.shared.output[id] = error.localizedDescription }
+                        ScriptShelf.shared.setOutput(error.localizedDescription, for: entry)
                         throw error
                     }
                 }) { action in
-                    if scene.delivery == .prefill && offset == plan.count - 1 && action.kind == .application {
+                    if scene.delivery == .prefill && offset == plan.count - 1 && action.kind == .application && self.failed.isEmpty {
                         filled = try await prefill.launch(action.target, scene.recipe.text)
                     } else { try await launch(action) }
                 }

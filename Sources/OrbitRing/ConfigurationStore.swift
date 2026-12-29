@@ -2,7 +2,8 @@ import Foundation
 
 /// The launch decision is made before starting the monitor or enabling autosave.
 struct ConfigurationStore {
-    static let current = "orbit.configuration.v12"
+    static let current = "orbit.configuration.v13"
+    private static let preAutomation = "orbit.configuration.v12"
     static let backup = current + ".backup"
     private static let preScenes = "orbit.configuration.v11"
     private static let previous = "orbit.configuration.v10"
@@ -18,12 +19,14 @@ struct ConfigurationStore {
     }
 
     var hasSavedSettings: Bool {
-        defaults.object(forKey: Self.backup) != nil || defaults.object(forKey: Self.preScenes + ".backup") != nil ||
-            (1...12).contains { defaults.object(forKey: "orbit.configuration.v\($0)") != nil }
+        Self.keys.contains { defaults.object(forKey: $0.0) != nil }
     }
 
-    private static let keys = [(current, 12), (backup, 12), (preScenes, 11), (preScenes + ".backup", 11)] +
-        (1...10).reversed().map { ("orbit.configuration.v\($0)", $0) }
+    // Never write automation rules to a key that an older build can decode as plain actions.
+    private static let keys: [(String, Int)] = [
+        (current, 13), (backup, 13), (preAutomation, 12), (preAutomation + ".backup", 12),
+        (preScenes, 11), (preScenes + ".backup", 11)
+    ] + (1...10).reversed().map { ("orbit.configuration.v\($0)", $0) }
 
     // Remember retired IDs still in a backup so they can be collected after backup rotation.
     func retireIcons(_ ids: Set<UUID>, keeping live: Set<UUID>, library: SectorIconLibrary = .standard) {
@@ -112,12 +115,44 @@ struct ConfigurationStore {
         if !defaults.bool(forKey: key) { defaults.set(true, forKey: key) }
     }
 
+    // Development builds briefly wrote conditions into v12. Keep those exact bytes out of reach
+    // of old decoders and leave their original wheel positions as non-executing placeholders.
+    private func protectPreviewScenes() {
+        for key in [Self.preAutomation, Self.preAutomation + ".backup"] {
+            guard let data = defaults.data(forKey: key),
+                  var legacy = try? JSONDecoder().decode(Configuration.self, from: data) else { continue }
+            let incompatible = legacy.scenes.filter {
+                $0.recipe.localOnly || Self.requiresAutomation($0.recipe.steps)
+            }
+            guard !incompatible.isEmpty else { continue }
+            for scene in incompatible { legacy.removeScenes(matching: scene.id) }
+            guard legacy.validLayout, let safe = try? JSONEncoder().encode(legacy) else { continue }
+            defaults.set(data, forKey: key + ".preAutomation." + UUID().uuidString)
+            defaults.set(safe, forKey: key)
+        }
+    }
+
+    static func requiresAutomation(_ steps: [PluginManifest.Step]) -> Bool {
+        if steps.count > 8 || steps.contains(where: { $0.rule != nil }) { return true }
+        var total = 0
+        for step in steps where step.kind == .wait {
+            guard let ms = Int(step.value), (1...3000).contains(ms) else { return true }
+            total += ms
+        }
+        return total > 5000
+    }
+
     /// Refusing recovery must leave every key unchanged, even across a restart.
     func open(confirm: (Recovery) -> Bool) throws -> Configuration? {
         let snapshot = read()
         guard let recovery = snapshot.recovery else {
             let value = snapshot.configuration
-            if defaults.object(forKey: Self.current) == nil, defaults.object(forKey: Self.preScenes) == nil,
+            guard defaults.object(forKey: Self.current) == nil else { return value }
+            if let bytes = defaults.data(forKey: Self.preAutomation) {
+                defaults.set(bytes, forKey: Self.current)
+                defaults.set(bytes, forKey: Self.backup)
+                protectPreviewScenes()
+            } else if defaults.object(forKey: Self.preScenes) == nil,
                let bytes = defaults.data(forKey: Self.previous),
                rollbackCopy(value).trigger != value.trigger {
                 let fallback = try JSONEncoder().encode(rollbackCopy(value))
@@ -131,16 +166,17 @@ struct ConfigurationStore {
         guard read() == snapshot, let bytes = try? JSONEncoder().encode(snapshot.configuration) else {
             throw CocoaError(.fileWriteUnknown)
         }
-        // Keep unreadable originals before replacing them. Recovery leaves legacy keys untouched.
+        // Keep unreadable originals before replacing them. Only preview rules need a rollback copy.
         for key in [Self.current, Self.backup] {
             guard let original = defaults.object(forKey: key) else { continue }
-            if let data = original as? Data, Configuration.decodeStored(data, version: 12) != nil { continue }
+            if let data = original as? Data, Configuration.decodeStored(data, version: 13) != nil { continue }
             defaults.set(original, forKey: key + ".damaged." + UUID().uuidString)
         }
-        if recovery != .backup || defaults.data(forKey: Self.backup).flatMap({ Configuration.decodeStored($0, version: 12) }) == nil {
+        if recovery != .backup || defaults.data(forKey: Self.backup).flatMap({ Configuration.decodeStored($0, version: 13) }) == nil {
             defaults.set(bytes, forKey: Self.backup)
         }
         defaults.set(bytes, forKey: Self.current)
+        protectPreviewScenes()
         return snapshot.configuration
     }
 
@@ -148,18 +184,20 @@ struct ConfigurationStore {
     func save(_ value: Configuration) -> Bool {
         guard value.validLayout, let bytes = try? JSONEncoder().encode(value) else { return false }
         if let raw = defaults.object(forKey: Self.current) {
-            guard let previous = raw as? Data, Configuration.decodeStored(previous, version: 12) != nil else {
+            guard let previous = raw as? Data, Configuration.decodeStored(previous, version: 13) != nil else {
                 return false
             }
             defaults.set(previous, forKey: Self.backup)
         } else {
             guard read().recovery == nil else { return false }
             // On first save keep the prior Mac configuration available for downgrades.
-            let previous = defaults.data(forKey: Self.preScenes) ?? defaults.data(forKey: Self.previous)
+            let previous = defaults.data(forKey: Self.preAutomation) ?? defaults.data(forKey: Self.preScenes)
+                ?? defaults.data(forKey: Self.previous)
             if previous == nil, let fallback = try? JSONEncoder().encode(rollbackCopy(value)) {
                 defaults.set(fallback, forKey: Self.previous)
             }
             defaults.set(previous ?? bytes, forKey: Self.backup)
+            protectPreviewScenes()
         }
         defaults.set(bytes, forKey: Self.current)
         return true

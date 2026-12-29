@@ -164,7 +164,9 @@ The Mac 3.1 development build keeps the previous wheel settings locally. If the 
 
 Mac v2.5.3 and the 3.1 development build save settings separately. The older app reads a compatible snapshot, so later edits do not sync between versions. For unsupported triggers, the snapshot uses Option with listening paused.
 
-Windows keeps the previous settings in `%LOCALAPPDATA%\OrbitRing\settings.json.bak`. If the main file is missing or damaged, OrbitRing can offer to restore a backup at startup. If no backup works, you can reset damaged settings. Choose **否** to quit without modifying files. Recovery preserves unreadable files with a `.corrupt-` marker.
+When you upgrade, Mac stores wheels under v13 and Windows imports `settings.json` into `settings-v2.json`. Older builds keep a separate snapshot. If an early preview stored conditional actions in that snapshot, migration archives the original and removes incompatible actions from the old copy. Do not restore a preview archive into an older build.
+
+Windows keeps the previous settings in `%LOCALAPPDATA%\OrbitRing\settings-v2.json.bak`. If the main file is missing or damaged, OrbitRing can offer to restore a backup at startup. If no backup works, you can reset damaged settings. Choose **否** to quit without modifying files. Recovery preserves unreadable files with a `.corrupt-` marker.
 
 ## Privacy
 
@@ -187,6 +189,8 @@ On a fresh Mac install, hold Option, point down and left to **文件** (Files) a
 - **Color picker** copies HEX by default. Dwell for RGB, HSL, or the last 12 colors kept in memory. Screenshots still copy directly to the clipboard. You can edit annotations after cropping.
 - **Project wheels** let you return to the editor and terminal for the selected project. A saved layout can arrange several windows together.
 - **Workflows** support local scripts, conditions and failure policies. [Scene packs](Guide.md#跨平台场景包) carry portable scenes, the wheel and its theme. Rebind local apps and project paths on the destination device. Scripts stay local.
+
+Failed scenes leave automatic copy and prefill off. The search panel reuses the active category’s catalog while it is open. Clipboard and file results remain live. [Settings migration](#background-activity-and-autosave) preserves existing custom wheels.
 
 The SwiftUI/AppKit and WPF interfaces stay native. The optional Rust engine shares gesture handling, search ranking, portable profiles, scene validation and workflow state. [Architecture](Architecture.md) · [Development notes](OrbitRing-3.1.md) · [Platform checks](Parity.md)
 

@@ -97,24 +97,48 @@ struct SearchItem: Identifiable {
         return nil
     }
 
-    static func results(_ items: [Self], query: String, scope: SearchScope) -> [Self] {
-        let terms = query.lowercased().split(whereSeparator: \.isWhitespace)
-        let candidates = items.filter {
+    fileprivate static func candidates(_ items: [Self], scope: SearchScope) -> [Self] {
+        items.filter {
             scope == $0.scope || (scope == .all && $0.scope != .clips && $0.scope != .files)
         }
+    }
+
+    // Live sources (clipboard and Spotlight) always use the current rows.
+    static func results(_ items: [Self], query: String, scope: SearchScope) -> [Self] {
+        var encoded: Data?
+        return rank(candidates(items, scope: scope), query: query, scope: scope, encoded: &encoded)
+    }
+
+    fileprivate static func rank(_ candidates: [Self], query: String, scope: SearchScope,
+                                 encoded: inout Data?) -> [Self] {
+        guard !candidates.isEmpty else { return [] }
+        let terms = query.lowercased().split(whereSeparator: \.isWhitespace)
         guard !terms.isEmpty else { return Array(candidates.prefix(60)) }
         // ClipBuffer already orders by pin and recency. A query only filters that order.
         if scope == .clips {
             return Array(candidates.lazy.filter { item in terms.allSatisfy { item.score($0) != nil } }.prefix(60))
         }
         #if canImport(OrbitCore)
-        if GestureEngine.rust && scope != .files {
-            let rows = candidates.map { [$0.name, $0.spelling, $0.initials, $0.aliases] }
-            if let data = try? JSONEncoder().encode([terms.map(String.init)] + rows),
-               let output = try? CoreConfig.transform(.searchRank, data),
-               let ids = try? JSONDecoder().decode([Int].self, from: output),
-               ids.allSatisfy({ candidates.indices.contains($0) }) {
-                return ids.map { candidates[$0] }
+        if scope != .files && CoreConfig.supportsSearch && terms.count <= 64 && candidates.count <= 20_000 {
+            // Operation 11 expects [terms, row1, ...]. Reuse the JSON rows while the panel is open.
+            if encoded == nil {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = .withoutEscapingSlashes
+                let rows = candidates.map { [$0.name, $0.spelling, $0.initials, $0.aliases] }
+                encoded = try? encoder.encode(rows)
+            }
+            if let encoded, let tokens = try? JSONEncoder().encode(terms.map(String.init)),
+               encoded.count + tokens.count + 1 <= 4 * 1024 * 1024 {
+                var data = Data(capacity: encoded.count + tokens.count + 1)
+                data.append(0x5b) // [
+                data.append(tokens)
+                data.append(0x2c) // ,
+                data.append(encoded.dropFirst())
+                if let output = try? CoreConfig.transform(.searchRank, data),
+                   let ids = try? JSONDecoder().decode([Int].self, from: output),
+                   ids.allSatisfy({ candidates.indices.contains($0) }) {
+                    return ids.map { candidates[$0] }
+                }
             }
         }
         #endif
@@ -228,5 +252,34 @@ struct SearchItem: Identifiable {
             }
         }
         return apps.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+}
+
+/// One immutable catalog per panel. Changing scope drops the previous serialization.
+/// Selection, hover and pressing Return must not rank the same list again.
+final class SearchIndex {
+    let items: [SearchItem]
+    private var scope: SearchScope?
+    private var rows = [SearchItem]()
+    private var encoded: Data?
+    private var query: String?
+    private var hits = [SearchItem]()
+
+    init(_ items: [SearchItem]) {
+        self.items = items
+    }
+
+    func results(query: String, scope: SearchScope) -> [SearchItem] {
+        if self.scope != scope {
+            rows = SearchItem.candidates(items, scope: scope)
+            encoded = nil
+            self.scope = scope
+            self.query = nil
+        }
+        if self.query?.utf8.elementsEqual(query.utf8) != true {
+            hits = SearchItem.rank(rows, query: query, scope: scope, encoded: &encoded)
+            self.query = query
+        }
+        return hits
     }
 }

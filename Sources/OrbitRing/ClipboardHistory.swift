@@ -7,20 +7,20 @@ protocol ClipboardSource {
     var automaticReadRestricted: Bool { get }
     var offeredTypes: [String] { get }
     func readText() -> String?
-    func readImage() -> ClipImage?
+    func imageData() -> (Data, NSPasteboard.PasteboardType)?
     func writeImage(_ image: ClipImage) -> Bool
     func writeText(_ value: String) -> Bool
 }
 
 extension ClipboardSource {
-    func readImage() -> ClipImage? { nil }
+    func imageData() -> (Data, NSPasteboard.PasteboardType)? { nil }
     func writeImage(_ image: ClipImage) -> Bool { false }
 }
 
 extension NSPasteboard: ClipboardSource {
-    func readImage() -> ClipImage? {
+    func imageData() -> (Data, NSPasteboard.PasteboardType)? {
         guard let type = availableType(from: [.png, .tiff]), let data = data(forType: type) else { return nil }
-        return ClipImage(data, type: type)
+        return (data, type)
     }
     func writeImage(_ image: ClipImage) -> Bool {
         clearContents()
@@ -117,14 +117,22 @@ final class ClipboardHistory: NSObject, ObservableObject {
     private let defaults: UserDefaults?
     private let source: @MainActor () -> any ClipboardSource
     private var timer: Timer?
+    private(set) var imageTask: Task<Void, Never>?
+
+    private func cancelImage() {
+        imageTask?.cancel()
+        imageTask = nil
+    }
     private var lastChange = 0
-    private var suspended = false
+    private var suspension = WorkspaceSuspension()
+    private var suspended: Bool { suspension.active }
     private var excludedWasActive = false
     @Published private(set) var images = false
     @Published private(set) var exclusions: [String] = []
 
     func setImages(_ value: Bool) {
         guard !value || enabled else { return }
+        cancelImage()
         images = value
         defaults?.set(value, forKey: "orbit.clipboard.images")
         if !value { buffer.removeImages() }
@@ -132,6 +140,7 @@ final class ClipboardHistory: NSObject, ObservableObject {
     }
 
     func exclude(_ id: String, active: Bool) {
+        cancelImage()
         exclusions.removeAll { $0 == id }
         if active { exclusions.append(id) }
         defaults?.set(exclusions, forKey: "orbit.clipboard.exclusions")
@@ -148,7 +157,10 @@ final class ClipboardHistory: NSObject, ObservableObject {
 
     @objc private func activated(_ note: Notification) {
         let excluded = blocked((note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier)
-        if enabled && !suspended && (excluded || excludedWasActive) { lastChange = source().changeCount }
+        if enabled && !suspended && (excluded || excludedWasActive) {
+            cancelImage()
+            lastChange = source().changeCount
+        }
         excludedWasActive = excluded
     }
 
@@ -165,19 +177,13 @@ final class ClipboardHistory: NSObject, ObservableObject {
     func start() {
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(activated(_:)), name: NSWorkspace.didActivateApplicationNotification, object: nil)
-        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
-                     NSWorkspace.sessionDidResignActiveNotification] {
-            center.addObserver(self, selector: #selector(suspend(_:)), name: name, object: nil)
-        }
-        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
-                     NSWorkspace.sessionDidBecomeActiveNotification] {
-            center.addObserver(self, selector: #selector(resume(_:)), name: name, object: nil)
-        }
+        WorkspaceSuspension.observe(self, selector: #selector(workspaceChanged(_:)), in: center)
         startIfEnabled()
     }
 
     func stop() {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+        suspension = WorkspaceSuspension()
         resetSession()
     }
 
@@ -190,15 +196,12 @@ final class ClipboardHistory: NSObject, ObservableObject {
         startIfEnabled()
     }
 
-    @objc private func suspend(_ note: Notification) {
-        suspended = true
-        ClipboardWheel.clearColors()
-        resetSession()
-    }
-
-    @objc private func resume(_ note: Notification) {
-        suspended = false
-        startIfEnabled()
+    @objc func workspaceChanged(_ note: Notification) {
+        guard suspension.changed(note.name) else { return }
+        if suspended {
+            ClipboardWheel.clearColors()
+            resetSession()
+        } else { startIfEnabled() }
     }
 
     private func startIfEnabled() {
@@ -214,10 +217,20 @@ final class ClipboardHistory: NSObject, ObservableObject {
     }
 
     private func resetSession() {
+        cancelImage()
         timer?.invalidate()
         timer = nil
         buffer = ClipBuffer()
         restriction = nil
+    }
+
+    private func allowed(_ board: any ClipboardSource) -> Bool {
+        if let general = board as? NSPasteboard {
+            guard !IsSecureEventInputEnabled(), !blocked(NSWorkspace.shared.frontmostApplication?.bundleIdentifier) else { return false }
+            let sourceType = NSPasteboard.PasteboardType("org.nspasteboard.source")
+            if general.types?.contains(sourceType) == true, blocked(general.string(forType: sourceType)) { return false }
+        }
+        return true
     }
 
     func sample() {
@@ -225,6 +238,7 @@ final class ClipboardHistory: NSObject, ObservableObject {
         let board = source()
         let change = board.changeCount
         guard lastChange != change else { return }
+        cancelImage()
         lastChange = change
         if board.automaticReadRestricted {
             let reason = "系统限制了自动读取，请在系统设置中允许 OrbitRing 从其他应用粘贴。"
@@ -232,16 +246,22 @@ final class ClipboardHistory: NSObject, ObservableObject {
             return
         }
         if restriction != nil { restriction = nil }
-        if let general = board as? NSPasteboard {
-            guard !IsSecureEventInputEnabled(), !blocked(NSWorkspace.shared.frontmostApplication?.bundleIdentifier) else { return }
-            let sourceType = NSPasteboard.PasteboardType("org.nspasteboard.source")
-            if general.types?.contains(sourceType) == true, blocked(general.string(forType: sourceType)) { return }
-        }
+        guard allowed(board) else { return }
         let types = board.offeredTypes
         if images && ClipBuffer.hasImage(types) && ClipBuffer.safe(types) {
-            guard board.changeCount == change, let image = board.readImage(), board.changeCount == change,
-                  enabled, images, !suspended else { return }
-            buffer.insert(Clip(text: image.title, date: Date(), image: image))
+            guard board.changeCount == change, let (data, type) = board.imageData(), board.changeCount == change,
+                  data.count <= 16 * 1024 * 1024, enabled, images, !suspended else { return }
+            // Only the immutable bytes leave the main actor. An old decode may finish after clear or sleep.
+            imageTask = Task { [weak self] in
+                guard !Task.isCancelled else { return }
+                let decoded = await Task.detached(priority: .utility) { ClipImage(data, type: type) }.value
+                guard !Task.isCancelled, let self else { return }
+                self.imageTask = nil
+                guard let image = decoded, self.enabled, self.images, !self.suspended,
+                      self.lastChange == change, !board.automaticReadRestricted, board.changeCount == change,
+                      self.allowed(board), ClipBuffer.safe(board.offeredTypes), board.changeCount == change else { return }
+                self.buffer.insert(Clip(text: image.title, date: Date(), image: image))
+            }
             return
         }
         guard ClipBuffer.allows(types), board.changeCount == change,
@@ -253,6 +273,7 @@ final class ClipboardHistory: NSObject, ObservableObject {
     func copy(_ clip: Clip) -> Bool {
         guard enabled, buffer.items.contains(where: { $0.id == clip.id }) else { return false }
         let board = source()
+        cancelImage()
         let success = clip.image.map { board.writeImage($0) } ?? board.writeText(clip.text)
         lastChange = board.changeCount
         if success { buffer.insert(Clip(text: clip.text, date: Date(), image: clip.image)) }
@@ -260,6 +281,7 @@ final class ClipboardHistory: NSObject, ObservableObject {
     }
 
     func clear() {
+        cancelImage()
         buffer = ClipBuffer()
         if enabled && !suspended { lastChange = source().changeCount }
     }

@@ -77,13 +77,25 @@ namespace OrbitRing
 
         internal enum ConfigOp : uint {
             ImportWindows = 1, ExportPortable = 3, UniqueName = 4, ReadPlugin = 5, EncodePlugin = 6, PlanCommand = 7,
-            ReadScene = 8, EncodeScene = 9, SceneName = 10, SearchRank = 11, PlanScene = 12
+            ReadScene = 8, EncodeScene = 9, SceneName = 10, SearchRank = 11, PlanScene = 12,
+            Matches = 20, Deliver = 21, FailurePolicy = 22, ParallelEnd = 23
         }
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "orbit_v1_config")]
         private static extern int Transform(ConfigOp op, [In] byte[] input, uint length,
                                             [Out] byte[] output, uint capacity);
+
+        internal static int Decision(ConfigOp op, params object[] args) => ReadDecision(op, Json.Write(args));
+
+        private static int ReadDecision(ConfigOp op, byte[] bytes)
+        {
+            var output = new byte[2];
+            int n = Transform(op, bytes, (uint)bytes.Length, output, (uint)output.Length);
+            if (n < 1 || n > output.Length || !int.TryParse(Encoding.ASCII.GetString(output, 0, n), out int result))
+                throw new InvalidDataException("工作流规则无效。");
+            return result;
+        }
 
         internal static byte[] Config(ConfigOp op, byte[] input, bool validateOnly = false)
         {
@@ -138,6 +150,41 @@ namespace OrbitRing
 
         internal static readonly bool SupportsPlan = SupportsScenes && ProbePlan();
 
+        // Keep compatible v4 gesture, search and preflight support even when the
+        // loaded library predates local automation. Probe once, never on user input.
+        internal static readonly bool SupportsSearch = Enabled &&
+            HasResult(ConfigOp.SearchRank, "[[\"z\"],[\"zero\",\"\",\"\",\"\"]]", "[0]");
+        internal static readonly bool SupportsAutomation = Enabled &&
+            HasResult(ConfigOp.Matches, "[2,false,\"\",\"\"]", "1") &&
+            HasResult(ConfigOp.Deliver, "[1,1]", "0") &&
+            HasResult(ConfigOp.FailurePolicy, "[3,0]", "2") &&
+            HasResult(ConfigOp.ParallelEnd, "[2,false,32]", "31");
+
+        private static bool HasResult(ConfigOp op, string probe, string expected)
+        {
+            var input = Encoding.UTF8.GetBytes(probe);
+            var result = new byte[expected.Length];
+            int n = Transform(op, input, (uint)input.Length, result, (uint)result.Length);
+            return n == result.Length && Encoding.ASCII.GetString(result) == expected;
+        }
+
+        // Older v4 converters may silently replace newer sectors with placeholders.
+        private static bool SupportsCurrentProfiles()
+        {
+            var input = Encoding.UTF8.GetBytes(@"{""format"":""OrbitRing"",""version"":7,""platform"":""macOS"",""portable"":true,""profile"":{""id"":""00000000-0000-0000-0000-000000000000"",""name"":""probe"",""actions"":[
+                {""id"":""00000000-0000-0000-0000-000000000001"",""kind"":""color"",""name"":"""",""symbol"":"""",""target"":""""},
+                {""id"":""00000000-0000-0000-0000-000000000002"",""kind"":""clipboard"",""name"":"""",""symbol"":"""",""target"":""""},
+                {""id"":""00000000-0000-0000-0000-000000000003"",""kind"":""search"",""searchScope"":""apps"",""name"":"""",""symbol"":"""",""target"":""""},
+                {""id"":""00000000-0000-0000-0000-000000000004"",""kind"":""window"",""placement"":""leftThird"",""name"":"""",""symbol"":"""",""target"":""""}
+                ]}}");
+            var data = new byte[1024];
+            int n = Transform(ConfigOp.ExportPortable, input, (uint)input.Length, data, (uint)data.Length);
+            if (n <= 0 || n > data.Length) return false;
+            var reply = Encoding.UTF8.GetString(data, 0, n);
+            return reply.Contains("\"color\"") && reply.Contains("\"clipboard\"") && reply.Contains("\"search\"") &&
+                reply.Contains("\"apps\"") && reply.Contains("\"leftThird\"");
+        }
+
         private static bool ProbePlan()
         {
             try { return Encoding.UTF8.GetString(Config(ConfigOp.PlanScene, Encoding.UTF8.GetBytes("[0,-1]"))) == "[-2]"; }
@@ -170,6 +217,9 @@ namespace OrbitRing
 #endif
                 if (orbit_abi_version() != 4 || Marshal.SizeOf<Workflow>() != 16 || Marshal.SizeOf<State>() != 56 || Marshal.SizeOf<Input>() != 64)
                     return false;
+                // Some ABI v4 libraries only accept eight steps. Reject them before loading settings.
+                var limit = Advance(new Workflow { Count = 32, Index = 3, WaitedMs = 90000 }, Event.Begin, 3, 30000);
+                if (limit.Phase != Phase.Waiting || limit.WaitedMs != 120000 || !SupportsCurrentProfiles()) return false;
                 var opening = Advance(new Workflow { Count = 1 }, Event.Begin, 0);
                 if (opening.Phase != Phase.Opening || Advance(opening, Event.Success, 0).Phase != Phase.Complete)
                     return false;
