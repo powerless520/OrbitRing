@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace OrbitRing
 {
@@ -163,6 +164,7 @@ namespace OrbitRing
                         Edit("window");
                         break;
                     case "截图与贴图": DesktopTools.FillToolSettings(content, preferenceSection); Edit("captureClipboard"); break;
+                    case "划词工具":
                     case "剪贴板": DesktopTools.FillToolSettings(content, preferenceSection); break;
                     case "文件与资源管理器":
                         TerminalChoice(content);
@@ -193,6 +195,14 @@ namespace OrbitRing
                 }
             }
             query.TextChanged += (s,e) => Draw();
+            query.PreviewKeyDown += (s, e) => {
+                if (e.Key == Key.Escape && query.Text.Length > 0) { query.Clear(); e.Handled = true; }
+                if (e.Key == Key.Enter) {
+                    var first = PreferenceIndex.Find(query.Text).FirstOrDefault();
+                    if (first != null) { preferenceSection = first; Draw(); }
+                    e.Handled = true;
+                }
+            };
             Draw();
             Note("搜索设置  Ctrl+F     ·     超级搜索  Ctrl+K     ·     设置自动保存");
         }

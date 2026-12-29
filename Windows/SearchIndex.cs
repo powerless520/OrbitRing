@@ -41,7 +41,8 @@ namespace OrbitRing
             var rows = source.Where(x => x.Scope == scope || (scope == "all" && x.Scope != "clips" && x.Scope != "files")).ToList();
             var terms = query.ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             if (terms.Length == 0) return rows.Take(60).ToList();
-            if (RustCore.Enabled && scope != "clips" && scope != "files" && rows.Count < 7500) {
+            if (scope == "clips") return rows.Where(row => terms.All(term => row.Score(term) >= 0)).Take(60).ToList();
+            if (RustCore.Enabled && scope != "files" && rows.Count < 7500) {
                 try {
                     var bytes = Json.Write(new[] { terms }.Concat(rows.Select(r => r.fields)).ToArray());
                     var indexes = Json.Read<int[]>(RustCore.Config(RustCore.ConfigOp.SearchRank, bytes), 512);
@@ -109,9 +110,10 @@ namespace OrbitRing
             "外观与反馈 动效 主题 音量 声音 音效",
             "应用规则 专属 轮盘方案 默认轮盘",
             "窗口管理 组合布局 项目工作区 项目窗口 返回编辑器 返回终端 补开 窗口标题 检查匹配 自动排窗 还原整组 1/3 2/3 划选时预览窗口位置 窗口布局 最小化 置顶 取消置顶 快捷操作 分屏 左半屏 右半屏 最大化 还原 居中 多显示器",
-            "截图与贴图 标注 识字 OCR 翻译 历史 取色",
+            "划词工具 选中文字 划词轮盘 搜索 翻译 大小写 JSON 时间戳",
+            "截图与贴图 预览 停留 时长 标注 识字 OCR 翻译 历史 取色",
             "剪贴板 历史 智能粘贴 纯文本 图片 排除 HEX RGB 取色",
-            "文件与资源管理器 终端 默认 terminal powershell 目录 跟随当前路径 选中项 拖拽 收藏夹 编辑器",
+            "文件与资源管理器 终端 默认 terminal powershell Git Bash Windows Terminal Ghostty cmd 命令提示符 目录 跟随当前路径 选中项 拖拽 收藏夹 编辑器",
             "插件与工作流 场景 脚本管理 自动化 条件 Python",
             "快捷键 超级搜索 Ctrl 空格 全局 撤销 重做 复制分区",
             "通用设置 检查更新 版本 效率工具"

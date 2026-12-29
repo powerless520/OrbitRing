@@ -68,10 +68,11 @@ namespace OrbitRing
             OpenTarget(() => Native.FocusPanel(handle));
         }
 
-        internal static async void Send(IntPtr original, string chord)
+        internal static async void Send(IntPtr original, string chord, bool requireFocus = false)
         {
             for (int i = 0; i < 35; i++)
             {
+                if (requireFocus && Native.GetForegroundWindow() != original) break;
                 if (original != IntPtr.Zero && Native.GetForegroundWindow() == original &&
                     !Native.Pressed(18) && !Native.Pressed(17) && !Native.Pressed(16))
                 {
@@ -98,11 +99,12 @@ namespace OrbitRing
                     else { Notify("没有可粘贴的内容。"); return; }
                     Send(original, "^v"); break;
                 case "color": case "hex": case "rgb": PickColor(item.target == "rgb" || item.target == "color" && Options.rgb); break;
+                case "textTools": TextPanel(); break;
                 case "recent": case "favorites": FileList(item.target == "recent"); break;
                 case "pin": case "ocr": case "translate": case "saveAs": case "edit": new Snip(item.target).Show(); break;
                 default:
                     if (item.selection != null) FileAction(item.target, item.selection);
-                    else if (item.target.StartsWith("key:") && ValidChord(item.target.Substring(4))) Send(original, item.target.Substring(4));
+                    else if (item.target.StartsWith("key:") && Chord.Valid(item.target.Substring(4))) Send(original, item.target.Substring(4));
                     else throw new InvalidOperationException("此工具不可用。");
                     break;
             }

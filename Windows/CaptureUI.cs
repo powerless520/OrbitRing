@@ -77,7 +77,7 @@ namespace OrbitRing
             DockPanel.SetDock(buttons, Dock.Bottom); box.Children.Add(buttons);
             var view = new Image { Source = image, Cursor = Cursors.Hand };
             view.MouseLeftButtonUp += (s, e) => { w.Close(); Edit(image); }; box.Children.Add(view);
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(DesktopTools.Options.previewSeconds) };
             timer.Tick += (s, e) => w.Close();
             w.MouseEnter += (s, e) => timer.Stop(); w.MouseLeave += (s, e) => timer.Start();
             w.Closed += (s, e) => { timer.Stop(); last = null; };

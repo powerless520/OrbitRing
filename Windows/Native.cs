@@ -412,6 +412,33 @@ namespace OrbitRing
         private readonly Stopwatch watch = new Stopwatch();
         private Overlay overlay;
         private Profile heldProfile;
+        private Task<string> selectionRead;
+        private long selectionStarted;
+        private int gesture;
+
+        // Resolve accessibility only after a real hold or flick. Ordinary modifier shortcuts never read text.
+        private Task<string> BeginSelection()
+        {
+            if (heldProject != null || !settings.tools.textSelection) return null;
+            if (selectionRead == null) {
+                selectionStarted = watch.ElapsedMilliseconds;
+                selectionRead = Native.ReadSelection(foreground) ?? Task.FromResult<string>(null);
+            }
+            return selectionRead;
+        }
+        private const int SelectionBudget = 200;
+        private string SelectedText => settings.tools.textSelection && selectionRead?.Status == TaskStatus.RanToCompletion
+            ? selectionRead.Result : null;
+
+        private static void OpenText(string source, Sector item, IntPtr original)
+        {
+            if (!item.target.StartsWith("text:") || !int.TryParse(item.target.Substring(5), out int index) ||
+                index < 0 || index >= TextOperations.Titles.Length) return;
+            Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => {
+                if (Native.GetForegroundWindow() == original && DesktopTools.Options.textSelection)
+                    DesktopTools.Guard(() => DesktopTools.TextPanel(source, (TextOperation)index));
+            }));
+        }
         internal ProjectWheelSelection Projects;
         internal Action<ProjectWheelSelection.Press, Sector, IntPtr> ProjectFinished;
         private ProjectWheelSelection.Press heldProject;
@@ -595,7 +622,8 @@ namespace OrbitRing
                 ReleaseButton();
                 timer.Stop();
                 ReleaseHooks();
-                held = false; heldProfile = null; heldProject = null;
+                gesture++;
+                held = false; heldProfile = null; heldProject = null; selectionRead = null;
                 var active = overlay;
                 overlay = null;
                 active?.Complete(false);
@@ -636,22 +664,33 @@ namespace OrbitRing
         internal readonly GestureTiming Timing = new GestureTiming();
         private Stopwatch releaseTime;
 
-        private void ReleaseFlick(Point p)
+        private async void ReleaseFlick(Point p)
         {
             if (Timing.Enabled) Timing.Add(0, watch.Elapsed.TotalMilliseconds);
             // No transient window, animation or hover sound when release beats the next draw.
             var aim = new Aim();
-            var presented = heldProject?.Profile.actions ?? WheelMenus.Present(heldProfile.actions, settings.tools, Forms.Screen.AllScreens.Length > 1);
+            var profile = heldProfile;
+            var project = heldProject;
+            var read = BeginSelection();
+            if (read != null && !read.IsCompleted) {
+                int current = gesture;
+                await Task.WhenAny(read, Task.Delay(SelectionBudget));
+                if (disposed || current != gesture || !timer.IsEnabled || sessionLocked || sleeping || blocked() ||
+                    settings.paused || !settings.tools.textSelection || Native.GetForegroundWindow() != foreground) return;
+            }
+            var text = read?.Status == TaskStatus.RanToCompletion ? read.Result : null;
+            var presented = text != null ? DesktopTools.TextWheel() : project?.Profile.actions ?? WheelMenus.Present(profile.actions, settings.tools, Forms.Screen.AllScreens.Length > 1);
             aim.Track(presented, (p.X - origin.X) / (scale * settings.size),
                       (p.Y - origin.Y) / (scale * settings.size), double.MaxValue, false, watch.ElapsedMilliseconds, settings.size);
             var choice = aim.Selected(presented);
-            if (choice == null && aim.Index < 0) choice = presented[Aim.Direction(p.X-origin.X,p.Y-origin.Y,heldProfile.actions.Count)].Primary;
+            if (choice == null && aim.Index < 0) choice = presented[Aim.Direction(p.X-origin.X,p.Y-origin.Y,presented.Count)].Primary;
             if (settings.boundaryDegrees > 0 && GesturePractice.Blocks(settings.boundaryDegrees,
                 GesturePractice.Margin(p.X - origin.X, p.Y - origin.Y, presented.Count))) choice = null;
             audio.Play(choice == null ? SoundSlot.Cancel : SoundSlot.Confirm);
             if (choice == null) return;
             if (releaseTime != null) Timing.Add(2, releaseTime.Elapsed.TotalMilliseconds);
-            if (heldProject != null) ProjectFinished(heldProject, choice, foreground);
+            if (text != null) OpenText(text, choice, foreground);
+            else if (project != null) ProjectFinished(project, choice, foreground);
             else finished(choice, foreground);
         }
 
@@ -673,7 +712,7 @@ namespace OrbitRing
             }
             if (held && interrupted && down && overlay == null && keyHook == IntPtr.Zero && mouseHook == IntPtr.Zero) return;
             if (down && !held) {
-                held = true;
+                held = true; gesture++;
                 fast = settings.quickFlick;
                 Refresh();
                 foreground = Native.GetForegroundWindow();
@@ -706,13 +745,15 @@ namespace OrbitRing
                     var p = Forms.Cursor.Position;
                     if (IsFlick(p)) ReleaseFlick(p);
                 }
-                if (!down) { held = false; heldProfile = null; heldProject = null; Refresh(); }
+                if (!down) { held = false; heldProfile = null; heldProject = null; selectionRead = null; Refresh(); }
                 active?.Complete(!interrupted && !down);
                 return;
             }
             if (overlay != null) { overlay.Track(); return; }
             bool flick = fast && IsFlick(Forms.Cursor.Position);
             if (!flick && watch.ElapsedMilliseconds < settings.delay) return;
+            var read = BeginSelection();
+            if (read != null && !read.IsCompleted && watch.ElapsedMilliseconds - selectionStarted < SelectionBudget) return;
             var project = heldProject;
             if (project != null && !project.Project.Current(settings)) {
                 interrupted = true;
@@ -722,12 +763,15 @@ namespace OrbitRing
             var front = foreground;
             var renderTime = Timing.Enabled ? Stopwatch.StartNew() : null;
             if (renderTime != null) Timing.Add(0, watch.Elapsed.TotalMilliseconds);
-            overlay = new Overlay(heldProfile.actions, settings, false, audio, item => {
+            var text = SelectedText;
+            selectionRead = null;
+            overlay = new Overlay(text != null ? DesktopTools.TextWheel() : heldProfile.actions, settings, false, audio, item => {
                 if (item == null) return;
                 if (releaseTime != null) Timing.Add(2, releaseTime.Elapsed.TotalMilliseconds);
-                if (project != null) ProjectFinished(project, item, front);
+                if (text != null) OpenText(text, item, front);
+                else if (project != null) ProjectFinished(project, item, front);
                 else finished(item, front);
-            }, flick ? (Point?)origin : null, front, project?.Project.Name);
+            }, flick ? (Point?)origin : null, front, text != null ? "划词工具" : project?.Project.Name);
             if (renderTime != null) overlay.ContentRendered += (senderWindow, argsWindow) => {
                 if (ReferenceEquals(senderWindow, overlay) && renderTime.IsRunning) {
                     renderTime.Stop();
@@ -752,7 +796,7 @@ namespace OrbitRing
         }
         public void Dispose()
         {
-            disposed = true;
+            disposed = true; selectionRead = null;
             SystemEvents.SessionSwitch -= SessionChanged;
             SystemEvents.PowerModeChanged -= PowerChanged;
             probeTimer.Stop(); probe = null;

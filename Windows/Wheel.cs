@@ -41,7 +41,13 @@ namespace OrbitRing
                         case "clips": return "\uE77F";
                         default: return "\uE721";
                     }
-                case "utility": return item.target == "clips" ? "\uE77F" :
+                case "shortcut": return "\uE765";
+                case "utility":
+                    if (item.symbol == "text.up") return "\uE74A";
+                    if (item.symbol == "text.down") return "\uE74B";
+                    if (item.symbol == "json") return "\uE943";
+                    if (item.symbol == "clock") return "\uE823";
+                    return item.target == "clips" ? "\uE77F" :
                     item.target == "favorites" ? "\uE734" : item.target == "color" ? "\uE790" : "\uE713";
                 case "screenshot": return "\uE74E";
                 case "captureClipboard": return "\uE722";
@@ -206,7 +212,10 @@ namespace OrbitRing
                 var ink = style.Foreground(hot, true);
                 bool minimizeGroup = entry.kind == "group" && entry.symbol == "minus.rectangle" &&
                     entry.Primary?.placement == "minimize";
-                if (minimizeGroup || (entry.kind == "window" && string.IsNullOrEmpty(entry.symbol))) {
+                var artwork = SectorIcons.Resolve(entry, this);
+                if (artwork != null) {
+                    dc.DrawImage(artwork, new Rect(icon.X - iconSize / 2, icon.Y - iconSize / 2, iconSize, iconSize));
+                } else if (minimizeGroup || (entry.kind == "window" && string.IsNullOrEmpty(entry.symbol))) {
                     dc.DrawImage(LayoutDiagram.Icon(minimizeGroup ? "minimize" : entry.placement, ink), new Rect(icon.X - iconSize * .5,
                         icon.Y - iconSize * .4, iconSize, iconSize * .8));
                 } else Text(dc, Paint.Glyph(entry), icon, iconSize, ink, s * .15, true);

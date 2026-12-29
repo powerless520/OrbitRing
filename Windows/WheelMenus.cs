@@ -11,6 +11,9 @@ namespace OrbitRing
         [DataMember] public bool clipboard = false, images = false, shots = false, selection = false, drag = false, rgb = false;
         [DataMember] public bool hideTools = false, noContext = false, noFollow = false;
         [DataMember(EmitDefaultValue = false)] public bool noWindowPreview;
+        internal static readonly int[] PreviewTimes = { 4, 8, 15, 30 };
+        [DataMember(EmitDefaultValue = false)] public int previewSeconds = 8;
+        [DataMember(EmitDefaultValue = false)] public bool textSelection = false;
         [DataMember] public string editor;
         [DataMember] public List<string> excluded = new List<string>();
         [DataMember] public List<string> favorites = new List<string>();
@@ -25,6 +28,7 @@ namespace OrbitRing
         }
         internal void Normalize()
         {
+            if (!PreviewTimes.Contains(previewSeconds)) previewSeconds = 8;
             if (!clipboard) images = false;
             excluded = excluded ?? new List<string>();
             favorites = favorites ?? new List<string>();
@@ -33,6 +37,14 @@ namespace OrbitRing
                 .ToDictionary(kv => kv.Key, kv => kv.Value.Where(x => !string.IsNullOrEmpty(x)).Take(3).ToArray());
             editor = LocalApp.Canonical(editor);
         }
+    }
+
+    internal static class Chord
+    {
+        internal static bool Valid(string value) => value != null && value.Length <= 10 &&
+            System.Text.RegularExpressions.Regex.IsMatch(value, @"\A(?:(?:\^%?\+?|%\+?)[a-z0-9]|%\{ENTER\})\z");
+        internal static string Pretty(string value) => (value ?? "").ToUpperInvariant().Replace("+", "Shift + ")
+            .Replace("^", "Ctrl + ").Replace("%", "Alt + ").Replace("{ENTER}", "Enter");
     }
 
     internal static class SearchScopes
@@ -50,7 +62,7 @@ namespace OrbitRing
     internal static class WheelMenus
     {
         public static readonly Dictionary<string, string> Tools = new Dictionary<string, string> {
-            {"pin","截图贴图"},{"ocr","截图识字"},{"translate","截图翻译"},{"saveAs","另存为"},
+            {"textTools","划词工具"},{"pin","截图贴图"},{"ocr","截图识字"},{"translate","截图翻译"},{"saveAs","另存为"},
             {"recentShots","最近截图"},{"edit","直接标注"},{"clips","剪贴板"},{"plain","纯文本粘贴"},
             {"smart","智能粘贴"},{"color","屏幕取色"},{"hex","取色 HEX"},{"rgb","取色 RGB"},{"recent","最近文件"},{"favorites","收藏夹"},
             {"key:^c","复制"},{"key:^v","粘贴"},{"key:^f","查找"},{"key:^a","全选"},{"key:^z","撤销"},{"key:^y","重做"}
@@ -103,7 +115,9 @@ namespace OrbitRing
             return new Sector("group", original.Label)
             {
                 id = original.id,
-                symbol = symbol,
+                symbol = symbol, customIconId = original.customIconId,
+                iconMode = original.iconMode ?? (original.UsesBrowser && original.browserID != null &&
+                    string.IsNullOrEmpty(original.symbol) ? "native" : null),
                 children = children,
                 primaryId = children[primary].id
             };
