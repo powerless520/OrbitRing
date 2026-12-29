@@ -518,6 +518,29 @@ internal static class Tests
             Check(fresh.actions.Select(s => s.kind).SequenceEqual(current.actions.Select(s => s.kind)) &&
                 fresh.actions[5].Primary?.placement == "maximize", "preserve release and daily actions");
         }
+        var eight = Settings.Fresh();
+        WheelMenus.UpgradeDaily(eight);
+        var roots = eight.Active.actions;
+        var order = new[] { "terminal", "captureClipboard", "browser", "color", "search", "group", "clipboard", "group" };
+        Check(roots.Select(x => x.kind).SequenceEqual(order), "eight directions");
+        var menu = WheelMenus.Present(roots, eight.tools, false);
+        Check(menu[0].kind == "terminal" && menu[3].Primary.kind == "color" &&
+            menu[3].children.Select(x => x.kind).SequenceEqual(ColorTools.Kinds), "standalone color fan");
+        Check(menu[6].Primary.target == "clips" && menu[6].children.Count == 3, "clipboard fan");
+        Check(WheelMenus.WithMenu(roots[3]).Duplicate().Primary.kind == "color", "editable color menu");
+        var screenshot = WheelMenus.WithMenu(roots[1], true);
+        Check(screenshot.children.Count == 8 && screenshot.Primary.kind == "captureClipboard" &&
+            screenshot.children.Last().kind == "color" && menu[1].children.Count == 7, "optional screenshot color");
+        Check(ColorTools.Format(255, 0, 128, "HSL") == "hsl(330, 100%, 50%)" &&
+            ColorTools.Format(255,255,255,"HSL") == "hsl(0, 0%, 100%)", "HSL colors");
+        Check(new ToolOptions { rgb = true }.DefaultColor == "RGB" && new ToolOptions().DefaultColor == "HEX" && new ToolOptions { colorFormat = "HSL" }.DefaultColor == "HSL", "old preference");
+        Check(Archive.Import(Archive.Export(eight.Active)).actions.Select(a => a.kind).SequenceEqual(order), "portable tools");
+        var dir = Environment.GetEnvironmentVariable("ORBITRING_PACK_TEST_DIR");
+        if (!string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, "tools-mac.json"))) {
+            var mac = Archive.Import(File.ReadAllBytes(Path.Combine(dir, "tools-mac.json")));
+            Check(mac.actions.Select(a => a.kind).SequenceEqual(new[] { "terminal", "group", "browser", "color", "search", "group", "clipboard", "group" }) && mac.actions[1].children.Last().kind == "color", "Mac color menu");
+            File.WriteAllBytes(Path.Combine(dir, "tools-win.json"), Archive.Export(mac));
+        }
         var editing = WheelMenus.Preset("文本编辑", current);
         Check(editing.actions.Select(s => s.target).SequenceEqual(
             new[] { "key:^c", "key:^v", "key:^f", "key:^a", "key:^z", "key:^y" }), "editing shortcuts");
@@ -539,7 +562,7 @@ internal static class Tests
         WheelMenus.UpgradeDaily(config);
         CheckPresets(config.Active);
         var shown = WheelMenus.Present(config.Active.actions, config.tools, true);
-        Check(shown.Select(x => x.Primary?.kind).SequenceEqual(new[] {
+        Check(shown.Select(x => x.Primary?.kind ?? x.kind).SequenceEqual(new[] {
             "terminal", "captureClipboard", "browser", "search", "folder", "window"
         }), "six release actions");
         Check(shown[2].Primary.browserMode == "tab" && shown[3].children.Select(c => c.searchScope)
@@ -588,7 +611,7 @@ internal static class Tests
         var config = new Settings();
         WheelMenus.Upgrade(config.Active);
         var items = WheelMenus.Present(config.Active.actions,config.tools,false);
-        Check(items.Select(s=>s.Primary?.kind).SequenceEqual(new[]{"terminal","captureClipboard","browser","folder","window"}), "five release actions");
+        Check(items.Select(s=>s.Primary?.kind ?? s.kind).SequenceEqual(new[]{"terminal","captureClipboard","browser","folder","window"}), "five release actions");
         Check(items[4].children.Count==6 && items[3].children.First().target=="~/Downloads", "single display and files");
         var stock = config.Active.actions[4];
         Check(stock.children.Select(c => c.placement).SequenceEqual(new[] {

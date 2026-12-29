@@ -15,29 +15,17 @@ import XCTest
 }
 
 final class ClipContentTests: XCTestCase {
-    func testRestoredTerminalKeepsItsPrimaryActionAndHonorsCustomizations() async throws {
-        try await MainActor.run {
-            let suite = "test.clipwheel." + UUID().uuidString
-            let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { prefs.removePersistentDomain(forName: suite) }
-            var profile = WheelProfile.original(actions: RingAction.dailyDefaults.map { $0.duplicate() })
-            profile.actions[0].iconMode = .minimal
-            let original = profile
-            let menu = ClipboardWheel(profile: &profile, defaults: prefs)
-            XCTAssertTrue(profile.isValid)
-            let group = profile.actions[0]
-            XCTAssertEqual(group.primaryAction?.kind, .terminal)
-            XCTAssertEqual(group.iconMode, .minimal)
-            XCTAssertEqual(group.children?.compactMap { menu.command(for: $0) }.count, 5)
-            profile = original
-            profile.actions[0].target = "~/Desktop"
-            _ = ClipboardWheel(profile: &profile, defaults: prefs)
-            XCTAssertEqual(profile.actions[0].kind, .terminal)
-            prefs.set(false, forKey: "orbit.clipboard.wheel")
-            profile = original
-            _ = ClipboardWheel(profile: &profile, defaults: prefs)
-            XCTAssertEqual(profile, original)
-        }
+    func testColorFormatsAndSessionLimit() throws {
+        XCTAssertEqual(ClipColor("#000")?.hsl, "hsl(0, 0%, 0%)")
+        XCTAssertEqual(ClipColor("#fff")?.hsl, "hsl(0, 0%, 100%)")
+        XCTAssertEqual(ClipColor("#ff0080")?.hsl, "hsl(330, 100%, 50%)")
+        XCTAssertEqual(ClipColor("#00ff00")?.formatted("HSL"), "hsl(120, 100%, 50%)")
+        var recent = RecentColors()
+        for n in 0...12 { recent.add(try XCTUnwrap(ClipColor(String(format: "#%06X", n)))) }
+        recent.add(try XCTUnwrap(ClipColor("#000005")))
+        XCTAssertEqual(recent.items.count, 12)
+        XCTAssertEqual(recent.items.first?.hex, "#000005")
+        XCTAssertFalse(recent.items.contains { $0.hex == "#000000" })
     }
 
     func testSmartKindsAndConversion() {

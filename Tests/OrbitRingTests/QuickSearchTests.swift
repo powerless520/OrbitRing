@@ -6,6 +6,14 @@ final class QuickSearchTests: XCTestCase {
         SearchItem(title, title, detail: tags, icon: "app", destination: .page(.wheel))
     }
 
+    func testColorsRemainSearchableOnAnExistingSixSectorWheel() {
+        let profile = WheelProfile.original(actions: RingAction.dailyDefaults)
+        let rows = SearchItem.catalog(profile: profile, scenes: [], plugins: [], favorites: [])
+        for title in ["取色 HSL", "取色 HEX", "取色 RGB", "最近颜色", "屏幕取色"] {
+            XCTAssertEqual(rows.filter { $0.title == title }.count, 1)
+        }
+    }
+
     func testClipboardSearchRespectsPinsAndRecency() {
         var buffer = ClipBuffer()
         buffer.insert("pin-777")

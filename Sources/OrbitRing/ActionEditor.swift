@@ -89,7 +89,7 @@ struct ActionEditor: View {
                     Button { model.enterGroup() } label: {
                         Label("编辑二级轮盘", systemImage: "circle.grid.2x2")
                     }.buttonStyle(StudioButton(primary: true))
-                } else if selected.kind == .keyPress {
+                } else if selected.kind == .keyPress || selected.kind.isPaste {
                     Text("在目标应用中唤出轮盘使用")
                         .font(.system(size: 12)).foregroundStyle(Color.secondaryInk)
                 } else if selected.kind == .window {
@@ -220,6 +220,12 @@ private struct ActionFields: View {
                     Alert(title: Text("移除当前二级轮盘？"), message: Text("改为「\(kind.title)」会同时移除全部子分区。"),
                           primaryButton: .destructive(Text("更换动作")) { action = action.rebound(to: RingAction(id: action.id, kind: kind)) },
                           secondaryButton: .cancel(Text("取消")))
+                }
+                if allowGroup && action.kind == .captureClipboard && action.hasBuiltInMenu {
+                    Button("将屏幕取色加入截图菜单") {
+                        focused = nil
+                        action = action.addingMenu(includeColor: true)
+                    }.buttonStyle(.link)
                 }
                 if action.kind == .group {
                     menuOptions
@@ -371,6 +377,11 @@ private struct ActionFields: View {
     private var hint: String {
         switch action.kind {
         case .captureClipboard: return "直接松键截图到剪贴板，停留可选贴图、识字、翻译或直接标注。"
+        case .color: return allowGroup ? "松键按偏好格式复制颜色，停留可选 HEX、RGB、HSL 或最近颜色。" : "按偏好设置中的默认格式复制颜色。"
+        case .colorHex, .colorRGB, .colorHSL: return "在屏幕上点选颜色后复制指定格式，Esc 取消。"
+        case .recentColors: return "查看本次运行取过的颜色，点击即可复制。"
+        case .clipboard: return allowGroup ? "松键打开历史，停留可选纯文本粘贴或智能粘贴。" : "打开剪贴板历史。"
+        case .pastePlain, .pasteSmart: return "仅向唤出轮盘的窗口粘贴，需要辅助功能权限。"
         case .clipboardHistory: return "打开剪贴板历史，选择文字重新复制。需在效率工具中开启。"
         case .favorites: return "打开本机收藏的文件、文件夹、应用和网址。"
         case .textTools: return "打开手动输入面板。在效率工具中可另行启用选中文字后的专属轮盘。"

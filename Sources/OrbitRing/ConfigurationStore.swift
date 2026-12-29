@@ -62,7 +62,7 @@ struct ConfigurationStore {
             }
             needsRecovery = true
         }
-        return Snapshot(configuration: Configuration(), recovery: needsRecovery ? .reset : nil)
+        return Snapshot(configuration: .fresh, recovery: needsRecovery ? .reset : nil)
     }
 
     // Preserve all wheel data. Never silently activate a different global shortcut.
@@ -81,7 +81,8 @@ struct ConfigurationStore {
         var legacy = value
         legacy.removeScenes()
         func compatible(_ item: RingAction) -> RingAction {
-            if item.kind == .search || item.kind == .scriptRef || item.kind == .layoutRef ||
+            if item.kind.isColor || item.kind.isPaste || item.kind == .clipboard ||
+                item.kind == .search || item.kind == .scriptRef || item.kind == .layoutRef ||
                 item.placement?.isThird == true || item.placement?.changesState == true {
                 return RingAction(id: item.id, kind: .unassigned, name: item.displayName, symbol: item.displaySymbol)
             }

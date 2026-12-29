@@ -22,6 +22,7 @@ namespace OrbitRing
         public static readonly Brush Light = Ink("#E4E2FF"), White = Brushes.White;
         public static readonly FontFamily Font = new FontFamily("Segoe UI, Microsoft YaHei UI");
         public static readonly Dictionary<string, string> Symbols = new Dictionary<string, string> {
+            {"eyedropper","\uE790"}, {"swatchpalette","\uE81E"}, {"list.clipboard","\uE77F"},
             {"camera.viewfinder","\uE722"}, {"folder","\uE838"}, {"terminal","\uE756"},
             {"globe","\uE774"}, {"doc.on.clipboard","\uE77F"}, {"tray.and.arrow.down","\uE896"},
             {"app","\uE71D"}, {"star","\uE734"}, {"house","\uE80F"}, {"trash","\uE74D"},
@@ -41,6 +42,9 @@ namespace OrbitRing
                         case "clips": return "\uE77F";
                         default: return "\uE721";
                     }
+                case "color": case "colorHex": case "colorRGB": case "colorHSL": return "\uE790";
+                case "recentColors": return "\uE81E";
+                case "clipboard": return "\uE77F";
                 case "shortcut": return "\uE765";
                 case "utility":
                     if (item.symbol == "text.up") return "\uE74A";

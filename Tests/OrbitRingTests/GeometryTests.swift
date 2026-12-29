@@ -84,10 +84,10 @@ final class ConfigurationTests: XCTestCase {
             var invalid = Configuration()
             invalid.actions = []
             invalid.save(to: storage)
-            XCTAssertEqual(Configuration.load(from: storage), Configuration())
+            XCTAssertEqual(Configuration.load(from: storage), .fresh)
             invalid.actions = Array(repeating: RingAction.defaults[1], count: 4)
             invalid.save(to: storage)
-            XCTAssertEqual(Configuration.load(from: storage), Configuration())
+            XCTAssertEqual(Configuration.load(from: storage), .fresh)
             invalid = Configuration()
             invalid.volume = 5
             invalid.delay = -1

@@ -237,7 +237,7 @@ namespace OrbitRing
                         if (!Chord.Valid(item.target)) throw new InvalidOperationException("请先录制组合键。");
                         DesktopTools.Send(original, item.target, requireFocus: true);
                     }
-                    else if (item.kind == "utility") DesktopTools.Run(item, original);
+                    else if (item.kind == "utility" || ColorTools.IsTool(item.kind)) DesktopTools.Run(item, original);
                     else if (!await Native.Run(item, original, settings.terminalPath))
                         DesktopTools.Notify("已请求打开「" + item.Label + "」，未确认窗口切到前台。");
                 }

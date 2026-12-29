@@ -86,9 +86,9 @@ namespace OrbitRing
 
         internal static void Run(Sector item, IntPtr original)
         {
-            switch (item.target)
+            switch (ColorTools.IsTool(item.kind) ? item.kind : item.target)
             {
-                case "clips": ShowHistory(false); break;
+                case "clipboard": case "clips": ShowHistory(false); break;
                 case "recentShots": ShowHistory(true); break;
                 case "plain":
                 case "smart":
@@ -98,7 +98,11 @@ namespace OrbitRing
                     else if (Clipboard.ContainsText()) Clipboard.SetText(Clipboard.GetText());
                     else { Notify("没有可粘贴的内容。"); return; }
                     Send(original, "^v"); break;
-                case "color": case "hex": case "rgb": PickColor(item.target == "rgb" || item.target == "color" && Options.rgb); break;
+                case "color": PickColor(Options.DefaultColor); break;
+                case "colorHex": case "hex": PickColor("HEX"); break;
+                case "colorRGB": case "rgb": PickColor("RGB"); break;
+                case "colorHSL": PickColor("HSL"); break;
+                case "recentColors": ShowColors(); break;
                 case "textTools": TextPanel(); break;
                 case "recent": case "favorites": FileList(item.target == "recent"); break;
                 case "pin": case "ocr": case "translate": case "saveAs": case "edit": new Snip(item.target).Show(); break;
@@ -109,7 +113,47 @@ namespace OrbitRing
                     break;
             }
         }
-        private static void PickColor(bool rgb)
+        private static readonly List<System.Drawing.Color> colors = new List<System.Drawing.Color>();
+        private static ContextMenu colorMenu;
+        private static void ClearColors()
+        {
+            colors.Clear();
+            if (colorMenu != null) colorMenu.IsOpen = false;
+            colorMenu = null;
+        }
+        private static void CopyColor(System.Drawing.Color c, string format)
+        {
+            var code = ColorTools.Format(c.R, c.G, c.B, format);
+            Clipboard.SetText(code);
+            colors.RemoveAll(old => old.ToArgb() == c.ToArgb());
+            colors.Insert(0, c);
+            if (colors.Count > 12) colors.RemoveAt(colors.Count - 1);
+            Notify("已复制 " + code);
+        }
+        private static void ShowColors()
+        {
+            if (colors.Count == 0) { Notify("暂无颜色，请先在屏幕上取色"); return; }
+            var menu = new ContextMenu();
+            foreach (var color in colors) {
+                var row = new MenuItem {
+                    Header = ColorTools.Format(color.R, color.G, color.B, Options.DefaultColor),
+                    Icon = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(3),
+                        Background = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B)),
+                        BorderBrush = Brushes.LightGray, BorderThickness = new Thickness(1) }
+                };
+                row.Click += (s, e) => Guard(() => CopyColor(color, Options.DefaultColor));
+                menu.Items.Add(row);
+            }
+            menu.Items.Add(new Separator());
+            var clear = new MenuItem { Header = "清空最近颜色" };
+            clear.Click += (s, e) => ClearColors();
+            menu.Items.Add(clear);
+            menu.Closed += (s, e) => { if (colorMenu == menu) colorMenu = null; };
+            colorMenu = menu;
+            menu.IsOpen = true;
+        }
+
+        private static void PickColor(string format)
         {
             var p = Forms.Cursor.Position;
             var bounds = Forms.Screen.FromPoint(p).Bounds;
@@ -138,9 +182,7 @@ namespace OrbitRing
                     using (var image = new System.Drawing.Bitmap(1, 1))
                     {
                         using (var g = System.Drawing.Graphics.FromImage(image)) g.CopyFromScreen(pos, System.Drawing.Point.Empty, image.Size);
-                        var c = image.GetPixel(0, 0);
-                        string code = rgb ? $"rgb({c.R}, {c.G}, {c.B})" : $"#{c.R:X2}{c.G:X2}{c.B:X2}";
-                        Clipboard.SetText(code); Notify("已复制 " + code);
+                        CopyColor(image.GetPixel(0, 0), format);
                     }
                 });
             };
@@ -170,7 +212,7 @@ namespace OrbitRing
         }
         internal static void ResetHistory()
         {
-            clips.Clear(); shots.Clear(); searchWindow?.Close(); history?.Close(); drag?.Close();
+            ClearColors(); clips.Clear(); shots.Clear(); searchWindow?.Close(); history?.Close(); drag?.Close();
         }
         internal static void Refresh()
         {

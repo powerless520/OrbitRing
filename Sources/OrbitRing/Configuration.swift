@@ -34,6 +34,10 @@ struct WheelProfile: Codable, Identifiable, Equatable {
         Self(id: originalID, name: "通用轮盘", actions: actions)
     }
 
+    var needsPasteTarget: Bool {
+        actions.contains { $0.kind == .clipboard || $0.kind.isPaste || $0.children?.contains { $0.kind.isPaste } == true }
+    }
+
     var hasKeyPress: Bool {
         actions.contains { $0.kind == .keyPress || $0.children?.contains { $0.kind == .keyPress } == true }
     }
@@ -80,6 +84,12 @@ enum AppRuleMode: Equatable {
 }
 
 struct Configuration: Codable, Equatable {
+    static var fresh: Self {
+        var config = Self()
+        config.actions = RingAction.eightDefaults
+        return config
+    }
+
     static let capacity = 3...8
     var profiles: [WheelProfile] = [.original(actions: RingAction.dailyDefaults)]
     var defaultID = WheelProfile.originalID

@@ -1,61 +1,67 @@
 import AppKit
 import Carbon.HIToolbox
 
+struct RecentColors {
+    private(set) var items: [ClipColor] = []
+
+    mutating func add(_ color: ClipColor) {
+        items.removeAll { $0 == color }
+        items.insert(color, at: 0)
+        if items.count > 12 { items.removeLast() }
+    }
+}
+
 @MainActor
-struct ClipboardWheel {
-    enum Command: String, CaseIterable {
-        case history = "剪贴板", plain = "纯文本粘贴", hex = "取色 HEX", rgb = "取色 RGB", smart = "智能粘贴"
-        var symbol: String {
-            switch self {
-            case .history: return "list.clipboard"
-            case .plain: return "text.alignleft"
-            case .smart: return "doc.on.clipboard"
-            case .hex: return "eyedropper"
-            case .rgb: return "paintpalette"
-            }
-        }
-    }
-
-    private var commands: [UUID: Command] = [:]
+final class ClipboardWheel: NSObject {
     private static let sampler = NSColorSampler()
+    private static let menuTarget = ClipboardWheel()
+    private static var recent = RecentColors()
 
-    static func eligible(_ item: RingAction) -> Bool {
-        item.kind == .terminal && item.name == "终端" && item.target.isEmpty
-    }
+    static func clearColors() { recent = RecentColors() }
 
-    init(profile: inout WheelProfile, defaults: UserDefaults = .standard) {
-        guard profile.id == WheelProfile.originalID,
-              defaults.object(forKey: "orbit.clipboard.wheel") as? Bool != false,
-              let index = profile.actions.firstIndex(where: Self.eligible) else { return }
-        let root = profile.actions[index]
-        let primary = root.duplicate()
-        var menu = RingAction(id: root.id, kind: .group, name: root.displayName, symbol: root.displaySymbol)
-        menu.customIconID = root.customIconID
-        menu.iconMode = root.iconMode
-        var children = [RingAction]()
-        for command in Command.allCases {
-            let paste = command == .plain || command == .smart
-            let item = RingAction(kind: paste ? .keyPress : .clipboardHistory, name: command.rawValue,
-                                  symbol: command.symbol, chord: paste ? KeyChord(code: 9, flags: .command) : nil)
-            commands[item.id] = command
-            children.append(item)
+    static func pickColor(_ kind: ActionKind, notice: @escaping (String) -> Void) {
+        let format: String
+        switch kind {
+        case .colorHex: format = "HEX"
+        case .colorRGB: format = "RGB"
+        case .colorHSL: format = "HSL"
+        default: format = UserDefaults.standard.string(forKey: "orbit.color.format") ?? "HEX"
         }
-        children.insert(primary, at: 3)
-        menu.children = children
-        menu.primaryID = primary.id
-        profile.actions[index] = menu
-    }
-
-    func command(for item: RingAction) -> Command? { commands[item.id] }
-
-    static func pickColor(rgb: Bool, notice: @escaping (String) -> Void) {
+        if kind == .recentColors {
+            guard !recent.items.isEmpty else { notice("暂无颜色，请先在屏幕上取色"); return }
+            let menu = NSMenu()
+            for color in recent.items {
+                let item = menu.addItem(withTitle: color.formatted(format), action: #selector(copyColor(_:)), keyEquivalent: "")
+                item.target = menuTarget
+                item.image = NSImage(size: NSSize(width: 20, height: 16), flipped: false) { rect in
+                    color.swatch.setFill()
+                    let path = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 3, yRadius: 3)
+                    path.fill()
+                    NSColor.separatorColor.setStroke()
+                    path.stroke()
+                    return true
+                }
+                item.representedObject = { accept(color, format: format, notice: notice) } as () -> Void
+            }
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "清空最近颜色", action: #selector(clearRecent), keyEquivalent: "").target = menuTarget
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            return
+        }
         sampler.show { color in
             guard let color, let value = ClipColor(color) else { return }
-            let result = rgb ? value.rgb : value.hex
-            Task { @MainActor in
-                notice(NSPasteboard.general.writeText(result) ? "已复制 " + result : "颜色复制失败")
-            }
+            Task { @MainActor in accept(value, format: format, notice: notice) }
         }
+    }
+
+    @objc private func copyColor(_ item: NSMenuItem) { (item.representedObject as? () -> Void)?() }
+    @objc private func clearRecent() { Self.clearColors() }
+
+    private static func accept(_ color: ClipColor, format: String, notice: (String) -> Void) {
+        let result = color.formatted(format)
+        guard NSPasteboard.general.writeText(result) else { notice("颜色复制失败"); return }
+        recent.add(color)
+        notice("已复制 " + result)
     }
 
     static func paste(smart: Bool, sender: KeySender, target: KeySender.Destination, trigger: TriggerKey,

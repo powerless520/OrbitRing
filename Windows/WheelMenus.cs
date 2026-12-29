@@ -9,7 +9,9 @@ namespace OrbitRing
     internal sealed class ToolOptions
     {
         [DataMember] public bool clipboard = false, images = false, shots = false, selection = false, drag = false, rgb = false;
-        [DataMember] public bool hideTools = false, noContext = false, noFollow = false;
+        [DataMember] public bool noContext = false, noFollow = false;
+        [DataMember(EmitDefaultValue = false)] public string colorFormat;
+        internal string DefaultColor => ColorTools.Formats.Contains(colorFormat) ? colorFormat : rgb ? "RGB" : "HEX";
         [DataMember(EmitDefaultValue = false)] public bool noWindowPreview;
         internal static readonly int[] PreviewTimes = { 4, 8, 15, 30 };
         [DataMember(EmitDefaultValue = false)] public int previewSeconds = 8;
@@ -59,6 +61,25 @@ namespace OrbitRing
             .Select(key => new Sector("search") { searchScope = key }).ToList();
     }
 
+    internal static class ColorTools
+    {
+        internal static readonly string[] Formats = { "HEX", "RGB", "HSL" };
+        internal static readonly string[] Kinds = { "colorHex", "colorRGB", "colorHSL", "recentColors" };
+        internal static bool IsTool(string kind) => kind == "color" || kind == "clipboard" || Kinds.Contains(kind);
+        internal static string Format(int r, int g, int b, string format)
+        {
+            if (format == "RGB") return $"rgb({r}, {g}, {b})";
+            if (format != "HSL") return $"#{r:X2}{g:X2}{b:X2}";
+            int high = Math.Max(r, Math.Max(g,b)), low = Math.Min(r, Math.Min(g,b)), sum = high + low;
+            double delta = high - low;
+            double hue = delta == 0 ? 0 : high == r ? (g-b)/delta : high == g ? 2 + (b-r)/delta : 4 + (r-g)/delta;
+            int Round(double value) => (int)Math.Round(value, MidpointRounding.AwayFromZero);
+            int h = Round(60 * hue + 360) % 360;
+            int s = delta == 0 ? 0 : Round(100 * delta / Math.Min(sum, 510-sum));
+            return $"hsl({h}, {s}%, {Round(100.0 * sum / 510)}%)";
+        }
+    }
+
     internal static class WheelMenus
     {
         public static readonly Dictionary<string, string> Tools = new Dictionary<string, string> {
@@ -69,7 +90,7 @@ namespace OrbitRing
         };
         public static Sector Tool(string key) => new Sector("utility", Tools[key], key);
         internal static readonly string[] Presets = {
-            "复制当前轮盘", "六项基础工具", "开发与文件", "文本编辑", "日常效率", "窗口管理"
+            "复制当前轮盘", "八项通用工具", "六项基础工具", "开发与文件", "文本编辑", "日常效率", "窗口管理"
         };
 
         internal static Profile Preset(string title, Profile current)
@@ -77,6 +98,11 @@ namespace OrbitRing
             switch (title) {
                 case "复制当前轮盘":
                     return new Profile(current.name, current.actions.Select(s => s.Duplicate()).ToList());
+                case "八项通用工具":
+                    var eight = Preset("六项基础工具", current);
+                    eight.actions.Insert(3, new Sector("color"));
+                    eight.actions.Insert(6, new Sector("clipboard"));
+                    return eight;
                 case "六项基础工具":
                     var daily = Profile.Default();
                     Upgrade(daily);
@@ -109,6 +135,8 @@ namespace OrbitRing
             if (string.IsNullOrEmpty(symbol))
             {
                 if (original.kind == "browser") symbol = "globe";
+                if (original.kind == "color") symbol = "eyedropper";
+                if (original.kind == "clipboard") symbol = "doc.on.clipboard";
                 if (original.kind == "terminal") symbol = "terminal";
                 if (original.kind == "captureClipboard") symbol = "camera.viewfinder";
             }
@@ -122,7 +150,7 @@ namespace OrbitRing
                 primaryId = children[primary].id
             };
         }
-        public static Sector WithMenu(Sector item)
+        public static Sector WithMenu(Sector item, bool includeColor = false)
         {
             var first = item.Duplicate();
             if (SearchScopes.Fan(item)) {
@@ -130,9 +158,16 @@ namespace OrbitRing
                 scopes.Insert(0, first);
                 return Group(item, scopes, 0);
             }
-            if (item.kind == "captureClipboard")
-                return Group(item, new List<Sector>{ Tool("pin"), Tool("ocr"), Tool("translate"), Tool("saveAs"),
-                    Tool("recentShots"), new Sector("captureClipboard","复制截图"), Tool("edit") }, 5);
+            if (item.kind == "color")
+                return Group(item, new[] { first }.Concat(ColorTools.Kinds.Select(k => new Sector(k))).ToList(), 0);
+            if (item.kind == "clipboard")
+                return Group(item, new List<Sector> { Tool("plain"), Tool("clips"), Tool("smart") }, 1);
+            if (item.kind == "captureClipboard") {
+                var entries = new List<Sector>{ Tool("pin"), Tool("ocr"), Tool("translate"), Tool("saveAs"),
+                    Tool("recentShots"), new Sector("captureClipboard","复制截图"), Tool("edit") };
+                if (includeColor) entries.Add(new Sector("color"));
+                return Group(item, entries, 5);
+            }
             if (item.kind == "browser")
             {
                 var list = new List<Sector>();
@@ -145,8 +180,6 @@ namespace OrbitRing
                 }
                 return Group(item, list, item.browserMode == "switch" ? 1 : item.browserMode == "new" ? 2 : 0);
             }
-            if (item.kind == "terminal")
-                return Group(item, new List<Sector> { Tool("clips"), Tool("plain"), Tool("hex"), first, Tool("rgb"), Tool("smart") }, 3);
             return Group(item, new List<Sector> { first, new Sector("unassigned"), new Sector("unassigned") }, 0);
         }
 
@@ -236,15 +269,16 @@ namespace OrbitRing
         }
 
         public static bool BuiltIn(Sector item, ToolOptions tools) =>
-            SearchScopes.Fan(item) || item.kind == "captureClipboard" || item.kind == "browser" || item.kind == "terminal" && !tools.hideTools;
+            SearchScopes.Fan(item) || item.kind == "captureClipboard" || item.kind == "browser" || item.kind == "color" || item.kind == "clipboard";
 
         public static List<Sector> Present(List<Sector> items, ToolOptions tools, bool multi)
         {
             return items.Select(item =>
             {
-                if (SearchScopes.Fan(item)) {
-                    var fan = Group(item, SearchScopes.Children(), 0);
-                    fan.symbol = string.IsNullOrEmpty(item.symbol) ? "magnifyingglass" : item.symbol;
+                if (SearchScopes.Fan(item) || item.kind == "color") {
+                    var entries = item.kind == "color" ? ColorTools.Kinds.Select(k => new Sector(k)).ToList() : SearchScopes.Children();
+                    var fan = Group(item, entries, 0);
+                    if (string.IsNullOrEmpty(fan.symbol)) fan.symbol = "magnifyingglass";
                     fan.primaryId = null;
                     fan.release = item.Snapshot();
                     return fan;
