@@ -128,7 +128,7 @@ Windows 两个包和 Rust 包的四种加载场景自检通过。Rust 23 项测�
 
 ### T49　整合 macOS CI 与五分区玻璃图标
 
-已整合[双引擎回放报告和双版本安装包](Development.md#ci)及[五分区图标](IconDesign.md)。手动构建可选 Intel Mac。PR 和手动构建分别上传原生版、Rust 版和性能报告，标签发布仍只分发原生版 Mac 安装包。
+已整合[双引擎回放报告和双版本安装包](Development.md#ci)及当时的五分区图标。3.1 开发版改用[八方向图标](IconDesign.md)。手动构建可选 Intel Mac。PR 和手动构建分别上传原生版、Rust 版和性能报告，标签发布仍只分发原生版 Mac 安装包。
 
 - Windows 原生版和 Rust 版各通过 1,012 项检查，52,569 个采样点结果一致。多架构包的五种加载场景均通过。两版可执行文件均包含九帧图标，编辑器预览已核对。
 - macOS 图标包含十个 ICNS 图像条目，256 px 主图与 Windows、GitHub 一致。[此前的 Intel Mac 构建](https://github.com/powerless520/OrbitRing/actions/runs/51545576760)已验证三份产物上传。

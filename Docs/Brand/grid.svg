@@ -1,9 +1,101 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="680" height="408" viewBox="0 0 680 408" role="img"><title>Construction grid, schematic dimensions</title>
-<rect x="0" y="0" width="680" height="408" fill="#F1F3FA" rx="16"/><path d="M28 20v368 M28 20h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M39.5 20v368 M28 31.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M51 20v368 M28 43h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M62.5 20v368 M28 54.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M74 20v368 M28 66h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M85.5 20v368 M28 77.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M97 20v368 M28 89h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M108.5 20v368 M28 100.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M120 20v368 M28 112h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M131.5 20v368 M28 123.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M143 20v368 M28 135h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M154.5 20v368 M28 146.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M166 20v368 M28 158h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M177.5 20v368 M28 169.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M189 20v368 M28 181h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M200.5 20v368 M28 192.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M212 20v368 M28 204h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M223.5 20v368 M28 215.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M235 20v368 M28 227h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M246.5 20v368 M28 238.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M258 20v368 M28 250h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M269.5 20v368 M28 261.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M281 20v368 M28 273h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M292.5 20v368 M28 284.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M304 20v368 M28 296h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M315.5 20v368 M28 307.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M327 20v368 M28 319h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M338.5 20v368 M28 330.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M350 20v368 M28 342h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M361.5 20v368 M28 353.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M373 20v368 M28 365h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M384.5 20v368 M28 376.5h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><path d="M396 20v368 M28 388h368" fill="none" stroke="#E2E5F0" stroke-width="0.6" /><g transform="translate(28 20) scale(0.359375)"><rect x="0" y="0" width="1024" height="1024" fill="none" rx="0" stroke="#A8AFCB" stroke-width="2"/><path d="M 410 100 H614 C739 100 799 112 850 163 C910 221 924 285 924 410 V614 C924 739 910 803 850 861 C799 912 739 924 614 924 H410 C285 924 225 912 174 861 C114 803 100 739 100 614 V410 C100 285 114 221 174 163 C225 112 285 100 410 100Z" fill="#E2E4F2" stroke="#8A8AAE" stroke-width="2"/>
-<path d="M-145.3 -220.4 Q-155.9 -235 -140.5 -244.5 A282 282 0 0 1 140.5 -244.5 Q155.9 -235 145.3 -220.4 L80.5 -131.3 Q69.9 -116.7 53.7 -124.9 A136 136 0 0 0 -53.7 -124.9 Q-69.9 -116.7 -80.5 -131.3Z" fill="#9378F6" transform="translate(492 532) rotate(117)" opacity=".69"/>
-<path d="M-145.3 -220.4 Q-155.9 -235 -140.5 -244.5 A282 282 0 0 1 140.5 -244.5 Q155.9 -235 145.3 -220.4 L80.5 -131.3 Q69.9 -116.7 53.7 -124.9 A136 136 0 0 0 -53.7 -124.9 Q-69.9 -116.7 -80.5 -131.3Z" fill="#9378F6" transform="translate(492 532) rotate(189)" opacity=".69"/>
-<path d="M-145.3 -220.4 Q-155.9 -235 -140.5 -244.5 A282 282 0 0 1 140.5 -244.5 Q155.9 -235 145.3 -220.4 L80.5 -131.3 Q69.9 -116.7 53.7 -124.9 A136 136 0 0 0 -53.7 -124.9 Q-69.9 -116.7 -80.5 -131.3Z" fill="#9378F6" transform="translate(492 532) rotate(261)" opacity=".69"/>
-<path d="M-145.3 -220.4 Q-155.9 -235 -140.5 -244.5 A282 282 0 0 1 140.5 -244.5 Q155.9 -235 145.3 -220.4 L80.5 -131.3 Q69.9 -116.7 53.7 -124.9 A136 136 0 0 0 -53.7 -124.9 Q-69.9 -116.7 -80.5 -131.3Z" fill="#9378F6" transform="translate(492 532) rotate(333)" opacity=".69"/>
-<path d="M563 243 Q567 223 587 223 C666 223 734 216 804 192 Q825 185 818 206 C794 276 787 344 787 423 Q787 443 767 447 L674 467 Q657 471 650 455 A176 176 0 0 0 555 360 Q539 353 543 336Z" fill="#49D2F5" />
-<circle cx="492" cy="532" r="136" fill="none" stroke-width="2.4" stroke="#5649A8" stroke-dasharray="10 8"/><circle cx="492" cy="532" r="282" fill="none" stroke-width="2.4" stroke="#5649A8" stroke-dasharray="10 8"/><path d="M492 532v-337" fill="none" stroke="#57449A" stroke-width="2.2" transform="rotate(117 492 532)" stroke-dasharray="7 5"/><path d="M492 532v-337" fill="none" stroke="#57449A" stroke-width="2.2" transform="rotate(189 492 532)" stroke-dasharray="7 5"/><path d="M492 532v-337" fill="none" stroke="#57449A" stroke-width="2.2" transform="rotate(261 492 532)" stroke-dasharray="7 5"/><path d="M492 532v-337" fill="none" stroke="#57449A" stroke-width="2.2" transform="rotate(333 492 532)" stroke-dasharray="7 5"/><path d="M492 532v-337" fill="none" stroke="#57449A" stroke-width="2.2" transform="rotate(45 492 532)" stroke-dasharray="7 5"/><path d="M492 532L817 207" fill="none" stroke="#126093" stroke-width="3" /><circle cx="492" cy="532" r="8" fill="#26263D" /><path d="M482 512H542M512 482V542" fill="none" stroke="#7A829B" stroke-width="2.5" /></g><path d="M322 90 L338 90 L390 57 H428" fill="none" stroke="#777FA6" stroke-width="1.1" /><circle cx="322" cy="90" r="3" fill="#453895" /><text x="439" y="61" fill="#7964C4" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="12" font-weight="600">01</text><text x="477" y="62" fill="#33364D" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="18" font-weight="600">45°</text><text x="477" y="79" fill="#6D7895" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="10" font-weight="600">ACTIVE AXIS</text><path d="M355 132 L371 132 L381 128 H428" fill="none" stroke="#777FA6" stroke-width="1.1" /><circle cx="355" cy="132" r="3" fill="#453895" /><text x="439" y="132" fill="#7964C4" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="12" font-weight="600">02</text><text x="477" y="133" fill="#33364D" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="18" font-weight="600">824 × 824</text><text x="477" y="150" fill="#6D7895" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="10" font-weight="600">TILE</text><path d="M299 246 L315 246 L372 199 H428" fill="none" stroke="#777FA6" stroke-width="1.1" /><circle cx="299" cy="246" r="3" fill="#453895" /><text x="439" y="203" fill="#7964C4" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="12" font-weight="600">03</text><text x="477" y="204" fill="#33364D" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="18" font-weight="600">R 282</text><text x="477" y="221" fill="#6D7895" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="10" font-weight="600">OUTER ARC</text><path d="M253 221 L269 221 L363 270 H428" fill="none" stroke="#777FA6" stroke-width="1.1" /><circle cx="253" cy="221" r="3" fill="#453895" /><text x="439" y="274" fill="#7964C4" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="12" font-weight="600">04</text><text x="477" y="275" fill="#33364D" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="18" font-weight="600">R 136</text><text x="477" y="292" fill="#6D7895" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="10" font-weight="600">INNER ARC</text><path d="M205 211 L221 211 L354 341 H428" fill="none" stroke="#777FA6" stroke-width="1.1" /><circle cx="205" cy="211" r="3" fill="#453895" /><text x="439" y="345" fill="#7964C4" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="12" font-weight="600">05</text><text x="477" y="346" fill="#33364D" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="18" font-weight="600">492, 532</text><text x="477" y="363" fill="#6D7895" font-family="Segoe UI, Arial, sans-serif" text-anchor="start" font-size="10" font-weight="600">PIVOT</text><text x="212" y="401" fill="#707695" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="600">1024 × 1024</text>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1144" height="566" viewBox="0 0 1144 566" role="img">
+<title>OrbitRing · 图标结构</title>
+<defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="275" y1="84" x2="745" y2="940">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="0.33" stop-color="#f9fbff"/>
+      <stop offset="0.67" stop-color="#ebeeff"/>
+      <stop offset="1" stop-color="#c6c9ea"/>
+    </linearGradient>
+    <linearGradient id="shine" gradientUnits="userSpaceOnUse" x1="140" y1="70" x2="506" y2="620">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.24"/>
+      <stop offset="0.4" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient gradientUnits="userSpaceOnUse" id="hot" cx="765" cy="227" r="398">
+      <stop offset="0" stop-color="#0eefc5" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#0eefc5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient gradientUnits="userSpaceOnUse" id="cool" cx="186" cy="825" r="450">
+      <stop offset="0" stop-color="#4320f0" stop-opacity="0.44"/>
+      <stop offset="1" stop-color="#4320f0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ring" gradientUnits="userSpaceOnUse" x1="-258" y1="-220" x2="207" y2="215">
+      <stop offset="0" stop-color="#b651ff"/>
+      <stop offset="0.33" stop-color="#7826f6"/>
+      <stop offset="0.67" stop-color="#4320f0"/>
+      <stop offset="1" stop-color="#0478ff"/>
+    </linearGradient>
+    <radialGradient gradientUnits="userSpaceOnUse" id="rim" cx="-115" cy="-263" r="340">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.43"/>
+      <stop offset="0.78" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="arrow" gradientUnits="userSpaceOnUse" x1="-140" y1="-332" x2="150" y2="-78">
+      <stop offset="0" stop-color="#74ffe2"/>
+      <stop offset="0.5" stop-color="#0eefc5"/>
+      <stop offset="1" stop-color="#0076fb"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="-140" y1="-322" x2="140" y2="-322">
+      <stop offset="0" stop-color="#effaff" stop-opacity="0"/>
+      <stop offset="0.499" stop-color="#fff" stop-opacity="0.22"/>
+      <stop offset="0.5" stop-color="#11219e" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#11219e" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter color-interpolation-filters="sRGB" id="shadow" x="-65%" y="-65%" width="230%" height="230%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <path id="tile" d="M512 100 H610 C716 100 786 104 846 161 C912 224 924 286 924 412 V612 C924 730 917 797 852 859 C790 921 720 924 610 924 H414 C304 924 234 921 172 859 C107 797 100 730 100 612 V412 C100 286 112 224 178 161 C238 104 308 100 414 100Z"/>
+    <path id="sectors" d="M296.31 -31.65 A298 298 0 0 1 268.27 129.75 Q259.95 145.71 243.38 138.44 C195.67 114.99 157.35 101.05 131.63 95.46 Q120.03 89.95 129.94 74.94 A150 150 0 0 0 148.63 20.21 Q149.98 2.27 162.6 -0.1 C186.69 -10.68 224.53 -33.11 276.4 -44.76 Q293.86 -49.48 296.31 -31.65Z
+      M242.25 173.55 A298 298 0 0 1 113.92 275.37 Q97.09 281.74 89.56 265.29 C69.54 216.04 50.22 180.13 34.74 158.84 Q29.74 147.02 47.13 142.4 A150 150 0 0 0 97.51 113.99 Q110.45 101.49 121.44 108.12 C146.47 116.26 189.64 124.69 236.11 150.51 Q252.29 158.61 242.25 173.55Z
+      M65.35 290.75 A298 298 0 0 1 -98.2 281.36 Q-115 274.91 -109.68 257.63 C-91.84 207.55 -82.38 167.88 -79.76 141.69 Q-75.63 129.54 -59.58 137.66 A150 150 0 0 0 -3.06 149.97 Q14.91 149.26 18.7 161.52 C31.98 184.25 58.59 219.27 76.09 269.46 Q82.79 286.27 65.35 290.75Z
+      M-144.68 260.52 A298 298 0 0 1 -260.52 144.68 Q-268.78 128.69 -253.3 119.33 C-206.66 93.81 -173.2 70.5 -153.83 52.69 Q-142.65 46.37 -136.07 63.12 A150 150 0 0 0 -102.08 109.91 Q-88.19 121.34 -93.52 133.02 C-98.73 158.81 -102.17 202.66 -122.5 251.78 Q-128.69 268.78 -144.68 260.52Z
+      M-281.36 98.2 A298 298 0 0 1 -290.75 -65.35 Q-286.27 -82.79 -268.48 -79.47 C-216.69 -67.49 -176.2 -62.62 -149.89 -63.02 Q-137.34 -60.31 -143.58 -43.43 A150 150 0 0 0 -149.33 14.12 Q-146.57 31.9 -158.32 37.07 C-179.38 52.85 -211.12 83.29 -258.98 106.43 Q-274.91 115 -281.36 98.2Z
+      M-275.37 -113.92 A298 298 0 0 1 -173.55 -242.25 Q-158.61 -252.29 -147.53 -237.98 C-116.85 -194.57 -89.86 -163.99 -69.95 -146.78 Q-62.4 -136.41 -78.28 -127.96 A150 150 0 0 0 -120.87 -88.83 Q-130.63 -73.72 -142.84 -77.68 C-169.07 -79.91 -213.02 -78.31 -264.15 -92.88 Q-281.74 -97.09 -275.37 -113.92Z
+      M-129.75 -268.27 A298 298 0 0 1 31.65 -296.31 Q49.48 -293.86 48.23 -275.82 C42.25 -222.99 42.05 -182.21 45.46 -156.12 Q44.19 -143.34 26.71 -147.6 A150 150 0 0 0 -31.12 -146.74 Q-48.46 -141.96 -54.94 -153.04 C-73.03 -172.15 -106.91 -200.2 -135.37 -245.1 Q-145.71 -259.95 -129.75 -268.27Z"/>
+    <path id="pointer" d="M-127 -165 L-20 -419 Q0 -472 20 -419 L127 -165 Q138 -133 113 -115 L20 -43 Q0 -29 -20 -43 L-113 -115 Q-138 -133 -127 -165Z"/>
+  </defs><defs><linearGradient id="ash" x1="0%" y1="0%" x2="92%" y2="100%"><stop stop-color="#f9faff"/><stop offset=".9" stop-color="#ecedf9"/></linearGradient><linearGradient id="header" x1="0%" x2="100%"><stop stop-color="#e2dbff"/><stop offset=".49" stop-color="#f0f2ff"/><stop offset="1" stop-color="#cdeef9"/></linearGradient><linearGradient id="night" x1="0%" x2="100%"><stop stop-color="#211f47"/><stop offset=".55" stop-color="#252544"/><stop offset="1" stop-color="#142d43"/></linearGradient><linearGradient id="strip" x1="0%" x2="100%"><stop stop-color="#7236fc"/><stop stop-color="#225df8" offset=".5"/><stop stop-color="#06c5bb" offset="1"/></linearGradient></defs>
+<rect x="0" y="0" width="1144" height="566" rx="30" fill="url(#ash)" />
+<g transform="translate(56 47) scale(.46)"><rect x="0" y="0" width="1024" height="1024" rx="0" fill="#fff" stroke="#cfd4ec" stroke-width="2"/>
+<path d="M0 100h1024 M0 924h1024 M100 0v1024 M924 0v1024" fill="none" stroke="#d5d9f2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<use xlink:href="#tile" fill="url(#bg)" stroke="#c3c9e3" stroke-width="2"/><g transform="translate(498 526)" >
+<use xlink:href="#sectors" fill="url(#ring)"/><use xlink:href="#pointer" transform="rotate(45)" fill="url(#arrow)"/><use xlink:href="#pointer" transform="rotate(45)" fill="url(#fold)"/><circle cx="0" cy="0" r="150" fill="none" stroke="#7176bb" stroke-width="2.5" stroke-dasharray="7 5"/>
+<circle cx="0" cy="0" r="298" fill="none" stroke="#7176bb" stroke-width="2.5" stroke-dasharray="7 5"/>
+<path d="M-428 0H428 M0 -430V424" fill="none" stroke="#7680b1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 8"/>
+<path d="M-361 361 L432 -432" fill="none" stroke="#098d9d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="10 8"/>
+<circle cx="0" cy="0" r="9" fill="#098d9d" />
+<circle cx="315" cy="-315" r="8" fill="#098d9d" />
+
+</g>
+<path d="M100 964H924 M100 951v26 M924 951v26" fill="none" stroke="#7680b1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<text x="512" y="1007" fill="#5e627d" font-family="Helvetica Neue, Segoe UI, Arial, sans-serif" font-size="32" font-weight="500" text-anchor="middle" letter-spacing="0">824</text>
+</g><text x="634" y="107" fill="#191835" font-family="Helvetica Neue, Segoe UI, Arial, sans-serif" font-size="43" font-weight="700" text-anchor="start" letter-spacing="-1">OrbitRing</text>
+<g transform="translate(636 174)" >
+<text x="0" y="0" fill="#5e627d" font-family="PingFang SC, Microsoft YaHei, Arial Unicode MS, sans-serif" font-size="20" font-weight="500" text-anchor="start" letter-spacing="0">画布</text>
+<text x="436" y="0" fill="#151633" font-family="Helvetica Neue, Segoe UI, Arial, sans-serif" font-size="21" font-weight="600" text-anchor="end" letter-spacing="0">1024 × 1024</text>
+<path d="M0 22 H436" fill="none" stroke="#dce0f1" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+
+</g>
+<g transform="translate(636 240)" >
+<text x="0" y="0" fill="#5e627d" font-family="PingFang SC, Microsoft YaHei, Arial Unicode MS, sans-serif" font-size="20" font-weight="500" text-anchor="start" letter-spacing="0">底板</text>
+<text x="436" y="0" fill="#151633" font-family="Helvetica Neue, Segoe UI, Arial, sans-serif" font-size="21" font-weight="600" text-anchor="end" letter-spacing="0">824 × 824</text>
+<path d="M0 22 H436" fill="none" stroke="#dce0f1" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+
+</g>
+<g transform="translate(636 306)" >
+<text x="0" y="0" fill="#5e627d" font-family="PingFang SC, Microsoft YaHei, Arial Unicode MS, sans-serif" font-size="20" font-weight="500" text-anchor="start" letter-spacing="0">圆心</text>
+<text x="436" y="0" fill="#151633" font-family="Helvetica Neue, Segoe UI, Arial, sans-serif" font-size="21" font-weight="600" text-anchor="end" letter-spacing="0">498, 526</text>
+<path d="M0 22 H436" fill="none" stroke="#dce0f1" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+
+</g>
+<g transform="translate(636 372)" >
+<text x="0" y="0" fill="#5e627d" font-family="PingFang SC, Microsoft YaHei, Arial Unicode MS, sans-serif" font-size="20" font-weight="500" text-anchor="start" letter-spacing="0">内径 / 外径</text>
+<text x="436" y="0" fill="#151633" font-family="Helvetica Neue, Segoe UI, Arial, sans-serif" font-size="21" font-weight="600" text-anchor="end" letter-spacing="0">300 / 596</text>
+<path d="M0 22 H436" fill="none" stroke="#dce0f1" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+
+</g>
+<g transform="translate(636 438)" >
+<text x="0" y="0" fill="#5e627d" font-family="PingFang SC, Microsoft YaHei, Arial Unicode MS, sans-serif" font-size="20" font-weight="500" text-anchor="start" letter-spacing="0">指针方向</text>
+<text x="436" y="0" fill="#151633" font-family="Helvetica Neue, Segoe UI, Arial, sans-serif" font-size="21" font-weight="600" text-anchor="end" letter-spacing="0">45° ↗</text>
+<path d="M0 22 H436" fill="none" stroke="#dce0f1" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+
+</g>
 </svg>

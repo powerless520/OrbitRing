@@ -63,6 +63,7 @@ namespace OrbitRing
                 }
                 catch (Exception error) { MessageBox.Show(error.Message, "OrbitRing"); return 1; }
                 finally {
+                    Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= app.DisplaySettingsChanged;
                     app.bridge?.Cancel();
                     app.monitor?.Dispose();
                     app.sceneKeys?.Dispose();
@@ -72,6 +73,20 @@ namespace OrbitRing
                     app.audio?.Dispose(); app.tray?.Dispose(); app.trayIcon?.Dispose();
                 }
             }
+        }
+
+        // The tray follows the shell, independently of the monitor hosting the editor.
+        private void DisplaySettingsChanged(object sender, EventArgs args)
+        {
+            if (Dispatcher.HasShutdownStarted) return;
+            Dispatcher.BeginInvoke(new Action(() => {
+                if (tray?.Visible != true) return;
+                int pixels = Forms.SystemInformation.SmallIconSize.Width;
+                if (trayIcon?.Width == pixels) return;
+                var previous = trayIcon;
+                tray.Icon = trayIcon = Native.ApplicationIcon(pixels);
+                previous?.Dispose();
+            }));
         }
 
         private static int LinkResult(string result)
@@ -194,6 +209,7 @@ namespace OrbitRing
                 Visible = true
             };
             tray.DoubleClick += (s, e) => ShowEditor();
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
             monitor = new Monitor(settings, audio, () => studio.Busy || Snip.Active || DesktopTools.SearchActive, DispatchAction) {
                 Projects = projectWheel, ProjectFinished = DispatchProject
             };

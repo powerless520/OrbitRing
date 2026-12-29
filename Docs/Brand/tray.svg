@@ -1,13 +1,69 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img"><title>OrbitRing · tray · icon study 01</title>
-<g transform="translate(512 512) scale(1.13) translate(-512 -512)"><path d="M 410 100 H614 C739 100 799 112 850 163 C910 221 924 285 924 410 V614 C924 739 910 803 850 861 C799 912 739 924 614 924 H410 C285 924 225 912 174 861 C114 803 100 739 100 614 V410 C100 285 114 221 174 163 C225 112 285 100 410 100Z" fill="#1E1E30" />
-<g transform="translate(492 532) rotate(117)"><path d="M-142.2 -240 Q-147.6 -247.3 -139.7 -251.8 A288 288 0 0 1 139.7 -251.8 Q147.6 -247.3 142.2 -240 L66.4 -135.6 Q61 -128.2 52.6 -131.9 A142 142 0 0 0 -52.6 -131.9 Q-61 -128.2 -66.4 -135.6Z" fill="#B1A1FF" />
-</g>
-<g transform="translate(492 532) rotate(189)"><path d="M-142.2 -240 Q-147.6 -247.3 -139.7 -251.8 A288 288 0 0 1 139.7 -251.8 Q147.6 -247.3 142.2 -240 L66.4 -135.6 Q61 -128.2 52.6 -131.9 A142 142 0 0 0 -52.6 -131.9 Q-61 -128.2 -66.4 -135.6Z" fill="#B1A1FF" />
-</g>
-<g transform="translate(492 532) rotate(261)"><path d="M-142.2 -240 Q-147.6 -247.3 -139.7 -251.8 A288 288 0 0 1 139.7 -251.8 Q147.6 -247.3 142.2 -240 L66.4 -135.6 Q61 -128.2 52.6 -131.9 A142 142 0 0 0 -52.6 -131.9 Q-61 -128.2 -66.4 -135.6Z" fill="#B1A1FF" />
-</g>
-<g transform="translate(492 532) rotate(333)"><path d="M-142.2 -240 Q-147.6 -247.3 -139.7 -251.8 A288 288 0 0 1 139.7 -251.8 Q147.6 -247.3 142.2 -240 L66.4 -135.6 Q61 -128.2 52.6 -131.9 A142 142 0 0 0 -52.6 -131.9 Q-61 -128.2 -66.4 -135.6Z" fill="#B1A1FF" />
-</g>
-<path d="M584 224 Q586 216 594 216 Q704 216 811 181 Q836 173 828 198 Q794 304 794 416 Q794 424 786 426 L676 449 Q664 452 659 442 A190 190 0 0 0 568 351 Q558 346 561 334Z" fill="#64EEFF" />
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024" role="img">
+  <title>OrbitRing</title>
+  <desc>16–24 px color icon with wider channels and a reinforced pointer.</desc>
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="275" y1="84" x2="745" y2="940">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="0.33" stop-color="#f9fbff"/>
+      <stop offset="0.67" stop-color="#ebeeff"/>
+      <stop offset="1" stop-color="#c6c9ea"/>
+    </linearGradient>
+    <linearGradient id="shine" gradientUnits="userSpaceOnUse" x1="140" y1="70" x2="506" y2="620">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.24"/>
+      <stop offset="0.4" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient gradientUnits="userSpaceOnUse" id="hot" cx="765" cy="227" r="398">
+      <stop offset="0" stop-color="#00d9bb" stop-opacity="0.17"/>
+      <stop offset="1" stop-color="#0eefc5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient gradientUnits="userSpaceOnUse" id="cool" cx="186" cy="825" r="450">
+      <stop offset="0" stop-color="#4320f0" stop-opacity="0.33"/>
+      <stop offset="1" stop-color="#4320f0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ring" gradientUnits="userSpaceOnUse" x1="-258" y1="-220" x2="207" y2="215">
+      <stop offset="0" stop-color="#b651ff"/>
+      <stop offset="0.33" stop-color="#7826f6"/>
+      <stop offset="0.67" stop-color="#4320f0"/>
+      <stop offset="1" stop-color="#0478ff"/>
+    </linearGradient>
+    <radialGradient gradientUnits="userSpaceOnUse" id="rim" cx="-115" cy="-263" r="340">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.19"/>
+      <stop offset="0.78" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="arrow" gradientUnits="userSpaceOnUse" x1="-140" y1="-332" x2="150" y2="-78">
+      <stop offset="0" stop-color="#3df6df"/>
+      <stop offset="0.5" stop-color="#0eefc5"/>
+      <stop offset="1" stop-color="#046be7"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="-140" y1="-322" x2="140" y2="-322">
+      <stop offset="0" stop-color="#effaff" stop-opacity="0"/>
+      <stop offset="0.499" stop-color="#fff" stop-opacity="0.06"/>
+      <stop offset="0.5" stop-color="#11219e" stop-opacity="0.37"/>
+      <stop offset="1" stop-color="#11219e" stop-opacity="0.02"/>
+    </linearGradient>
+    <path id="tile" d="M512 100 H610 C716 100 786 104 846 161 C912 224 924 286 924 412 V612 C924 730 917 797 852 859 C790 921 720 924 610 924 H414 C304 924 234 921 172 859 C107 797 100 730 100 612 V412 C100 286 112 224 178 161 C238 104 308 100 414 100Z"/>
+    <path id="sectors" d="M301.34 -19.95 A302 302 0 0 1 276.95 120.43 Q269.73 135.82 253.74 129.77 C199.45 105.59 162.64 83.34 133.64 78.31 Q122.23 74.23 130.17 59.21 A143 143 0 0 0 139.19 32.79 Q142.1 16.05 154.18 14.97 C182.6 7.35 224.51 -22.97 283.08 -33.02 Q299.74 -36.87 301.34 -19.95Z
+      M238.22 185.63 A302 302 0 0 1 126.6 274.18 Q110.97 280.87 103.06 265.71 C78.62 211.54 65.96 170.43 47.65 147.39 Q41.85 136.74 57.77 130.81 A143 143 0 0 0 82.08 117.1 Q95.39 106.53 105.13 113.76 C131.42 126.99 182.88 132.24 233.28 163.72 Q248.28 171.93 238.22 185.63Z
+      M54.3 297.08 A302 302 0 0 1 -87.94 288.91 Q-104.06 283.51 -99.88 266.92 C-82.07 210.23 -64.17 171.11 -62.5 141.73 Q-59.75 129.92 -43.92 136.09 A143 143 0 0 0 -16.65 142.03 Q0.32 143 2.78 154.88 C13.6 182.24 48.52 220.4 65.2 277.44 Q70.93 293.55 54.3 297.08Z
+      M-157.14 257.89 A302 302 0 0 1 -257.89 157.14 Q-266.33 142.39 -252.17 132.79 C-201.15 102.32 -161.76 85.03 -140.97 64.21 Q-131.05 57.22 -123.34 72.36 A143 143 0 0 0 -106.93 94.94 Q-94.92 106.96 -100.98 117.46 C-111.12 145.09 -110.44 196.81 -135.95 250.49 Q-142.39 266.33 -157.14 257.89Z
+      M-288.91 87.94 A302 302 0 0 1 -297.08 -54.3 Q-293.55 -70.93 -276.6 -68.68 C-218.24 -57.47 -177.33 -44.17 -147.95 -45.87 Q-135.9 -44.49 -140.22 -28.06 A143 143 0 0 0 -143 -0.28 Q-142.02 16.68 -153.54 20.48 C-179.49 34.36 -213.4 73.42 -268.16 96.52 Q-283.51 104.06 -288.91 87.94Z
+      M-274.18 -126.6 A302 302 0 0 1 -185.63 -238.22 Q-171.93 -248.28 -160.78 -235.32 C-124.67 -188.12 -102.98 -150.97 -79.92 -132.69 Q-71.84 -123.64 -86 -114.25 A143 143 0 0 0 -106.56 -95.37 Q-117.12 -82.05 -128.24 -86.88 C-156.85 -93.78 -208.15 -87.2 -264.4 -106.39 Q-280.87 -110.97 -274.18 -126.6Z
+      M-120.43 -276.95 A302 302 0 0 1 19.95 -301.34 Q36.87 -299.74 36.57 -282.64 C32.12 -223.38 23.59 -181.22 28.64 -152.23 Q28.65 -140.1 11.83 -142.51 A143 143 0 0 0 -16.08 -142.09 Q-32.82 -139.18 -37.92 -150.19 C-54.68 -174.38 -97.36 -203.6 -126.57 -255.35 Q-135.82 -269.73 -120.43 -276.95Z"/>
+    <path id="pointer" d="M-127 -165 L-20 -419 Q0 -472 20 -419 L127 -165 Q138 -133 113 -115 L20 -43 Q0 -29 -20 -43 L-113 -115 Q-138 -133 -127 -165Z"/>
+  </defs>
+  <use xlink:href="#tile" fill="url(#bg)"/>
+  <use xlink:href="#tile" fill="url(#shine)"/>
+  <use xlink:href="#tile" fill="url(#hot)"/>
+  <use xlink:href="#tile" fill="url(#cool)"/>
+  <use xlink:href="#tile" stroke="#5a52a7" stroke-opacity=".21" stroke-width="11" fill="none"/>
+  <g transform="translate(494 530) scale(1.081)">
+    <use xlink:href="#sectors" transform="translate(0 8)" fill="#180953" opacity=".35"/>
+    <use xlink:href="#sectors" fill="url(#ring)"/>
+    <use xlink:href="#sectors" fill="url(#rim)"/>
+    <g transform="rotate(45) scale(1)">
+      <use xlink:href="#pointer" fill="#04235e" stroke="#04235e" stroke-opacity=".18" stroke-width="6" opacity=".30" transform="translate(-7 8)"/>
+      <use xlink:href="#pointer" fill="url(#arrow)"/>
+      <use xlink:href="#pointer" fill="url(#fold)"/>
+    </g>
+  </g>
 </svg>

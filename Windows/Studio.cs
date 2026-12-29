@@ -10,6 +10,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
@@ -128,10 +129,18 @@ namespace OrbitRing
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(33) });
             var header = new Grid { Margin = new Thickness(26, 0, 26, 0) };
             root.Children.Add(header);
-            var mark = new Image { Width = 30, Height = 30 };
-            using (var icon = Native.ApplicationIcon(48))
-                mark.Source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
-                    icon.Handle, Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            var mark = new Image { Width = 30, Height = 30, SnapsToDevicePixels = true };
+            RenderOptions.SetBitmapScalingMode(mark, BitmapScalingMode.HighQuality);
+            void LoadMark(double scale)
+            {
+                int pixels = (int)Math.Ceiling(mark.Width * scale);
+                if (mark.Source is BitmapSource current && current.PixelWidth == pixels) return;
+                using (var icon = Native.ApplicationIcon(pixels))
+                    mark.Source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
+                        icon.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            }
+            mark.Loaded += (_, __) => LoadMark(VisualTreeHelper.GetDpi(mark).DpiScaleX);
+            DpiChanged += (_, e) => LoadMark(e.NewDpi.DpiScaleX);
             var brand = Line(mark, Gap(Label("OrbitRing", 20, Paint.Dark, true), 0, 8),
                 Gap(Label("3.1", 12, Paint.Accent, true), 1, 5));
             brand.HorizontalAlignment = HorizontalAlignment.Left;
