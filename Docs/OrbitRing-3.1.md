@@ -1,6 +1,6 @@
 # Vekori 3.1 计划与开发交接
 
-更新于 2026-12-29。Windows 3.1.0 Preview 1 的首轮提交为 `b474b07`，基于 `288de28`，尚未发布。操作步骤见 [Windows 使用指南](../Windows/README.md)。
+更新于 2026-12-29。[v3.1.0 发布说明](Releases/v3.1.0.md)列出下载方式和升级提示。Windows 预览版的首轮提交为 `b474b07`，基于 `288de28`。操作步骤见 [Windows 使用指南](../Windows/README.md)。
 
 ## 换机后从这里开始
 

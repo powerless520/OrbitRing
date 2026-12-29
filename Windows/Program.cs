@@ -16,7 +16,7 @@ using Forms = System.Windows.Forms;
 [assembly: AssemblyProduct("Vekori · 维刻")]
 [assembly: AssemblyVersion("3.1.0.0")]
 [assembly: AssemblyFileVersion("3.1.0.0")]
-[assembly: AssemblyInformationalVersion("3.1.0-preview.1")]
+[assembly: AssemblyInformationalVersion("3.1.0")]
 
 namespace OrbitRing
 {

@@ -8,17 +8,17 @@ Vekori 取意于 **Vector**（向量）和 **Origin**（原点）。鼠标停在
 
 想把一小块屏幕发给朋友？按住 Option 或左 Alt，向右上划一下，松开再框选。切回聊天窗口，直接粘贴。
 
-同一个手势也能走得更远。在 Vekori 3.1 开发版里，向右下取色，向下搜索。把常用项目绑到轮盘，还可以一次打开目录、编辑器和终端。你记住的是方向，工具跟着光标走。
+同一个手势也能走得更远。在 Vekori 3.1 里，向右下取色，向下搜索。把常用项目绑到轮盘，还可以一次打开目录、编辑器和终端。你记住的是方向，工具跟着光标走。
 
-**Vekori · 维刻** 支持 macOS 和 Windows，采用 MIT 许可。项目原名 OrbitRing。当前正式下载为 OrbitRing v2.5.3，八项轮盘、屏幕取色和项目工作区可从开发版体验。
+**Vekori · 维刻** 支持 macOS 和 Windows，采用 MIT 许可。项目原名 OrbitRing。[下载 Vekori v3.1.0](https://github.com/powerless520/Vekori/releases/tag/v3.1.0)，体验八项轮盘、屏幕取色和项目工作区。
 
-[查看项目与下载](https://github.com/powerless520/Vekori) · [使用指南](../Guide.md) · [开发版界面](../Editor-3.1.png)
+[查看项目与下载](https://github.com/powerless520/Vekori) · [使用指南](../Guide.md) · [Mac 版界面](../Editor-3.1.png)
 
 ## English
 
 **Vekori brings your shortcuts to the cursor.** Hold Option on macOS or Left Alt on Windows, aim at a sector, and release. Move back to the center to cancel.
 
-Capture part of the screen and paste it straight into a chat. In the 3.1 development build, point down to search, down-right to sample a color, or start a workspace with your editor and terminal ready. Your cursor is the origin. Your gesture sets the direction.
+Capture part of the screen and paste it straight into a chat. In Vekori 3.1, point down to search, down-right to sample a color, or start a workspace with your editor and terminal ready. Your cursor is the origin. Your gesture sets the direction.
 
 [Explore Vekori on GitHub](https://github.com/powerless520/Vekori) · [English guide](../English.md)
 

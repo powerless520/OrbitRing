@@ -2,7 +2,7 @@
 
 [路线图](Roadmap.md#下一阶段建议)将场景 v1 作为下一批共享规则。优先迁移能用同一份输入反复验证的判断。平台权限、窗口操作和数据落盘继续由原生客户端负责，详见[架构边界](Architecture.md)。
 
-早期手势迁移以 [541a870](https://github.com/powerless520/Vekori/commit/541a870a123b59ac14342f2f26f2ada8fbf9b190) 为基线，见[整合记录](RustIntegration.md)。接下来的场景迁移以[当前 3.1 开发版](OrbitRing-3.1.md)为起点。
+早期手势迁移以 [541a870](https://github.com/powerless520/Vekori/commit/541a870a123b59ac14342f2f26f2ada8fbf9b190) 为基线，见[整合记录](RustIntegration.md)。接下来的场景迁移以[Vekori 3.1](OrbitRing-3.1.md)为起点。
 
 ## 从场景导入开始
 
