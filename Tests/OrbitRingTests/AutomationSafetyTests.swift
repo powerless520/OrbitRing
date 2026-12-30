@@ -198,12 +198,13 @@ final class AutomationSafetyTests: XCTestCase {
         XCTAssertEqual(board.changeCount, start)
         board.clearContents()
         XCTAssertTrue(board.setString("newer", forType: .string))
-        guard case .preview(_, _, false) = finish(0, file, .copy, start) else {
+        guard case .preview(_, _, .some(let pending)) = finish(0, file, .copy, start) else {
             return XCTFail("Late result should stay in preview")
         }
+        XCTAssertEqual(pending, png)
         XCTAssertEqual(board.string(forType: .string), "newer")
         let previous = board.changeCount
-        guard case .preview(_, _, true) = finish(0, file, .copy, previous) else {
+        guard case .preview(_, _, nil) = finish(0, file, .copy, previous) else {
             return XCTFail("Expected direct PNG copy")
         }
         XCTAssertEqual(board.data(forType: .png), png)
@@ -211,6 +212,29 @@ final class AutomationSafetyTests: XCTestCase {
         guard case .notice(let text) = finish(0, missing, .copy, previous) else { return XCTFail() }
         XCTAssertTrue(text.contains("已复制"))
         XCTAssertEqual(board.changeCount, copied)
+    }
+
+    @MainActor func testExplicitRetryUsesOriginalPNGAfterCaptureCleanup() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Resources/OrbitRingTemplate.png")
+        let bytes = try Data(contentsOf: url)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try bytes.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let before = board.changeCount
+        board.clearContents()
+        XCTAssertTrue(board.setString("copied while selecting", forType: .string))
+        let updated = board.changeCount
+        let result = ActionRunner.captureResult(status: 0, destination: file, command: .copy,
+                                                 previousChange: before, board: board)
+        try FileManager.default.removeItem(at: file)
+        guard case .preview(_, _, .some(let retry)) = result else { return XCTFail("Missing retry") }
+        XCTAssertEqual(board.changeCount, updated)
+        XCTAssertEqual(board.string(forType: .string), "copied while selecting")
+        XCTAssertTrue(CaptureFeedback.copyPNG(retry, board: board))
+        XCTAssertEqual(board.data(forType: .png), bytes)
     }
 
     @MainActor func testPNGCopyRoundTripOnPrivatePasteboard() async throws {

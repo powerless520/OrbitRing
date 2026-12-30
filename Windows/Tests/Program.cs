@@ -20,6 +20,25 @@ internal static class Tests
         try { task(); } catch (InvalidDataException) { count++; return; }
         throw new Exception("Invalid input was accepted");
     }
+    private static void CheckScreenshotClipboard()
+    {
+        int writes = 0;
+        void Write() => writes++;
+        Check(ScreenshotClipboard.TryCopy(8, 8, Write) == ScreenshotClipboard.Result.Copied && writes == 1,
+            "unchanged clipboard accepts one screenshot");
+        Check(ScreenshotClipboard.TryCopy(8, 9, Write) == ScreenshotClipboard.Result.Changed && writes == 1,
+            "a newer copy wins over an earlier capture");
+        Check(ScreenshotClipboard.TryCopy(uint.MaxValue, 1, Write) == ScreenshotClipboard.Result.Changed && writes == 1,
+            "sequence number wrap must not overwrite newer content");
+        foreach (var pair in new[] { (0u, 0u), (0u, 2u), (42u, 0u) })
+            Check(ScreenshotClipboard.TryCopy(pair.Item1, pair.Item2, Write) == ScreenshotClipboard.Result.Unavailable &&
+                writes == 1, "unknown clipboard state requires an explicit copy");
+        Check(ScreenshotClipboard.TryCopy(7, 7, () => {
+            writes++;
+            throw new System.Runtime.InteropServices.COMException("busy");
+        }) == ScreenshotClipboard.Result.Unavailable && writes == 2, "a busy clipboard is not retried automatically");
+    }
+
     private static void CheckDirectionReview()
     {
         var five = new Profile("旧", Enumerable.Range(0, 5).Select(i => new Sector("folder", "目录" + i, @"C:\" + i)).ToList());
@@ -1323,6 +1342,7 @@ internal static class Tests
         CheckWindowLayout();
         CheckSearch();
         CheckWheelMenus();
+        CheckScreenshotClipboard();
         CheckDirectionReview();
         CheckScenes();
         CheckSceneModes().GetAwaiter().GetResult();

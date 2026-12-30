@@ -19,6 +19,7 @@ namespace OrbitRing
         private static int activeWindows;
         public static bool Active => activeWindows > 0;
         private readonly string command;
+        private readonly uint clipboardAtStart;
         private readonly Drawing.Rectangle bounds;
         private readonly Canvas layer = new Canvas();
         private readonly Border outline = new Border {
@@ -32,6 +33,8 @@ namespace OrbitRing
         public Snip(string command)
         {
             this.command = command;
+            CaptureUI.DismissPreview();
+            if (command == "copy") clipboardAtStart = ScreenshotClipboard.GetClipboardSequenceNumber();
             var p = Forms.Cursor.Position;
             bounds = Forms.Screen.FromPoint(p).Bounds;
             var scale = Native.Scale(p.X, p.Y);
@@ -82,7 +85,7 @@ namespace OrbitRing
             try {
                 if (region.Width < 3 || region.Height < 3) return;
                 var image = await Task.Run(() => CaptureRegion(region));
-                CaptureUI.Finish(image, command);
+                CaptureUI.Finish(image, command, clipboardAtStart);
             } catch (Exception ex) {
                 MessageBox.Show("截图失败。 " + ex.Message, "Vekori");
             } finally { Close(); }

@@ -528,7 +528,7 @@ namespace OrbitRing
                         CheckWindowEditor(test, config);
                         MarkupWindow.CheckEditing();
                         await CheckCapturePixels();
-                        await CaptureUI.CheckReaderCancellation();
+                        await CaptureUI.CheckReaderLifecycle();
                         var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
                         var nested = Profile.Default().actions;

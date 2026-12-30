@@ -212,6 +212,7 @@ namespace OrbitRing
         }
         internal static void ResetHistory()
         {
+            CaptureUI.DismissPreview();
             ClearColors(); clips.Clear(); shots.Clear(); searchWindow?.Close(); history?.Close(); drag?.Close();
         }
         internal static void Refresh()

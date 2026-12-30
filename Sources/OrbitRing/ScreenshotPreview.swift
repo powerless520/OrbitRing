@@ -7,7 +7,9 @@ enum CaptureFeedback {
     case notice(String)
     case process(CGImage, CaptureCommand)
     case recent
-    case preview(CGImage, String, Bool)
+    // Only a deferred copy needs to keep the original bytes after the temporary
+    // file is removed. An explicit retry does not have to re-encode the image.
+    case preview(CGImage, String, retryPNG: Data?)
 
     // Encode immutable pixels with ImageIO away from AppKit. Plain captures already have PNG data.
     static func encodePNG(_ image: CGImage) throws -> Data {
@@ -87,8 +89,9 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(Self.previewSeconds()), execute: work)
     }
 
-    func present(_ image: CGImage, status: String, success: Bool) {
+    func present(_ image: CGImage, status: String, retryPNG: Data?) {
         dismiss()
+        let success = retryPNG == nil
         if success { history.remember(image) }
         guard let screen else { return }
         let area = screen.visibleFrame
@@ -102,7 +105,19 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
         panel.hasShadow = true
         panel.level = .popUpMenu
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        let card = ScreenshotCard(image: image, status: status, success: success, edit: { [weak self] in
+        let retry: (() -> Void)? = retryPNG.map { bytes in
+            { [weak self, weak panel] in
+                guard let self, let panel, self.panel === panel else { return }
+                guard CaptureFeedback.copyPNG(bytes) else {
+                    self.guide.notice("复制失败，请稍后重试")
+                    return
+                }
+                self.history.remember(image)
+                self.dismiss()
+                self.guide.notice("已复制图片，按 ⌘V 粘贴")
+            }
+        }
+        let card = ScreenshotCard(image: image, status: status, retry: retry, edit: { [weak self] in
             self?.dismiss()
             self?.edit(image)
         }, pin: { [weak self] in
@@ -235,7 +250,7 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
 private struct ScreenshotCard: View {
     let image: CGImage
     let status: String
-    let success: Bool
+    let retry: (() -> Void)?
     let edit: () -> Void
     let pin: () -> Void
     let recognize: () -> Void
@@ -252,10 +267,14 @@ private struct ScreenshotCard: View {
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("打开截图标注")
                 HStack {
-                    Image(systemName: success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(success ? Color.green : Color.orange)
-                    Text(status).font(.callout.weight(.medium))
-                    Spacer()
+                    Image(systemName: retry == nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(retry == nil ? Color.green : Color.orange)
+                    Text(status).font(.callout.weight(.medium)).lineLimit(1)
+                    Spacer(minLength: 2)
+                    if let retry {
+                        Button("复制图片", action: retry).buttonStyle(.link)
+                            .help("用这张截图替换当前剪贴板内容")
+                    }
                 }
                 HStack {
                     Button(action: pin) { Label("贴图", systemImage: "pin") }

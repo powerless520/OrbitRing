@@ -11,7 +11,7 @@ dotnet build Windows/Benchmarks/Baseline.csproj -c Release
 1..3 | ForEach-Object { & ./Windows/Benchmarks/bin/Release/net48/Baseline.exe }
 ```
 
-2026-12-24，Windows 11 build 22000，Intel i5-11320H，x64，.NET SDK 8.0.428 编译，net48 Release。基线来自 541a870 上的第一阶段工作分支。下表为最终版程序的三个独立进程，系统缓存未清空。
+2026-12-24，Windows 11 build 22000，Intel i5-11320H，x64，.NET SDK 8.0.428 编译，net48 Release。基线来自 56e3f25 上的第一阶段工作分支。下表为最终版程序的三个独立进程，系统缓存未清空。
 
 | 指标 | 第一次 | 第二次 | 第三次 |
 | --- | ---: | ---: | ---: |

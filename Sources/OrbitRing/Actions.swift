@@ -476,13 +476,13 @@ final class ActionRunner {
             }
             return .notice("未能读取截图，请检查保存位置或重新框选")
         }
-        guard let command else { return .preview(image, "已保存到桌面", true) }
+        guard let command else { return .preview(image, "已保存到桌面", retryPNG: nil) }
         guard command == .copy else { return .process(image, command) }
         guard board.changeCount == previousChange else {
-            return .preview(image, "剪贴板已更新，点图手动复制", false)
+            return .preview(image, "已保留新剪贴板内容", retryPNG: data)
         }
         let copied = CaptureFeedback.copyPNG(data, board: board)
-        return .preview(image, copied ? "已复制到剪贴板" : "复制失败，点图重试", copied)
+        return .preview(image, copied ? "已复制到剪贴板" : "未能自动复制", retryPNG: copied ? nil : data)
     }
 
     private func launch(_ executable: String, arguments: [String], onError: @escaping (String) -> Void,

@@ -175,7 +175,11 @@ final class AppModel: ObservableObject {
             self?.sender.cancel()
             self?.fileDropWheel.dismiss()
         }
-        monitor.contextChanged = { [weak self] in self?.refreshSceneShortcuts() }
+        monitor.contextChanged = { [weak self] in
+            guard let self else { return }
+            if monitor.suspended { screenshotPreview.dismiss() }
+            refreshSceneShortcuts()
+        }
         monitor.onArm = { [weak self] app in
             guard let self else { return }
             overlay.timing.arm()
@@ -768,8 +772,8 @@ final class AppModel: ObservableObject {
                 case .recent: self?.screenshotPreview.showRecent()
                 case .process(let image, let command):
                     self?.screenshotPreview.process(image, command: command)
-                case .preview(let image, let status, let success):
-                    self?.screenshotPreview.present(image, status: status, success: success)
+                case .preview(let image, let status, let retryPNG):
+                    self?.screenshotPreview.present(image, status: status, retryPNG: retryPNG)
                 }
             }) { [weak self] message in
                 NSApp.activate(ignoringOtherApps: true)

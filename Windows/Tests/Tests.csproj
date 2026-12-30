@@ -13,6 +13,7 @@
     <Compile Include="../LayoutGroup.cs" />
     <Compile Include="../ProjectWheel.cs" />
     <Compile Include="../SearchIndex.cs" />
+    <Compile Include="../ScreenshotClipboard.cs" />
     <Compile Include="../RustCore.cs" />
     <Compile Include="../SettingsWriter.cs" />
     <Compile Include="../WheelMotion.cs" />

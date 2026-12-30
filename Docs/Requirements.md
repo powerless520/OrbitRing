@@ -46,13 +46,13 @@ P0 影响使用安全或发布可靠性，P1 验证主要操作的质量，P2 �
 
 - [v3.1.0 正式版](Releases/v3.1.0.md)提供八项默认轮盘、应用规则、窗口布局及插件工作流。Windows 仍为预览版。升级保留用户已有布局和截图去向。
 - [Vekori 3.1](OrbitRing-3.1.md)已支持场景编辑、绑定分区、执行前检查和导入预览。Mac 可为分区选择[原生、极简或自定义图标](Guide.md#mac-图标模式)。跨平台方案沿用 v7，保留符号，不携带 Mac 图标模式、缩略图标识或终端应用标识。
-- 主线已接入可选的 [Rust 共享核心](RustIntegration.md)。[v2.6 实验分支](https://github.com/powerless520/Vekori/blob/343df83e26d1bf6532d8dc7a8aa6e0d89cc32f73/Docs/RustCore.md)及其[性能数据](https://github.com/powerless520/Vekori/blob/343df83e26d1bf6532d8dc7a8aa6e0d89cc32f73/Docs/Performance-v2.6.md)保留作对照，真实桌面上的唤出速度与误触率仍待测。
+- 主线已接入可选的 [Rust 共享核心](RustIntegration.md)。[v2.6 实验分支](https://github.com/powerless520/Vekori/blob/f02b0aba0d79ddf0989a1998f2070005801214b6/Docs/RustCore.md)及其[性能数据](https://github.com/powerless520/Vekori/blob/f02b0aba0d79ddf0989a1998f2070005801214b6/Docs/Performance-v2.6.md)保留作对照，真实桌面上的唤出速度与误触率仍待测。
 - **轮盘方案**决定在当前应用里显示哪些分区。**工作流**定义触发后按什么顺序执行。**项目工作区**可以生成共享目录的工作流，安装后可绑定到分区。**场景包**用于把这些设置迁往另一台电脑。
 - 本机优先。用户主动触发才执行动作，预览和导入不执行。3.1 工作流编辑器支持逐次确认的本机脚本，禁止从分享文件或链接导入及授权脚本。近期不做自动捕获整个桌面、云账户、模板商城或 Linux 正式发行。
 
 ## 本轮验证记录
 
-2026-12-29，[v3.1.0 发布提交](https://github.com/powerless520/Vekori/commit/da9150c324fcd3b7a76a982325b9818d84ca6c50)。同一批用例在多个引擎运行，计数分别报告。
+2026-12-29，[v3.1.0 发布提交](https://github.com/powerless520/Vekori/commit/d0f106177e14dca4b1d3ff7f4da70466d4eeb2b9)。同一批用例在多个引擎运行，计数分别报告。
 
 | 范围 | 已验证 | 尚需验证 |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ P0 影响使用安全或发布可靠性，P1 验证主要操作的质量，P2 �
 - 用真实 VS Code 依次切换两个含中文和空格的项目 A → B → A → B，最终各有一个窗口。四次终端工作目录由替代程序记录，不计作真实终端复用验收。
 - 桌面窗口验证了取消和确认切换。使用模拟输入验证了练习错选后重练、试按过短、正常长按、打断、应用停用、取消和超时。物理设备、真实焦点变化和用户错选率仍待验收。
 
-2026-12-25，在搭载 Apple 芯片、运行 macOS 27.0 的 Mac 上验证[图标合并](https://github.com/powerless520/Vekori/commit/35cc293655964313349b6d8f55f887f54320c941)与[场景预填合并](https://github.com/powerless520/Vekori/commit/ec761ca145d467c3c736ff14be73b3364a56e20a)。每种模式运行同一批 Mac 测试，计数不相加。涉及真实应用、系统授权或物理设备的验收项另行记录。
+2026-12-25，在搭载 Apple 芯片、运行 macOS 27.0 的 Mac 上验证[图标合并](https://github.com/powerless520/Vekori/commit/3ce3d2216cdc030ad03d5fb1211a3b6c39a75425)与[场景预填合并](https://github.com/powerless520/Vekori/commit/9e051ebbea81e87096901a6cd5d0544fc99cfa27)。每种模式运行同一批 Mac 测试，计数不相加。涉及真实应用、系统授权或物理设备的验收项另行记录。
 
 | 范围 | 已验证 | 尚需验证 |
 | --- | --- | --- |
