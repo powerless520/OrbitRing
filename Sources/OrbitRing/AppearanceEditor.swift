@@ -191,6 +191,14 @@ struct WheelBackdrop: View {
     let theme: WheelTheme
     var compact = false
 
+    // One small tile for every window size. The static editor decorations
+    // don't need a window-sized drawing surface.
+    private static let dot = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+        NSColor(srgbRed: 137 / 255, green: 134 / 255, blue: 171 / 255, alpha: 1).setFill()
+        NSBezierPath(ovalIn: NSRect(x: 12, y: 12, width: 1.35, height: 1.35)).fill()
+        return true
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let size = max(proxy.size.width, proxy.size.height)
@@ -212,28 +220,23 @@ struct WheelBackdrop: View {
                                    center: UnitPoint(x: 0.14, y: 0.7), startRadius: 0, endRadius: size * 0.5)
                     RadialGradient(colors: [Color(hex: 0xc3a1ff), .clear],
                                    center: UnitPoint(x: 0.78, y: 0.3), startRadius: 0, endRadius: size * 0.45)
-                    Canvas { context, bounds in
+                    Path { wave in
+                        let bounds = proxy.size
                         for i in 0..<3 {
                             let y = bounds.height * (0.5 + Double(i) * 0.095)
-                            var wave = Path()
                             wave.move(to: CGPoint(x: 0, y: y))
                             wave.addCurve(to: CGPoint(x: bounds.width, y: y - bounds.height * 0.18),
                                           control1: CGPoint(x: bounds.width * 0.35, y: y - bounds.height * 0.56),
                                           control2: CGPoint(x: bounds.width * 0.7, y: y + bounds.height * 0.55))
-                            context.stroke(wave, with: .color(.white.opacity(0.2)), lineWidth: 1)
                         }
-                    }
+                    }.stroke(.white.opacity(0.2), lineWidth: 1)
                 }
                 if !compact && (theme == .classic || theme == .neon) {
-                    Canvas { context, bounds in
-                        var marks = Path()
-                        for x in stride(from: 12.0, through: bounds.width, by: 18.0) {
-                            for y in stride(from: 12.0, through: bounds.height, by: 18.0) {
-                                marks.addEllipse(in: CGRect(x: x, y: y, width: 1.35, height: 1.35))
-                            }
-                        }
-                        context.fill(marks, with: .color(Color(hex: 0x8986ab).opacity(theme == .neon ? 0.19 : 0.32)))
-                    }
+                    Image(nsImage: Self.dot)
+                        .resizable(resizingMode: .tile)
+                        .opacity(theme == .neon ? 0.19 : 0.32)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
         }

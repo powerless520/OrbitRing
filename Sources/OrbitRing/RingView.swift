@@ -314,27 +314,30 @@ struct RingView: View {
     }
 
     private var dial: some View {
-        Canvas { context, bounds in
-            let mid = bounds.width / 2
-            var marks = Path()
-            for i in 0..<120 {
-                let angle = Double(i) * .pi / 60
-                let long = i.isMultiple(of: 5)
+        let width = size * 1.13
+        let mid = width / 2
+        let tick = paint.theme == .neon ? paint.glow : Color(hex: 0x8987ad)
+        return ZStack {
+            Path { marks in
                 let r = size * 0.538
-                let length = size * (long ? 0.023 : 0.010)
-                marks.move(to: CGPoint(x: mid + cos(angle) * r, y: mid + sin(angle) * r))
-                marks.addLine(to: CGPoint(x: mid + cos(angle) * (r - length), y: mid + sin(angle) * (r - length)))
+                for i in 0..<120 {
+                    let angle = Double(i) * .pi / 60
+                    let length = size * (i.isMultiple(of: 5) ? 0.023 : 0.010)
+                    let x = cos(angle), y = sin(angle)
+                    marks.move(to: CGPoint(x: mid + x * r, y: mid + y * r))
+                    marks.addLine(to: CGPoint(x: mid + x * (r - length), y: mid + y * (r - length)))
+                }
             }
-            let tick = paint.theme == .neon ? paint.glow : Color(hex: 0x8987ad)
-            context.stroke(marks, with: .color(tick.opacity(0.50)), lineWidth: 1)
+            .stroke(tick.opacity(0.50), lineWidth: 1)
             if let active {
                 let angle = RingGeometry.angle(active, count: count)
-                var cursor = Path()
-                cursor.addArc(center: .init(x: mid, y: mid), radius: size * 0.537,
-                              startAngle: .radians(angle - 0.16), endAngle: .radians(angle + 0.16), clockwise: false)
-                context.stroke(cursor, with: .color(paint.theme == .neon ? paint.glow : palette.1),
-                               style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                Path { cursor in
+                    cursor.addArc(center: .init(x: mid, y: mid), radius: size * 0.537,
+                                  startAngle: .radians(angle - 0.16), endAngle: .radians(angle + 0.16), clockwise: false)
+                }
+                .stroke(paint.theme == .neon ? paint.glow : palette.1,
+                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
             }
-        }.frame(width: size * 1.13, height: size * 1.13)
+        }.frame(width: width, height: width)
     }
 }

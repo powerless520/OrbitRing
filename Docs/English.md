@@ -192,6 +192,7 @@ The SwiftUI/AppKit and WPF interfaces stay native. The optional Rust engine shar
 
 **v3.1.1 is under development.** The public downloads above remain at v3.1.0. [Verification checklist in Chinese](Parity.md#311-稳定性回归)
 
+- On Mac, the editor uses less memory and gives each tab more room. The **效率工具** sidebar can scroll independently, keeping the toolbar in place. [Editor measurements in Chinese](Performance.md#mac-编辑器内存)
 - If you copy something else while selecting a region, both platforms keep it until you click **复制图片**. Mac builds thumbnails in the background and keeps the full image for copying and recognition.
 - Press Escape to cancel recognition. Sleep cancels pending captures and recognition while preserving text you’re already editing.
 - Try your trigger without running an action. Turn on session timing in **偏好设置 → 触发与手势 → 本机诊断** to see how long the wheel takes to appear, including the hold. Mac measures up to the first drawing pass and Windows up to the first WPF content render. This build also reduces [idle polling and redundant saves](#background-activity-and-autosave).
