@@ -50,6 +50,7 @@ namespace OrbitRing
         }
         internal static void Finish(BitmapSource image, string action, uint clipboardAtStart)
         {
+            if (Session.Suspended) return;
             switch (action)
             {
                 case "pin": Pin(image); return;
@@ -160,6 +161,8 @@ namespace OrbitRing
         private static async Task ShowReader(Window w, BitmapSource image, bool translate,
             Func<BitmapSource, CancellationToken, Task<string>> read)
         {
+            var session = Session.Token;
+            if (session.IsCancellationRequested) return;
             var dock = new DockPanel { Margin = new Thickness(15) }; w.Content = dock;
             var text = new TextBox
             {
@@ -185,7 +188,10 @@ namespace OrbitRing
             DockPanel.SetDock(bar, Dock.Bottom); dock.Children.Add(bar);
             DockPanel.SetDock(cancel, Dock.Bottom); dock.Children.Add(cancel);
             dock.Children.Add(text);
-            using (var stop = new CancellationTokenSource()) {
+            // Only a pending reader belongs to this session. Preserve text
+            // the user may already be editing after recognition has finished.
+            using (var stop = new CancellationTokenSource())
+            using (session.Register(() => { if (w.IsVisible) w.Close(); })) {
                 var token = stop.Token;
                 void Closed(object sender, EventArgs args) => stop.Cancel();
                 w.Closed += Closed;
@@ -193,12 +199,12 @@ namespace OrbitRing
                     var recognition = StartReading(image, token, read);
                     w.Show();
                     var result = await recognition;
-                    if (token.IsCancellationRequested || !w.IsVisible) return;
+                    if (session.IsCancellationRequested || token.IsCancellationRequested || !w.IsVisible) return;
                     text.Text = string.IsNullOrWhiteSpace(result) ? "未识别到文字，请重新框选。" : result;
                     text.IsReadOnly = false;
                     bar.IsEnabled = !string.IsNullOrWhiteSpace(result);
                 } catch (Exception ex) {
-                    if (token.IsCancellationRequested || !w.IsVisible) return;
+                    if (session.IsCancellationRequested || token.IsCancellationRequested || !w.IsVisible) return;
                     text.Text = "无法识别。\n" + ex.GetBaseException().Message;
                     bar.IsEnabled = false;
                 } finally {
@@ -230,8 +236,16 @@ namespace OrbitRing
                 if (reads != 1 || mutable.IsFrozen || field.Text != "test result" || field.IsReadOnly ||
                     !body.Children.OfType<WrapPanel>().Single().IsVisible || body.Children.OfType<Button>().Any())
                     throw new InvalidOperationException("Expected one editable result from a snapshot");
+                field.Text = "unsaved edit";
+                await CheckInterruptedReader(input, false);
+                await CheckInterruptedReader(input, true);
+                if (!complete.IsVisible || field.Text != "unsaved edit")
+                    throw new InvalidOperationException("Interrupting a pending scan discarded a separate edit");
             } finally { complete.Close(); }
+        }
 
+        private static async Task CheckInterruptedReader(BitmapSource input, bool suspend)
+        {
             var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
             var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var window = Panel("识字自检", 580, 380);
@@ -245,10 +259,20 @@ namespace OrbitRing
                 throw new InvalidOperationException("Reader did not start");
             }
             var dock = (DockPanel)window.Content;
-            dock.Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (suspend) {
+                // Local notifications only. No real screen lock or power transition.
+                UpdateSession(true, false);
+                UpdateSession(true, true);
+                UpdateSession(false, true);
+                if (!Session.Suspended || window.IsVisible)
+                    throw new InvalidOperationException("The first wake resumed the reader too soon");
+                UpdateSession(false, false);
+            } else {
+                dock.Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
             pending.SetResult("late result");
             await reader;
-            if (!(await started.Task).IsCancellationRequested || window.IsVisible ||
+            if (!(await started.Task).IsCancellationRequested || Session.Suspended || window.IsVisible ||
                 dock.Children.OfType<TextBox>().Single().Text == "late result")
                 throw new InvalidOperationException("Closing the reader must discard the pending result");
         }

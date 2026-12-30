@@ -607,13 +607,20 @@ namespace OrbitRing
             return CallNextHookEx(IntPtr.Zero, code, msg, data);
         }
 
+        internal Action SessionActivityChanged;
+        private void RefreshSession()
+        {
+            if (disposed || !DesktopTools.UpdateSession(sessionLocked, sleeping)) return;
+            Refresh();
+            SessionActivityChanged?.Invoke();
+        }
+
         private void SessionChanged(object sender, SessionSwitchEventArgs e)
         {
             if (e.Reason != SessionSwitchReason.SessionLock && e.Reason != SessionSwitchReason.SessionUnlock) return;
             timer.Dispatcher.BeginInvoke(new Action(() => {
                 sessionLocked = e.Reason == SessionSwitchReason.SessionLock;
-                DesktopTools.ResetHistory();
-                Refresh();
+                RefreshSession();
             }));
         }
 
@@ -622,8 +629,7 @@ namespace OrbitRing
             if (e.Mode == PowerModes.StatusChange) return;
             timer.Dispatcher.BeginInvoke(new Action(() => {
                 sleeping = e.Mode == PowerModes.Suspend;
-                if (sleeping) DesktopTools.ResetHistory();
-                Refresh();
+                RefreshSession();
             }));
         }
 

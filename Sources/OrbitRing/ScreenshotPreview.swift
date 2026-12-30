@@ -21,13 +21,6 @@ enum CaptureFeedback {
         return data as Data
     }
 
-    @MainActor static func copyImage(_ image: CGImage, board: NSPasteboard = .general) async -> Bool {
-        let previous = board.changeCount
-        let data = await Task.detached(priority: .userInitiated) { try? encodePNG(image) }.value
-        guard !Task.isCancelled, let data, previous == board.changeCount else { return false }
-        return copyPNG(data, board: board)
-    }
-
     @MainActor static func save(_ image: CGImage) async throws -> URL? {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
@@ -47,6 +40,28 @@ enum CaptureFeedback {
     }
 }
 
+/// Reserve the clipboard at the click, before queuing any work. Only the most
+/// recent explicit copy in this session may commit after the PNG is encoded.
+@MainActor
+final class ScreenshotCopies {
+    private var revision: UInt = 0
+
+    func invalidate() { revision &+= 1 }
+
+    func prepare(_ image: CGImage, board: NSPasteboard = .general) -> @MainActor () async -> Bool {
+        invalidate()
+        let request = revision
+        let previous = board.changeCount
+        return { [self] in
+            guard !Task.isCancelled, revision == request, previous == board.changeCount else { return false }
+            let data = await Task.detached(priority: .userInitiated) { try? CaptureFeedback.encodePNG(image) }.value
+            guard !Task.isCancelled, revision == request, previous == board.changeCount, let data else { return false }
+            invalidate()
+            return CaptureFeedback.copyPNG(data, board: board)
+        }
+    }
+}
+
 private final class PreviewHost<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
@@ -55,6 +70,7 @@ private final class PreviewHost<Content: View>: NSHostingView<Content> {
 @MainActor
 final class ScreenshotPreview: NSObject, NSWindowDelegate {
     private var panel: NSPanel?
+    private let copies = ScreenshotCopies()
     private var timeout: DispatchWorkItem?
     private var documents: [NSWindow] = []
     private var recognitions: [ObjectIdentifier: ScreenshotRecognition] = [:]
@@ -80,6 +96,15 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
         panel?.contentView = nil
         panel = nil
         guide.hide()
+    }
+
+    func interruptPending() {
+        copies.invalidate()
+        dismiss()
+        // A reader that already displayed its result can contain unsaved edits.
+        for window in documents where recognitions[ObjectIdentifier(window)]?.pending == true {
+            window.close()
+        }
     }
 
     private func scheduleDismissal() {
@@ -162,10 +187,16 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
 
     private func pin(_ image: CGImage) {
         guard let screen else { return }
-        let panel = ScreenshotPin(image: image, screen: screen)
-        panel.delegate = self
-        documents.append(panel)
+        let panel = ScreenshotPin(image: image, screen: screen, copies: copies)
+        track(panel)
         panel.orderFrontRegardless()
+    }
+
+    func track(_ window: NSWindow, recognition: ScreenshotRecognition? = nil) {
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        documents.append(window)
+        if let recognition { recognitions[ObjectIdentifier(window)] = recognition }
     }
 
     private func document(_ title: String, width: CGFloat, height: CGFloat) -> NSWindow {
@@ -175,18 +206,16 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
                           width: size.width, height: size.height)
         let window = NSWindow(contentRect: rect, styleMask: [.titled, .closable, .resizable, .miniaturizable],
                               backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.delegate = self
         window.title = title
         window.contentMinSize = CGSize(width: min(620, size.width), height: min(380, size.height))
         return window
     }
 
-    private func show<V: View>(_ content: V, in window: NSWindow) {
+    private func show<V: View>(_ content: V, in window: NSWindow, recognition: ScreenshotRecognition? = nil) {
         let host = NSHostingView(rootView: content)
         host.sizingOptions = []
         window.contentView = host
-        documents.append(window)
+        track(window, recognition: recognition)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
@@ -202,7 +231,7 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
     private func edit(_ image: CGImage) {
         let previous = NSWorkspace.shared.frontmostApplication
         let window = document("截图标注", width: 960, height: 700)
-        let editor = ScreenshotEditor(image: image, pin: { [weak self] in self?.pin($0) },
+        let editor = ScreenshotEditor(image: image, copies: copies, pin: { [weak self] in self?.pin($0) },
                                       recognize: { [weak self] in self?.recognize($0) }) { [weak self, weak window] in
             self?.finish(window, previous: previous, message: "已复制标注图片，按 ⌘V 粘贴")
         }
@@ -213,7 +242,6 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
         let recognition = ScreenshotRecognition(image)
         let previous = NSWorkspace.shared.frontmostApplication
         let window = document(translateImmediately ? "截图翻译" : "截图识字", width: 640, height: 510)
-        recognitions[ObjectIdentifier(window)] = recognition
         let reader = ScreenshotText(recognition: recognition,
                                     close: { [weak window] in window?.close() }, translateImmediately: translateImmediately,
                                     translate: { [weak self, weak window] text in
@@ -223,7 +251,7 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
         }, copied: { [weak self, weak window] in
             self?.finish(window, previous: previous, message: "已复制识别文字，按 ⌘V 粘贴")
         })
-        show(reader, in: window)
+        show(reader, in: window, recognition: recognition)
     }
 
     func showRecent() {

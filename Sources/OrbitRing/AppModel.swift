@@ -177,7 +177,10 @@ final class AppModel: ObservableObject {
         }
         monitor.contextChanged = { [weak self] in
             guard let self else { return }
-            if monitor.suspended { screenshotPreview.dismiss() }
+            if monitor.suspended {
+                runner.cancelCapture()
+                screenshotPreview.interruptPending()
+            }
             refreshSceneShortcuts()
         }
         monitor.onArm = { [weak self] app in
@@ -211,6 +214,8 @@ final class AppModel: ObservableObject {
     }
 
     func stop() {
+        runner.cancelCapture()
+        screenshotPreview.interruptPending()
         sceneShortcuts?.stop()
         sceneShortcuts = nil
         plugins.cancel()
@@ -761,12 +766,13 @@ final class AppModel: ObservableObject {
         // Clear the last banner before a repeated capture, including quick flicks.
         let isCapture = action.kind == .screenshot || action.kind == .captureClipboard
         if isCapture {
+            guard !monitor.suspended else { return }
             screenshotPreview.dismiss()
             overlay.hideNotice()
         }
-        let delay: TimeInterval = isCapture && action.captureCommand != .recent ? 0.10 : 0
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            self?.runner.run(action, fromFinder: fromFinder, onCapture: { [weak self] result in
+        let dispatch = { [weak self] in
+            guard let self else { return }
+            self.runner.run(action, fromFinder: fromFinder, onCapture: { [weak self] result in
                 switch result {
                 case .notice(let message): self?.overlay.notice(message)
                 case .recent: self?.screenshotPreview.showRecent()
@@ -788,6 +794,8 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+        if isCapture { dispatch() }
+        else { DispatchQueue.main.async { dispatch() } }
     }
 
     func showToast(_ text: String) {

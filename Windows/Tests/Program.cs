@@ -20,6 +20,30 @@ internal static class Tests
         try { task(); } catch (InvalidDataException) { count++; return; }
         throw new Exception("Invalid input was accepted");
     }
+    private static void CheckDesktopSession()
+    {
+        foreach (bool lockFirst in new[] { true, false }) {
+            var session = new DesktopSession();
+            var original = session.Token;
+            int cancelled = 0;
+            using (original.Register(() => cancelled++)) {
+                Check(session.Update(lockFirst, !lockFirst) && session.Suspended &&
+                      original.IsCancellationRequested, "first interruption cancels the capture");
+                Check(!session.Update(true, true) && !session.Update(true, true) && cancelled == 1,
+                      "overlapping or duplicate interruptions do not cancel twice");
+                Check(!session.Update(!lockFirst, lockFirst) && session.Token.IsCancellationRequested,
+                      "first resume cannot reactivate a locked or sleeping desktop");
+                Check(session.Update(false, false) && !session.Suspended && !session.Token.IsCancellationRequested,
+                      "last resume opens a fresh session");
+                var fresh = session.Token;
+                Check(!session.Update(false, false) && session.Token == fresh && fresh != original &&
+                      original.IsCancellationRequested, "late completion stays cancelled across wake");
+                session.Update(true, false);
+                Check(fresh.IsCancellationRequested && cancelled == 1, "subsequent lock cancels only the new session");
+            }
+        }
+    }
+
     private static void CheckScreenshotClipboard()
     {
         int writes = 0;
@@ -1343,6 +1367,7 @@ internal static class Tests
         CheckSearch();
         CheckWheelMenus();
         CheckScreenshotClipboard();
+        CheckDesktopSession();
         CheckDirectionReview();
         CheckScenes();
         CheckSceneModes().GetAwaiter().GetResult();

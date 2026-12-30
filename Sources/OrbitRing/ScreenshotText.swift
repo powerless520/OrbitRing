@@ -80,6 +80,7 @@ final class ScreenshotRecognition {
     let result: Task<String, Error>
     let preview: Task<CGImage?, Never>
     private(set) var cancelled = false
+    private(set) var pending = true
 
     init(_ image: CGImage, recognize: @escaping @Sendable (CGImage) async throws -> String = {
         try await ScreenshotOCR.recognize($0)
@@ -95,8 +96,16 @@ final class ScreenshotRecognition {
 
     func cancel() {
         cancelled = true
+        pending = false
         result.cancel()
         preview.cancel()
+    }
+
+    // Completion on the worker does not count until the UI accepts it.
+    func acceptResult() -> Bool {
+        guard pending else { return false }
+        pending = false
+        return true
     }
 }
 
@@ -161,13 +170,13 @@ struct ScreenshotText: View {
             guard loading else { return }
             do {
                 let result = try await recognition.result.value
-                guard !Task.isCancelled, !recognition.cancelled else { return }
+                guard !Task.isCancelled, recognition.acceptResult() else { return }
                 loading = false
                 if result.isEmpty { problem = "未识别到文字，请放大原图后重新截图"; return }
                 text = result
                 if translateImmediately && result.utf8.count <= 65536 { translate(result) }
             } catch {
-                guard !Task.isCancelled, !recognition.cancelled else { return }
+                guard !Task.isCancelled, recognition.acceptResult() else { return }
                 loading = false
                 problem = "识别失败，请尝试截取更小的区域"
             }

@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct ScreenshotEditor: View {
     let image: CGImage
+    let copies: ScreenshotCopies
     let pin: (CGImage) -> Void
     let recognize: (CGImage) -> Void
     let copied: () -> Void
@@ -312,9 +313,10 @@ struct ScreenshotEditor: View {
 
     private func copyImage() {
         guard exportTask == nil else { return }
+        let copy = copies.prepare(current)
         exportTask = Task { @MainActor in
             defer { exportTask = nil }
-            guard await CaptureFeedback.copyImage(current) else { message = "未复制，请重试或另存为 PNG"; return }
+            guard await copy() else { message = "未复制，请重试或另存为 PNG"; return }
             copied()
         }
     }

@@ -210,6 +210,16 @@ namespace OrbitRing
             source.AddHook(Watch);
             Refresh();
         }
+        internal static readonly DesktopSession Session = new DesktopSession();
+        private static uint? ignoredClipboard;
+
+        internal static bool UpdateSession(bool locked, bool sleeping)
+        {
+            if (!Session.Update(locked, sleeping)) return false;
+            RefreshClipboardListener();
+            if (Session.Suspended) ResetHistory();
+            return true;
+        }
         internal static void ResetHistory()
         {
             CaptureUI.DismissPreview();
@@ -222,13 +232,29 @@ namespace OrbitRing
             if (!Options.clipboard) { Options.images = false; clips.Clear(); }
             if (!Options.images) clips.RemoveAll(c => c.image != null);
             if (!Options.shots) shots.Clear();
-            if (source == null || source.IsDisposed || listening == Options.clipboard) return;
-            if (Options.clipboard) listening = AddClipboardFormatListener(source.Handle);
+            RefreshClipboardListener();
+        }
+        private static void RefreshClipboardListener()
+        {
+            bool enabled = Options.clipboard && !Session.Suspended;
+            if (source == null || source.IsDisposed || listening == enabled) return;
+            if (enabled) {
+                // Ignore messages already queued before resuming. Do not fetch
+                // the clipboard contents to establish the baseline.
+                ignoredClipboard = ScreenshotClipboard.GetClipboardSequenceNumber();
+                listening = AddClipboardFormatListener(source.Handle);
+            }
             else { RemoveClipboardFormatListener(source.Handle); listening = false; }
         }
         private static IntPtr Watch(IntPtr hwnd, int message, IntPtr wp, IntPtr lp, ref bool handled)
         {
-            if (message != 0x031D || !Options.clipboard) return IntPtr.Zero;
+            if (message != 0x031D || !listening || !Options.clipboard || Session.Suspended) return IntPtr.Zero;
+            if (ignoredClipboard.HasValue) {
+                var number = ScreenshotClipboard.GetClipboardSequenceNumber();
+                if (number == 0 || number == ignoredClipboard.Value) return IntPtr.Zero;
+                ignoredClipboard = null;
+            }
+            var session = Session.Token;
             try
             {
                 if (Options.excluded.Count > 0)
@@ -247,12 +273,12 @@ namespace OrbitRing
                     var bitmap = Clipboard.GetImage();
                     if (bitmap == null || 4L * bitmap.PixelWidth * bitmap.PixelHeight > 16 * 1024 * 1024) return IntPtr.Zero;
                     var copy = new WriteableBitmap(bitmap); copy.Freeze();
-                    Remember(clips, new Clip { image = copy }, 20, 48);
+                    if (!session.IsCancellationRequested) Remember(clips, new Clip { image = copy }, 20, 48);
                 }
                 else if (Clipboard.ContainsText())
                 {
                     string value = Clipboard.GetText();
-                    if (!string.IsNullOrWhiteSpace(value) && Encoding.UTF8.GetByteCount(value) <= 16384)
+                    if (!session.IsCancellationRequested && !string.IsNullOrWhiteSpace(value) && Encoding.UTF8.GetByteCount(value) <= 16384)
                         Remember(clips, new Clip { text = value }, 20, 48);
                 }
             }
@@ -261,7 +287,7 @@ namespace OrbitRing
         }
         internal static void RememberShot(BitmapSource bitmap)
         {
-            if (Options.shots) Remember(shots, new Clip { image = bitmap }, 6, 64);
+            if (Options.shots && !Session.Suspended) Remember(shots, new Clip { image = bitmap }, 6, 64);
         }
         private static void Remember(List<Clip> list, Clip entry, int limit, int mb)
         {

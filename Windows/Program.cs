@@ -212,7 +212,7 @@ namespace OrbitRing
             tray.DoubleClick += (s, e) => ShowEditor();
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
             monitor = new Monitor(settings, audio, () => studio.Busy || Snip.Active || DesktopTools.SearchActive, DispatchAction) {
-                Projects = projectWheel, ProjectFinished = DispatchProject
+                Projects = projectWheel, ProjectFinished = DispatchProject, SessionActivityChanged = sceneKeys.Refresh
             };
             studio.Timing = monitor.Timing;
             studio.StartProbe = () => diagnose.PerformClick();
@@ -244,7 +244,9 @@ namespace OrbitRing
 
         private void DispatchAction(Sector item, IntPtr original)
         {
+            var session = DesktopTools.Session.Token;
             Dispatcher.BeginInvoke(new Action(async () => {
+                if (session.IsCancellationRequested || studio.Exiting) return;
                 try {
                     if (item.kind == "search") OpenSearch(original, item.searchScope);
                     else if (item.kind == "layoutRef") DesktopLayouts.Run(item.target);
