@@ -91,7 +91,16 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         let ringPosition = CGPoint(x: center.x - rect.minX, y: rect.maxY - center.y)
         let stage = Stage(overlay: self, config: active, items: items,
                           preview: preview, quick: quick, point: ringPosition, bounds: rect.size, projectName: projectName)
-        window.contentView = NSHostingView(rootView: stage)
+        if timing.enabled && !preview {
+            let host = TimedStageHost(rootView: stage)
+            host.onFirstDraw = { [weak self, weak window] in
+                guard let self, let window, window === self.panel else { return }
+                self.timing.firstDraw()
+            }
+            window.contentView = host
+        } else {
+            window.contentView = NSHostingView(rootView: stage)
+        }
         window.setFrame(rect, display: false)
         panel = window
         if preview {
@@ -180,12 +189,6 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     func notice(_ message: String) { guide.notice(message) }
     func hideNotice() { guide.hide() }
 
-    func windowDidUpdate(_ notification: Notification) {
-        if timing.enabled, !isPreview, let window = notification.object as? NSWindow, window === panel, window.isVisible {
-            timing.updated()
-        }
-    }
-
     func windowDidResignKey(_ notification: Notification) {
         if isPreview { dismiss() }
     }
@@ -208,6 +211,19 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         if action != nil { audio.confirm() } else { audio.cancel() }
         if action != nil && !window.testing { timing.dispatch() }
         completion(action)
+    }
+}
+
+// AppKit may wait for another event before sending windowDidUpdate. Observe
+// the first drawing pass directly, without forcing a layout or display.
+private final class TimedStageHost: NSHostingView<Stage> {
+    var onFirstDraw: (() -> Void)?
+    override func viewWillDraw() {
+        if let callback = onFirstDraw, window?.isVisible == true {
+            onFirstDraw = nil
+            callback()
+        }
+        super.viewWillDraw()
     }
 }
 

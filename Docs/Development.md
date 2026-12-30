@@ -165,6 +165,8 @@ Windows 的核心测试与 Mac 的 WorkspaceTests 覆盖二级轮盘复制、独
 
 指向 master 的相关 PR 通过 macos.yml 复用 windows.yml，并行验证双端。在 GitHub Actions 中选择 **Test and package Vekori → Run workflow**，选定分支即可手动运行同一套检查。Windows 合入 master 后还会对相关路径独立执行检查。
 
+要单独测 Windows 桌面，在 **Windows desktop checks → Run workflow** 勾选 `measure_desktop`。它只在手动运行分支检查时生效。查看 **Measure desktop standby and wheel latency** 步骤，分别记录运行器上的待机占用和模拟长按结果。[测试条件与复测方法](Performance.md#真实划选和待机)
+
 手动运行时可勾选 Intel 选项，适合验证 x86_64 或 Apple 芯片运行器繁忙时使用。PR 和标签构建继续使用 `macos-latest`。在运行摘要中查看 macOS 手势回放结果，从 Artifacts 下载同一次运行的文件。对比性能时请核对报告中的处理器架构。
 
 | 产物 | 内容 |

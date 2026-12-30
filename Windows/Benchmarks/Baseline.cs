@@ -9,12 +9,17 @@ namespace OrbitRing
     // Dedicated executable: never load local settings or dispatch actions.
     internal sealed class Baseline : Application
     {
+        private bool measureStandby;
+
         [STAThread]
         public static int Main(string[] args)
         {
             if (args.Length == 1 && args[0] == "--trace") return TraceReplay.Run();
             if (args.Length == 1 && args[0] == "--ocr") return OcrProbe.Run();
-            var app = new Baseline { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var app = new Baseline {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown,
+                measureStandby = args.Length == 1 && args[0] == "--standby"
+            };
             return app.Run();
         }
 
@@ -59,6 +64,44 @@ namespace OrbitRing
             Report(name, samples);
         }
 
+        // Replay a held modifier at evenly spaced phases of an idle or active
+        // polling interval. The timer and WPF window are real, the press is not.
+        private static async Task Holds(Settings settings, CuePlayer audio, uint age)
+        {
+            var policy = new TriggerPolling(() => 0u);
+            int interval = policy.Interval(false, false, false, settings.delay, age);
+            var samples = new double[24];
+            for (int i = 0; i < samples.Length; i++) {
+                double phase = (double)i * interval / samples.Length;
+                var detected = new Stopwatch();
+                var timer = new DispatcherTimer();
+                var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var elapsed = new Stopwatch();
+                timer.Tick += (_, __) => {
+                    if (!detected.IsRunning) {
+                        if (elapsed.Elapsed.TotalMilliseconds < phase) return;
+                        detected.Start();
+                        Monitor.Schedule(timer, policy.Interval(false, true, false, settings.delay, age));
+                    } else if (detected.ElapsedMilliseconds >= settings.delay) {
+                        timer.Stop();
+                        ready.TrySetResult(true);
+                    }
+                };
+                elapsed.Start();
+                Monitor.Schedule(timer, interval);
+                try {
+                    if (await Task.WhenAny(ready.Task, Task.Delay(3000)) != ready.Task)
+                        throw new TimeoutException("Synthetic hold");
+                } finally { timer.Stop(); }
+                var popup = new Overlay(settings.Active.actions, settings, false, audio, _ => {});
+                await FirstFrame(popup);
+                samples[i] = elapsed.Elapsed.TotalMilliseconds - phase;
+                popup.Complete(false);
+                await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            }
+            Report($"synthetic_hold_{settings.delay}ms_poll_{interval}ms_to_content_ms", samples);
+        }
+
         protected override async void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
@@ -80,14 +123,19 @@ namespace OrbitRing
 
                     // Block every trigger before the monitor can install hooks or open a wheel.
                     using (var monitor = new Monitor(settings, audio, () => true, (_, __) => {})) {
-                        await Task.Delay(2000);
+                        await Task.Delay(measureStandby ? 5000 : 2000);
+                        process.Refresh();
+                        long initial = process.WorkingSet64;
                         var cpu = process.TotalProcessorTime;
                         var wall = Stopwatch.StartNew();
-                        await Task.Delay(15000);
+                        await Task.Delay(measureStandby ? 60000 : 15000);
+                        wall.Stop();
                         double used = (process.TotalProcessorTime - cpu).TotalSeconds / wall.Elapsed.TotalSeconds;
                         process.Refresh();
                         Console.WriteLine(FormattableString.Invariant(
                             $"idle_seconds={wall.Elapsed.TotalSeconds:F2} cpu_one_core_pct={100 * used:F3} working_set_mib={process.WorkingSet64 / 1048576.0:F2}"));
+                        if (measureStandby) Console.WriteLine(FormattableString.Invariant(
+                            $"start_working_set_mib={initial / 1048576.0:F2} end_private_mib={process.PrivateMemorySize64 / 1048576.0:F2}"));
                     }
 
                     var samples = new double[20];
@@ -104,6 +152,10 @@ namespace OrbitRing
                     Report("warm_overlay_ms", samples);
                     await Polling("synthetic_active_wait_ms", 0);
                     await Polling("synthetic_idle_wait_ms", 30000);
+                    if (measureStandby) {
+                        await Holds(settings, audio, 0);
+                        await Holds(settings, audio, 30000);
+                    }
                     editor.Exiting = true;
                     editor.Close();
                 }

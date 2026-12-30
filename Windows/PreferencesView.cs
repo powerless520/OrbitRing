@@ -25,11 +25,12 @@ namespace OrbitRing
 
         private string Diagnostics()
         {
+            var timing = Timing.Summary;
             return "Vekori · Windows " + Product.Version + " · 轮盘 v7 · 引擎 " + (RustCore.Enabled ? "Rust" : "C#") +
                 "\n" + (ListenerStatus?.Invoke() ?? "状态未知") + " · 触发键 " + TriggerBinding.Labels[model.trigger] +
                 " · 长按 " + model.delay + " ms · 边界保护 " + model.boundaryDegrees + "°" +
                 (Probing?.Invoke() == true ? "\n请在 12 秒内切到目标应用，单独按住触发键再松开。" : probeResult == "" ? "" : "\n" + probeResult) +
-                (practice.Total == 0 ? "" : "\n" + practice.Summary) + (Timing.Summary == "" ? "" : "\n" + Timing.Summary);
+                (practice.Total == 0 ? "" : "\n" + practice.Summary) + (timing == "" ? "" : "\n" + timing);
         }
 
         private void PracticeControls(StackPanel panel)
@@ -44,6 +45,7 @@ namespace OrbitRing
             var timing = new CheckBox { Content = "本次会话统计划选耗时", IsChecked = Timing.Enabled };
             timing.Click += (s, e) => Timing.Enabled = timing.IsChecked == true;
             panel.Children.Add(Gap(timing, 10));
+            panel.Children.Add(Gap(Body("唤起总耗时从检测到按下计到轮盘内容首次呈现，包含长按等待。未显示轮盘的快划不计入。"), 8));
             panel.Children.Add(Gap(Body(Diagnostics()), 8));
             panel.Children.Add(Gap(Line(Button(Probing?.Invoke() == true ? "取消试按" : "试按触发键", () => {
                 StartProbe?.Invoke(); Render();

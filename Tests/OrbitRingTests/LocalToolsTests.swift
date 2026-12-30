@@ -40,6 +40,49 @@ final class LocalToolsTests: XCTestCase {
         XCTAssertTrue(timing.summary.isEmpty)
     }
 
+    func testWakeLatencyPairsEachPressWithOnlyItsFirstDraw() {
+        var ms = 0.0
+        var reads = 0
+        let timing = GestureTiming { reads += 1; return ms }
+        timing.arm()
+        timing.trigger(direct: false)
+        timing.firstDraw()
+        XCTAssertEqual(reads, 0)
+
+        timing.enabled = true
+        // Both visible gestures take 270 ms. The slowest hold and the
+        // slowest drawing pass belong to different gestures.
+        for hold in [260.0, 240.0] {
+            let start = ms
+            timing.arm()
+            ms = start + hold
+            timing.trigger(direct: false)
+            ms = start + 270
+            timing.firstDraw()
+            ms += 120
+            timing.firstDraw()
+        }
+        timing.arm()
+        ms += 60
+        timing.trigger(direct: true)
+        timing.firstDraw()
+        XCTAssertTrue(timing.summary.contains("按下至触发 · 3 次"))
+        XCTAssertTrue(timing.summary.contains("触发至开始绘制 · 2 次 · P50 10.00 / P95 30.00"))
+        XCTAssertTrue(timing.summary.contains("唤起总耗时（含长按） · 2 次 · P50 270.00 / P95 270.00"))
+
+        timing.arm()
+        timing.trigger(direct: false)
+        timing.clear()
+        timing.firstDraw()
+        XCTAssertTrue(timing.summary.isEmpty)
+        timing.arm()
+        timing.enabled = false
+        timing.enabled = true
+        timing.trigger(direct: false)
+        timing.firstDraw()
+        XCTAssertTrue(timing.summary.isEmpty)
+    }
+
     func testBoundaryPractice() throws {
         for n in 3...8 {
             for i in 0..<n {

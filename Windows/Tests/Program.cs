@@ -173,6 +173,43 @@ internal static class Tests
         Check(timing.Summary.Contains("256 次 · P50 172.00 / P95 288.00"), "Timing percentiles");
         timing.Clear();
         Check(timing.Summary == "", "Clear timing");
+        double now = 0;
+        int reads = 0;
+        timing = new GestureTiming(() => { reads++; return now; });
+        timing.Arm();
+        timing.Trigger(false);
+        timing.Rendered();
+        Check(reads == 0, "disabled diagnostics never read the clock");
+        timing.Enabled = true;
+        foreach (int hold in new[] { 260, 240 }) {
+            double start = now;
+            timing.Arm();
+            now = start + hold;
+            timing.Trigger(false);
+            now = start + 270;
+            timing.Rendered();
+            now += 120;
+            timing.Rendered();
+        }
+        timing.Arm();
+        now += 60;
+        timing.Trigger(true);
+        timing.Rendered();
+        Check(timing.Summary.Contains("按下至触发 · 3 次") &&
+            timing.Summary.Contains("触发至内容呈现 · 2 次 · P50 10.00 / P95 30.00") &&
+            timing.Summary.Contains("唤起总耗时（含长按） · 2 次 · P50 270.00 / P95 270.00"),
+            "pair each visible press with first render, excluding direct flicks and repeated notifications");
+        timing.Arm();
+        timing.Trigger(false);
+        timing.Clear();
+        timing.Rendered();
+        Check(timing.Summary == "", "a late render cannot undo clear");
+        timing.Arm();
+        timing.Enabled = false;
+        timing.Enabled = true;
+        timing.Trigger(false);
+        timing.Rendered();
+        Check(timing.Summary == "", "toggling timing drops pending attempts");
         var practice = new GesturePractice();
         practice.Record(true, 3); practice.Record(false, 1); practice.Record(false, 5);
         Check(practice.Saved.SequenceEqual(new[] {0,1,1,2}) && practice.Lost.SequenceEqual(new[] {0,0,1,1}), "Guard comparison");

@@ -194,7 +194,7 @@ The SwiftUI/AppKit and WPF interfaces stay native. The optional Rust engine shar
 
 - If you copy something else while selecting a region, both platforms keep it until you click **复制图片**. Mac builds thumbnails in the background and keeps the full image for copying and recognition.
 - Press Escape to cancel recognition. Sleep cancels pending captures and recognition while preserving text you’re already editing.
-- Try your trigger without running an action. This build also reduces [idle polling and redundant saves](#background-activity-and-autosave).
+- Try your trigger without running an action. Turn on session timing in **偏好设置 → 触发与手势 → 本机诊断** to see how long the wheel takes to appear, including the hold. Mac measures up to the first drawing pass and Windows up to the first WPF content render. This build also reduces [idle polling and redundant saves](#background-activity-and-autosave).
 
 For macOS, install Xcode or the command line tools with Swift 5.9 or later. System translation requires a Swift 6 toolchain with the Translation framework.
 

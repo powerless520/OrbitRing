@@ -696,7 +696,7 @@ namespace OrbitRing
 
         private async void ReleaseFlick(Point p)
         {
-            if (Timing.Enabled) Timing.Add(0, watch.Elapsed.TotalMilliseconds);
+            Timing.Trigger(direct: true);
             // No transient window, animation or hover sound when release beats the next draw.
             var aim = new Aim();
             var profile = heldProfile;
@@ -742,6 +742,7 @@ namespace OrbitRing
             }
             if (held && interrupted && down && overlay == null && keyHook == IntPtr.Zero && mouseHook == IntPtr.Zero) return;
             if (down && !held) {
+                Timing.Arm();
                 held = true; gesture++;
                 fast = settings.quickFlick;
                 Refresh();
@@ -791,8 +792,7 @@ namespace OrbitRing
                 return;
             }
             var front = foreground;
-            var renderTime = Timing.Enabled ? Stopwatch.StartNew() : null;
-            if (renderTime != null) Timing.Add(0, watch.Elapsed.TotalMilliseconds);
+            Timing.Trigger(direct: false);
             var text = SelectedText;
             selectionRead = null;
             overlay = new Overlay(text != null ? DesktopTools.TextWheel() : heldProfile.actions, settings, false, audio, item => {
@@ -802,11 +802,8 @@ namespace OrbitRing
                 else if (project != null) ProjectFinished(project, item, front);
                 else finished(item, front);
             }, flick ? (Point?)origin : null, front, text != null ? "划词工具" : project?.Project.Name);
-            if (renderTime != null) overlay.ContentRendered += (senderWindow, argsWindow) => {
-                if (ReferenceEquals(senderWindow, overlay) && renderTime.IsRunning) {
-                    renderTime.Stop();
-                    Timing.Add(1, renderTime.Elapsed.TotalMilliseconds);
-                }
+            if (Timing.Enabled) overlay.ContentRendered += (senderWindow, argsWindow) => {
+                if (ReferenceEquals(senderWindow, overlay)) Timing.Rendered();
             };
             overlay.Show();
         }

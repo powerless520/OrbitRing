@@ -289,6 +289,10 @@ struct PreferencesEditor: View {
             }
             card("本机诊断") {
                 SettingsToggle("本次会话统计划选耗时", isOn: $model.timingEnabled)
+                if model.timingEnabled {
+                    Text("唤起总耗时从检测到按下计到轮盘开始绘制，包含长按等待。未显示轮盘的快划不计入。")
+                        .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                }
                 Text(model.diagnosticReport).font(.callout).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Button(model.diagnosing ? "取消试按" : "试按触发键") { model.diagnoseTrigger() }

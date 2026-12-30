@@ -35,21 +35,30 @@ struct GesturePractice: Equatable {
 /// Optional session-only timing. Points and event contents never enter the sample buffers.
 final class GestureTiming {
     var enabled = false { didSet { armed = nil; showing = nil; released = nil } }
-    private var armed: Double?, showing: Double?, released: Double?
-    private var samples = [[Double]](repeating: [], count: 3)
-    private var now: Double { ProcessInfo.processInfo.systemUptime * 1000 }
+    private var armed: Double?, released: Double?
+    private var showing: (press: Double, trigger: Double)?
+    private var samples = [[Double]](repeating: [], count: 4)
+    private let clock: () -> Double
+    init(clock: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime * 1000 }) {
+        self.clock = clock
+    }
+    private var now: Double { clock() }
     func arm() { if enabled { armed = now; showing = nil; released = nil } }
     func trigger(direct: Bool) {
         guard enabled, let start = armed else { return }
         let time = now
         armed = nil
         add(0, time - start)
-        if direct { released = time } else { showing = time }
+        if direct { released = time } else { showing = (start, time) }
     }
-    func updated() {
+    func firstDraw() {
         guard enabled, let start = showing else { return }
         showing = nil
-        add(1, now - start)
+        let end = now
+        add(1, end - start.trigger)
+        // A direct flick has no window. Pair the endpoints of each visible
+        // gesture before calculating percentiles, even when samples roll over.
+        add(3, end - start.press)
     }
     func release() { if enabled { released = now } }
     func dispatch() {
@@ -59,7 +68,7 @@ final class GestureTiming {
     }
     func clear() {
         armed = nil; showing = nil; released = nil
-        samples = [[Double]](repeating: [], count: 3)
+        for i in samples.indices { samples[i].removeAll() }
     }
     func add(_ stage: Int, _ ms: Double) {
         guard enabled, ms >= 0, ms.isFinite else { return }
@@ -67,7 +76,7 @@ final class GestureTiming {
         samples[stage].append(ms)
     }
     var summary: String {
-        ["按下至触发", "触发至首次窗口更新", "松键至动作回调"].enumerated().compactMap { i, label in
+        ["按下至触发", "触发至开始绘制", "松键至动作回调", "唤起总耗时（含长按）"].enumerated().compactMap { i, label in
             let values = samples[i].sorted()
             guard !values.isEmpty else { return nil }
             func percentile(_ p: Int) -> String {
