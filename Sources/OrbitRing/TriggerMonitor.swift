@@ -285,6 +285,7 @@ final class TriggerMonitor: NSObject {
     private var suspension = WorkspaceSuspension()
     var suspended: Bool { suspension.active }
     var diameter: CGFloat = 330
+    var willArm: (() -> Void)?
     var onArm: (NSRunningApplication?) -> Void = { _ in }
     var layoutDiameter: (String?) -> CGFloat? = { _ in 330 }
     private var wheelSpan: CGFloat = 330
@@ -527,6 +528,8 @@ final class TriggerMonitor: NSObject {
         flick = nil
         switch effect {
         case .arm:
+            // Include cancellation and frontmost-app lookup in opt-in timing.
+            willArm?()
             interruptDelivery()
             let app = NSWorkspace.shared.frontmostApplication
             onArm(app)

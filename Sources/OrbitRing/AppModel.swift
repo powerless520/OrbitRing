@@ -109,6 +109,7 @@ final class AppModel: ObservableObject {
     let tools: Toolbox
     let projectWheel: ProjectWheelSelection
     var showTool: ((ToolSection) -> Void)?
+    var discardClosedStudio: (() -> Void)?
     var revealScenes: (() -> Void)?
     var showTextPanel: ((TextRequest) -> Void)?
 
@@ -178,6 +179,8 @@ final class AppModel: ObservableObject {
         monitor.contextChanged = { [weak self] in
             guard let self else { return }
             if monitor.suspended {
+                discardClosedStudio?()
+                overlay.discardRecentPanel()
                 runner.cancelCapture()
                 screenshotPreview.interruptPending()
                 if persists { LayoutLibrary.shared.cancel() }
@@ -186,7 +189,6 @@ final class AppModel: ObservableObject {
         }
         monitor.onArm = { [weak self] app in
             guard let self else { return }
-            overlay.timing.arm()
             projectWheel.arm(app, config: config)
         }
         monitor.layoutDiameter = { [weak self] bundle in
@@ -216,6 +218,7 @@ final class AppModel: ObservableObject {
     }
 
     func stop() {
+        discardClosedStudio?()
         runner.cancelCapture()
         screenshotPreview.interruptPending()
         sceneShortcuts?.stop()
@@ -225,6 +228,7 @@ final class AppModel: ObservableObject {
         browserTask?.cancel()
         sender.cancel()
         overlay.dismiss()
+        overlay.discardRecentPanel()
         fileDropWheel.dismiss()
         if persists { LayoutLibrary.shared.stop(); ProjectWindows.shared.clear() }
         monitor.stop()
@@ -252,7 +256,10 @@ final class AppModel: ObservableObject {
 
     @Published var practice = GesturePractice()
     @Published var timingEnabled = false {
-        didSet { overlay.timing.enabled = timingEnabled }
+        didSet {
+            overlay.timing.enabled = timingEnabled
+            monitor.willArm = timingEnabled ? overlay.timing.arm : nil
+        }
     }
     func clearDiagnostics() {
         practice = GesturePractice()
@@ -474,6 +481,12 @@ final class AppModel: ObservableObject {
 
     var canOpenSettings: Bool {
         !showsAccess && !localInputActive && !overlay.isPreview && drop == nil
+    }
+
+    var canReuseStudio: Bool {
+        page == .wheel && canOpenSettings && !monitor.suspended && !diagnosing &&
+        !showsSounds && !showsPlugins && pendingImport == nil && sceneDraft == nil &&
+        !canUndoEdit && !canRedoEdit && !settingsSaveFailed
     }
 
     func openSettings(_ section: SettingsCategory? = nil) {

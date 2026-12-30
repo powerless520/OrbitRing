@@ -49,7 +49,9 @@ final class StudioControlsTests: XCTestCase {
     func testToolsDoNotMoveTheToolbarOrCrowdTheStatusButton() throws {
         _ = NSApplication.shared
         let model = AppModel(config: Configuration(), persists: false)
-        let window = NSWindow(contentRect: NSRect(x: -25000, y: 0, width: 980, height: 650),
+        // Layout works without ordering the window on screen. Keep its
+        // coordinates inside the range supported by the window server.
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 650),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.contentView = nil; window.close() }
@@ -71,6 +73,7 @@ final class StudioControlsTests: XCTestCase {
             window.setContentSize(size)
             window.contentView = host
             window.display()
+            XCTAssertFalse(window.isVisible)
             host.layoutSubtreeIfNeeded()
             let tabs = try XCTUnwrap(findTabs(host))
             let frame = host.convert(tabs.bounds, from: tabs)

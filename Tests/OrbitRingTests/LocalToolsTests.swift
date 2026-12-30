@@ -46,6 +46,8 @@ final class LocalToolsTests: XCTestCase {
         let timing = GestureTiming { reads += 1; return ms }
         timing.arm()
         timing.trigger(direct: false)
+        XCTAssertEqual(timing.creatingPanel { 7 }, 7)
+        timing.orderingPanel {}
         timing.firstDraw()
         XCTAssertEqual(reads, 0)
 
@@ -79,6 +81,52 @@ final class LocalToolsTests: XCTestCase {
         timing.enabled = false
         timing.enabled = true
         timing.trigger(direct: false)
+        timing.firstDraw()
+        XCTAssertTrue(timing.summary.isEmpty)
+    }
+
+    func testSlowestWakeUsesOnePresentationAndRollsOffAfter256Draws() {
+        var ms = 0.0
+        let timing = GestureTiming { ms }
+        timing.enabled = true
+        func wake(_ hold: Double, create: Double? = nil, order: Double) {
+            timing.arm()
+            ms += hold
+            timing.trigger(direct: false)
+            if let create { timing.creatingPanel { ms += create } }
+            timing.orderingPanel { ms += order }
+            ms += 4
+            timing.firstDraw()
+            timing.firstDraw()
+        }
+        wake(262, create: 53, order: 2)
+        wake(265, order: 20)
+        XCTAssertTrue(timing.summary.contains("最慢唤起 321.00 ms · 触发前 262.00 ms · 建窗 53.00 ms · 显示调用 2.00 ms"))
+        for _ in 0..<254 { wake(260, order: 1) }
+        XCTAssertTrue(timing.summary.contains("最慢唤起 321.00 ms"))
+        wake(260, order: 1)
+        XCTAssertTrue(timing.summary.contains("最慢唤起 289.00 ms · 触发前 265.00 ms · 复用空面板 · 显示调用 20.00 ms"))
+        timing.clear()
+        XCTAssertTrue(timing.summary.isEmpty)
+    }
+
+    func testDrawingInsideWindowOrderingAndCancelledAttempt() {
+        var ms = 0.0
+        let timing = GestureTiming { ms }
+        timing.enabled = true
+        timing.arm()
+        ms = 200
+        timing.trigger(direct: false)
+        timing.orderingPanel {
+            ms += 6
+            timing.firstDraw()
+            ms += 40
+        }
+        XCTAssertTrue(timing.summary.contains("最慢唤起 206.00 ms · 触发前 200.00 ms · 复用空面板 · 显示调用 6.00 ms"))
+        timing.arm()
+        ms += 300
+        timing.trigger(direct: false)
+        timing.orderingPanel { timing.clear() }
         timing.firstDraw()
         XCTAssertTrue(timing.summary.isEmpty)
     }
