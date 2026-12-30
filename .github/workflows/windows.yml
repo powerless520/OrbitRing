@@ -35,6 +35,9 @@ jobs:
       - name: Build isolated performance harness
         if: github.ref_type != 'tag'
         run: dotnet build Windows/Benchmarks/Baseline.csproj -c Release
+      - name: Check Windows OCR on generated text
+        if: github.ref_type != 'tag'
+        run: ./Windows/Benchmarks/bin/Release/net48/Baseline.exe --ocr
       - name: Launch and render using demo data
         shell: pwsh
         run: |

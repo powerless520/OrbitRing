@@ -13,6 +13,7 @@ namespace OrbitRing
         public static int Main(string[] args)
         {
             if (args.Length == 1 && args[0] == "--trace") return TraceReplay.Run();
+            if (args.Length == 1 && args[0] == "--ocr") return OcrProbe.Run();
             var app = new Baseline { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             return app.Run();
         }

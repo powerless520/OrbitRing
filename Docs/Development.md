@@ -22,6 +22,17 @@ if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0 -or !(Test-Path windows-preview
 }
 ```
 
+### Windows 本机截图识字
+
+在 Windows 10 或 11 上可单独运行[识字检查](../Windows/Benchmarks/OcrProbe.cs)。它只使用内存中的数字图片，复用客户端的识字路径，不采集桌面或读写系统剪贴板。该入口只编入测试程序。
+
+```powershell
+dotnet build Windows/Benchmarks/Baseline.csproj -c Release
+./Windows/Benchmarks/bin/Release/net48/Baseline.exe --ocr
+```
+
+非标签构建会检查预先取消和超大图片拒绝。有匹配的系统语言包时，再核对九个数字的识别结果。没有匹配语言包时日志会明确标记跳过，不能据此判定实际识字通过。真实中文、代码标点和多屏框选需另做实机验证。
+
 ## macOS
 
 准备支持 macOS 14 目标的 Xcode 工具链，完整功能需要 Swift 6。探针编译两套静态库和调用端，检查通用二进制并运行本机架构。
