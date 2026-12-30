@@ -72,6 +72,14 @@ final class AppModel: ObservableObject {
     @Published var selectedScene: UUID?
     @Published private(set) var unavailableShortcuts: Set<Int> = []
     private var sceneShortcuts: SceneShortcuts?
+    @Published var captureShortcut: KeyChord? {
+        didSet {
+            if persists {
+                UserDefaults.standard.set(captureShortcut.flatMap { try? JSONEncoder().encode($0) }, forKey: CaptureOptions.shortcut)
+            }
+            refreshSceneShortcuts()
+        }
+    }
     private static let searchKey = "orbit.search.hotkey"
     @Published var searchShortcut = false {
         didSet {
@@ -120,6 +128,10 @@ final class AppModel: ObservableObject {
         self.tools = Toolbox(defaults: persists ? .standard : nil)
         self.audio = RingAudio(loadFiles: persists)
         self.searchShortcut = persists && UserDefaults.standard.bool(forKey: Self.searchKey)
+        if persists, let data = UserDefaults.standard.data(forKey: CaptureOptions.shortcut),
+           let chord = try? JSONDecoder().decode(KeyChord.self, from: data), chord.isValid {
+            self.captureShortcut = chord
+        }
         self.editingID = config.defaultID
         self.config = config
         screenshotPreview.translate = { [weak self] text in
@@ -136,7 +148,13 @@ final class AppModel: ObservableObject {
         let shortcuts = SceneShortcuts()
         shortcuts.fire = { [weak self] number in
             guard let self else { return }
-            if number == SceneShortcuts.searchID {
+            guard !FrozenCapture.active else { return }
+            if number == SceneShortcuts.captureID {
+                guard captureShortcut != nil, monitor.isEnabled, canOpenSearch,
+                      config.profile(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) != nil else { return }
+                monitor.cancel()
+                run(RingAction(kind: .captureClipboard))
+            } else if number == SceneShortcuts.searchID {
                 if searchShortcut && monitor.isEnabled && config.profile(for: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) != nil {
                     showSearch?(.all)
                 }
@@ -145,7 +163,7 @@ final class AppModel: ObservableObject {
         sceneShortcuts = shortcuts
         tools.start()
         monitor.fileDragRequested = { [weak self] in
-            guard let self, finderDragEnabled,
+            guard !FrozenCapture.active, let self, finderDragEnabled,
                   let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == "com.apple.finder" else { return }
             let pid = app.processIdentifier
             fileDropWheel.present(config: config, app: app) { [weak self] command, files in
@@ -169,7 +187,7 @@ final class AppModel: ObservableObject {
             projectWheel.arm(app, config: config)
         }
         monitor.layoutDiameter = { [weak self] bundle in
-            guard let self, let profile = config.profile(for: bundle) else { return nil }
+            guard !FrozenCapture.active, let self, let profile = config.profile(for: bundle) else { return nil }
             if projectWheel.active(in: config, bundle: bundle) != nil { return config.size }
             return WheelGesture.diameter(config.size, items: profile.actions, expandBuiltInMenus: true)
         }
@@ -294,9 +312,11 @@ final class AppModel: ObservableObject {
     private func refreshSceneShortcuts() {
         if fileDropWheel.presented && !finderDragEnabled { fileDropWheel.dismiss() }
         guard let sceneShortcuts else { return }
+        sceneShortcuts.captureChord = captureShortcut
         var wanted = Set<Int>()
         if monitor.isEnabled && !monitor.suspended && !monitor.diagnosing {
             wanted = Set(config.scenes.compactMap(\.shortcut).filter { (1...9).contains($0) })
+            if captureShortcut != nil { wanted.insert(SceneShortcuts.captureID) }
             if searchShortcut { wanted.insert(SceneShortcuts.searchID) }
         }
         if !wanted.isEmpty && !config.rules.isEmpty &&
@@ -728,8 +748,14 @@ final class AppModel: ObservableObject {
         // Clear the last banner before a repeated capture, including quick flicks.
         let isCapture = action.kind == .screenshot || action.kind == .captureClipboard
         if isCapture {
+            guard !FrozenCapture.active else { return }
             screenshotPreview.dismiss()
             overlay.hideNotice()
+            let delay = UserDefaults.standard.integer(forKey: CaptureOptions.delay)
+            if action.captureCommand != .recent, !UserDefaults.standard.bool(forKey: CaptureOptions.system),
+               delay > 0, CaptureOptions.delays.contains(delay) {
+                overlay.notice("\(delay) 秒后冻结画面，按 Esc 取消")
+            }
         }
         let start: () -> Void = { [weak self] in
             self?.runner.run(action, fromFinder: fromFinder, onCapture: { [weak self] result in

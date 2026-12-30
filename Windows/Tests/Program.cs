@@ -302,6 +302,21 @@ internal static class Tests
 
     private static void CheckWindowsParity()
     {
+        Check(CaptureGeometry.Region(25, 10, 125, 70, 1280, 720, 1920, 1080).SequenceEqual(new[] { 37, 15, 151, 90 }),
+            "frozen selection at 150% DPI");
+        Check(CaptureGeometry.Region(-8, 10, 120, 150, 100, 100, 200, 200).SequenceEqual(new[] { 0, 20, 200, 180 }),
+            "capture clips to starting display");
+        Check(CaptureGeometry.Region(0, 0, 1, 2, 100, 100, 200, 200) == null, "tiny selection is cancelled");
+        var legacy = Json.Read<ToolOptions>(Encoding.UTF8.GetBytes("{}"), Settings.MaxBytes);
+        legacy.Normalize();
+        Check(!legacy.captureSingle && !legacy.captureCursor && legacy.captureDelay == 0 && legacy.captureKey == null,
+            "legacy capture defaults");
+        legacy.captureDelay = 5; legacy.captureKey = "^+s"; legacy.captureSingle = true; legacy.captureCursor = true;
+        var capturePrefs = Json.Read<ToolOptions>(Json.Write(legacy.Snapshot()), Settings.MaxBytes);
+        capturePrefs.Normalize();
+        Check(capturePrefs.captureSingle && capturePrefs.captureCursor && capturePrefs.captureDelay == 5 && capturePrefs.captureKey == "^+s", "local capture preferences");
+        capturePrefs.captureDelay = -1; capturePrefs.captureKey = "s"; capturePrefs.Normalize();
+        Check(capturePrefs.captureDelay == 0 && capturePrefs.captureKey == null, "invalid screenshot settings");
         var options = new ToolOptions { previewSeconds = 0 };
         options.Normalize();
         Check(options.previewSeconds == 8 && !options.textSelection, "legacy tool defaults");

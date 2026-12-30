@@ -13,6 +13,10 @@ namespace OrbitRing
         [DataMember(EmitDefaultValue = false)] public string colorFormat;
         internal string DefaultColor => ColorTools.Formats.Contains(colorFormat) ? colorFormat : rgb ? "RGB" : "HEX";
         [DataMember(EmitDefaultValue = false)] public bool noWindowPreview;
+        [DataMember(EmitDefaultValue = false)] public bool captureSingle, captureCursor;
+        [DataMember(EmitDefaultValue = false)] public int captureDelay;
+        [DataMember(EmitDefaultValue = false)] public string captureKey;
+        internal static readonly int[] CaptureDelays = { 0, 3, 5, 10 };
         internal static readonly int[] PreviewTimes = { 4, 8, 15, 30 };
         [DataMember(EmitDefaultValue = false)] public int previewSeconds = 8;
         [DataMember(EmitDefaultValue = false)] public bool textSelection = false;
@@ -30,6 +34,8 @@ namespace OrbitRing
         }
         internal void Normalize()
         {
+            if (!CaptureDelays.Contains(captureDelay)) captureDelay = 0;
+            if (!Chord.Valid(captureKey) || captureKey == "%{ENTER}") captureKey = null;
             if (!PreviewTimes.Contains(previewSeconds)) previewSeconds = 8;
             if (!clipboard) images = false;
             excluded = excluded ?? new List<string>();
@@ -38,6 +44,21 @@ namespace OrbitRing
             shortcuts = shortcuts.Where(kv => LocalApp.Canonical(kv.Key) != null && kv.Value != null)
                 .ToDictionary(kv => kv.Key, kv => kv.Value.Where(x => !string.IsNullOrEmpty(x)).Take(3).ToArray());
             editor = LocalApp.Canonical(editor);
+        }
+    }
+
+    internal static class CaptureGeometry
+    {
+        // WPF local coordinates are logical units. Use the actual captured dimensions per display.
+        internal static int[] Region(double left, double top, double right, double bottom,
+                                     double width, double height, int pixelsX, int pixelsY)
+        {
+            if (width <= 0 || height <= 0 || left >= right || top >= bottom) return null;
+            int x = Math.Max(0, (int)Math.Floor(left * pixelsX / width));
+            int y = Math.Max(0, (int)Math.Floor(top * pixelsY / height));
+            int w = Math.Min(pixelsX, (int)Math.Ceiling(right * pixelsX / width)) - x;
+            int h = Math.Min(pixelsY, (int)Math.Ceiling(bottom * pixelsY / height)) - y;
+            return w >= 3 && h >= 3 ? new[] { x, y, w, h } : null;
         }
     }
 

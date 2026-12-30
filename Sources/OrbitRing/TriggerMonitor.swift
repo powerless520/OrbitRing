@@ -434,6 +434,7 @@ final class TriggerMonitor: NSObject {
             observeProbe(type, event: event)
             return false
         }
+        if FrozenCapture.active { return false }
         if type == .flagsChanged, event.flags.modifiers == .maskAlternate, NSEvent.pressedMouseButtons == 1 {
             DispatchQueue.main.async { [weak self] in self?.fileDragRequested() }
         }

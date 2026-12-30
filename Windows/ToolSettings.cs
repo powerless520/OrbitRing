@@ -145,13 +145,24 @@ namespace OrbitRing
                 Row(Btn("剪贴板历史", () => ShowHistory(false)), Btn("清空内存记录", ResetHistory));
             }
             if (section == null || section == "截图与贴图") {
+                Heading("冻结画面后框选");
+                Toggle("冻结所有显示器", !Options.captureSingle, x => Options.captureSingle = !x);
+                Toggle("包含鼠标指针", Options.captureCursor, x => Options.captureCursor = x);
+                var delay = new ComboBox { ItemsSource = ToolOptions.CaptureDelays, SelectedItem = Options.captureDelay,
+                    Margin = new Thickness(6), Width = 70 };
+                delay.SelectionChanged += (s, e) => { Options.captureDelay = (int)delay.SelectedItem; Save(); };
+                Row(new TextBlock { Text = "延时秒数（0 为立即）", VerticalAlignment = VerticalAlignment.Center }, delay);
+                var key = new ChordBox(Options.captureKey, value => { Options.captureKey = value; Save(); });
+                Row(new TextBlock { Text = "截图到剪贴板", VerticalAlignment = VerticalAlignment.Center }, key,
+                    Btn("清除", () => { Options.captureKey = null; key.Clear(); Save(); }));
+                body.Children.Add(new TextBlock { Text = "在框内按 Ctrl 或 Alt 加字母或数字录制。截图时按 Esc 取消。" });
                 Heading("截图与标注");
                 var duration = new ComboBox { ItemsSource = ToolOptions.PreviewTimes, SelectedItem = Options.previewSeconds,
                     Margin = new Thickness(6), Width = 70 };
                 duration.SelectionChanged += (s, e) => { Options.previewSeconds = (int)duration.SelectedItem; Save(); };
                 Row(new TextBlock { Text = "截图预览停留时间（秒）", VerticalAlignment = VerticalAlignment.Center }, duration);
                 Toggle("记录最近截图（仅内存，最多 6 张，合计 64 MiB）", Options.shots, x => { Options.shots = x; history?.Close(); });
-                Row(Btn("最近截图", () => ShowHistory(true)), Btn("直接标注", () => new Snip("edit").Show()), Btn("屏幕取色 HEX", () => PickColor("HEX")), Btn("取色 RGB", () => PickColor("RGB")));
+                Row(Btn("最近截图", () => ShowHistory(true)), Btn("直接标注", () => Snip.Begin("edit")), Btn("屏幕取色 HEX", () => PickColor("HEX")), Btn("取色 RGB", () => PickColor("RGB")));
             }
             if (section == null || section == "文件与资源管理器") {
                 Heading(section == null ? "资源管理器与应用 · 可拖入文件或目录收藏" : "资源管理器与应用");

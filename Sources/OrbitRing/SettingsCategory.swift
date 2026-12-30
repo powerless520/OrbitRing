@@ -54,7 +54,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .rules: return "绑定 方案 停用 前台 专属快捷键 应用专属快捷操作 应用操作 app rules"
         case .windows: return "组合布局 项目工作区 项目窗口 返回编辑器 返回终端 补开 窗口标题 检查匹配 自动排窗 还原整组 1/3 2/3 分屏 左半屏 右半屏 上半屏 下半屏 划选时预览窗口位置 最小化 置顶 取消置顶 居中 下一屏 显示器 还原 辅助功能 window"
         case .textTools: return "翻译 搜索 大写 小写 大小写 json 时间戳 辅助功能 selection"
-        case .screenshots: return "预览 时长 相机 截屏 识字 ocr 翻译 保存 马赛克 框选 屏幕录制 历史 消失 缩略图停留时间 保留最近截图 screenshot"
+        case .screenshots: return "预览 时长 相机 截屏 识字 ocr 翻译 保存 马赛克 框选 屏幕录制 历史 消失 缩略图停留时间 保留最近截图 冻结 快照 延时 指针 截图快捷键 screenshot"
         case .clipboard: return "剪切板 记录剪贴板历史 排除应用 图片 复制 粘贴 文字 置顶 取色 默认取色格式 最近颜色 hex rgb hsl clipboard paste"
         case .files: return "默认终端 工作目录 跟随访达当前目录 打开主目录 文件夹 拖动 文件拖拽轮盘 访达选中项菜单 授权 自动化 finder terminal ghostty iterm vscode"
         case .plugins: return "导入链接 预览 链接 撤销 自动化 plugin workflow scene"

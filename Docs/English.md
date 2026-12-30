@@ -41,7 +41,7 @@ On Windows 10 or 11, extract the entire ZIP into a writable folder. Keep `Vekori
 
 1. Try the Mac first-run practice screen or click **试用轮盘** (Try the wheel) in the editor. Practice never runs the selected action.
 2. Switch to another app and hold the trigger for about 220 ms. Aim at the upper-right camera, release and drag to select a region.
-3. Press ⌘V or Ctrl+V to paste the screenshot. On Windows, select a region on the display containing the pointer. To cancel a gesture, return to the center or press <kbd>Esc</kbd>.
+3. Press ⌘V or Ctrl+V to paste the screenshot. Both platforms freeze the displays before selection. Drag on one display and release to crop that frame. Press Esc to cancel. Under **截图与贴图** you can limit capture to the pointer’s display, include the pointer, set a 3, 5 or 10 second delay, or record a capture shortcut. On Mac, choose **系统截图** for the system window picker. To cancel a gesture, return to the center or press <kbd>Esc</kbd>.
 
 | ↖ Window controls | ↑ Terminal | ↗ Screenshot |
 | :---: | :---: | :---: |

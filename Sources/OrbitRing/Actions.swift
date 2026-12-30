@@ -462,6 +462,17 @@ final class ActionRunner {
             onError("请在「系统设置 → 隐私与安全性 → 屏幕与系统录音」允许 Vekori 录制屏幕，再重新打开应用。")
             return
         }
+        if !UserDefaults.standard.bool(forKey: CaptureOptions.system) {
+            let previous = NSPasteboard.general.changeCount
+            FrozenCapture.begin { image, message in
+                guard let image else { notify(.notice(message ?? "截图已取消")); return }
+                Task {
+                    let result = await Self.frozenResult(image, command: command, previousChange: previous, board: .general)
+                    notify(result)
+                }
+            }
+            return
+        }
         // Use the captured PNG for both outputs without reading other apps' clipboard data.
         let temporary: URL?
         let destination: URL
@@ -527,6 +538,29 @@ final class ActionRunner {
         }
         let copied = CaptureFeedback.copyPNG(data, board: board)
         return .preview(image, copied ? "已复制到剪贴板" : "复制失败，点图重试", copied)
+    }
+
+    static func frozenResult(_ image: CGImage, command: CaptureCommand?, previousChange: Int,
+                             board: NSPasteboard) async -> CaptureFeedback {
+        if let command, command != .copy { return .process(image, command) }
+        if command == .copy {
+            guard board.changeCount == previousChange else {
+                return .preview(image, "剪贴板已更新，点图手动复制", false)
+            }
+            let copied = await CaptureFeedback.copyImage(image, board: board)
+            return .preview(image, copied ? "已复制到剪贴板" : "复制失败，点图重试", copied)
+        }
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                let timestamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true)
+                    .timeSeparator(.omitted))
+                let url = URL.desktopDirectory.appendingPathComponent("截图 \(timestamp).png")
+                try CaptureFeedback.encodePNG(image).write(to: url, options: .withoutOverwriting)
+            }.value
+            return .preview(image, "已保存到桌面", true)
+        } catch {
+            return .preview(image, "保存失败，点图另存为", false)
+        }
     }
 
     private func launch(_ executable: String, arguments: [String], onError: @escaping (String) -> Void,

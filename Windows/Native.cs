@@ -202,7 +202,7 @@ namespace OrbitRing
                 ? Browser.Resolve(Browsers(), sector.browserID) : null;
             switch (sector.kind) {
                 case "screenshot": case "captureClipboard":
-                    new Snip(sector.kind == "captureClipboard").Show(); return true;
+                    Snip.Begin(sector.kind == "captureClipboard" ? "copy" : "desktop"); return true;
                 case "folder":
                     return await OpenFolder(value, token, passive);
                 case "terminal":

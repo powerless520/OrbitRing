@@ -560,6 +560,10 @@ namespace OrbitRing
             });
             if (!image.IsFrozen || image.PixelWidth != 3 || image.PixelHeight != 2)
                 throw new InvalidDataException("Invalid screenshot snapshot");
+            var crop = await Task.Run(() => Snip.Crop(image, new Int32Rect(1, 0, 2, 2)));
+            var cropped = CaptureUI.OcrPixels(crop);
+            if (!crop.IsFrozen || crop.PixelWidth != 2 || crop.PixelHeight != 2 || cropped[12] != 255 || cropped[2] != 0)
+                throw new InvalidDataException("Frozen selection retained out-of-region pixels or changed pixel order");
             var converted = new FormatConvertedBitmap(image, PixelFormats.Bgr24, null, 0);
             converted.Freeze();
             var pixels = await Task.Run(() => CaptureUI.OcrPixels(converted));

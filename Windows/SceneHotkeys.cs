@@ -46,6 +46,8 @@ namespace OrbitRing
             return true;
         }
 
+        private const int CaptureId = BaseId + 21;
+        private string captureKey;
         private const int SearchId = BaseId + 20;
         internal Action<IntPtr> Search;
         internal bool SearchRegistered { get; private set; }
@@ -66,6 +68,18 @@ namespace OrbitRing
                 UnregisterHotKey(source.Handle, SearchId);
                 SearchRegistered = false;
             }
+            string wanted = Diagnosing || settings.paused ? null : settings.tools.captureKey;
+            if (captureKey != wanted) {
+                if (captureKey != null) UnregisterHotKey(source.Handle, CaptureId);
+                captureKey = null;
+                if (Chord.Valid(wanted) && wanted != "%{ENTER}") {
+                    uint mask = 0x4000u | (wanted.Contains("^") ? 2u : 0u) |
+                        (wanted.Contains("%") ? 1u : 0u) | (wanted.Contains("+") ? 4u : 0u);
+                    if (RegisterHotKey(source.Handle, CaptureId, mask, char.ToUpperInvariant(wanted.Last())))
+                        captureKey = wanted;
+                    else studio.Note("截图快捷键已被占用，请在截图与贴图中重新录制。");
+                }
+            }
             if (Diagnosing || settings.paused) return;
             foreach (var scene in settings.scenes) {
                 int key = scene.shortcut;
@@ -77,6 +91,14 @@ namespace OrbitRing
 
         private IntPtr Receive(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            if (message == HotkeyMessage && wParam.ToInt32() == CaptureId && captureKey != null) {
+                handled = true;
+                var front = Native.GetForegroundWindow();
+                if (!Diagnosing && !settings.paused && !studio.SceneBlocked && !studio.Exiting && !Snip.Active &&
+                    !DesktopTools.SearchActive && settings.Resolve(Native.ExecutableFor(front)) != null)
+                    Snip.Begin("copy");
+                return IntPtr.Zero;
+            }
             if (message == HotkeyMessage && wParam.ToInt32() == SearchId && SearchRegistered) {
                 handled = true;
                 var front = Native.GetForegroundWindow();
@@ -100,6 +122,7 @@ namespace OrbitRing
         public void Dispose()
         {
             if (source != null && !source.IsDisposed) {
+                if (captureKey != null) UnregisterHotKey(source.Handle, CaptureId);
                 if (SearchRegistered) UnregisterHotKey(source.Handle, SearchId);
                 foreach (int key in registered.Keys) UnregisterHotKey(source.Handle, BaseId + key);
                 source.RemoveHook(Receive);

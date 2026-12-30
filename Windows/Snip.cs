@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
@@ -16,86 +18,183 @@ namespace OrbitRing
     {
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insert, int x, int y, int w, int h, uint flags);
         [DllImport("dwmapi.dll")] private static extern int DwmFlush();
-        private static int activeWindows;
-        public static bool Active => activeWindows > 0;
-        private readonly string command;
-        private readonly Drawing.Rectangle bounds;
-        private readonly Canvas layer = new Canvas();
-        private readonly Border outline = new Border {
-            BorderBrush = Brushes.White, BorderThickness = new Thickness(2), Background = Paint.Ink("#406B5DFB")
-        };
-        private Point? start;
-        private bool done;
+        [DllImport("user32.dll")] private static extern uint GetClipboardSequenceNumber();
+        [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CursorInfo info);
+        [StructLayout(LayoutKind.Sequential)]
+        private struct CursorInfo { public int size, flags; public IntPtr handle; public Drawing.Point position; }
 
-        public Snip(bool clipboard) : this(clipboard ? "copy" : "desktop") {}
-
-        public Snip(string command)
+        private sealed class Session
         {
-            this.command = command;
-            var p = Forms.Cursor.Position;
-            bounds = Forms.Screen.FromPoint(p).Bounds;
-            var scale = Native.Scale(p.X, p.Y);
+            internal string Command;
+            internal uint ClipboardVersion;
+            internal readonly List<Snip> Windows = new List<Snip>();
+            internal void Deactivated(object sender, EventArgs e) => Close();
+            internal void Close()
+            {
+                if (current != this) return;
+                current = null;
+                Application.Current.Deactivated -= Deactivated;
+                foreach (var window in Windows) {
+                    window.frame = null;
+                    window.Background = Brushes.Black;
+                    if (!window.closed) window.Close();
+                }
+                Windows.Clear();
+            }
+        }
+
+        private static Session current;
+        public static bool Active => current != null;
+        private readonly Session session;
+        private BitmapSource frame;
+        private readonly Canvas layer = new Canvas { Background = Brushes.Transparent };
+        private readonly Border outline = new Border {
+            BorderBrush = Brushes.White, BorderThickness = new Thickness(1), Visibility = Visibility.Hidden
+        };
+        private readonly PathGeometry shade = new PathGeometry { FillRule = FillRule.EvenOdd };
+        private Point? start;
+        private bool closed;
+
+        internal static async void Begin(string command)
+        {
+            if (Active) return;
+            var capture = current = new Session { Command = command, ClipboardVersion = GetClipboardSequenceNumber() };
+            try {
+                CaptureUI.DismissPreview();
+                var options = DesktopTools.Options;
+                var delay = options.captureDelay;
+                var single = options.captureSingle;
+                var cursor = options.captureCursor;
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                while (clock.ElapsedMilliseconds < delay * 1000) {
+                    await Task.Delay(50);
+                    if (Native.Pressed(0x1B)) { capture.Close(); return; }
+                }
+                var focus = Forms.Screen.FromPoint(Forms.Cursor.Position).Bounds;
+                var screens = single ? new[] { focus } : Forms.Screen.AllScreens.Select(s => s.Bounds).Distinct().ToArray();
+                // Capture every display before showing any of the selection windows.
+                var frames = await Task.Run(async () => {
+                    if (DwmFlush() != 0) await Task.Delay(120).ConfigureAwait(false);
+                    return screens.Select(bounds => CaptureScreen(bounds, cursor)).ToArray();
+                });
+                if (Native.Pressed(0x1B) || !screens.All(b => Forms.Screen.AllScreens.Any(s => s.Bounds == b))) {
+                    capture.Close(); return;
+                }
+                for (int i = 0; i < screens.Length; i++)
+                    capture.Windows.Add(new Snip(capture, screens[i], frames[i]));
+                foreach (var window in capture.Windows) window.Show();
+                var primary = capture.Windows[Math.Max(0, Array.IndexOf(screens, focus))];
+                primary.Activate();
+                primary.Focus();
+                Application.Current.Deactivated += capture.Deactivated;
+            } catch (Exception ex) {
+                capture.Close();
+                MessageBox.Show("无法冻结屏幕。 " + ex.Message, "Vekori");
+            }
+        }
+
+        private static BitmapSource CaptureScreen(Drawing.Rectangle bounds, bool includeCursor)
+        {
+            using (var bitmap = new Drawing.Bitmap(bounds.Width, bounds.Height, Drawing.Imaging.PixelFormat.Format32bppRgb)) {
+                using (var gfx = Drawing.Graphics.FromImage(bitmap)) {
+                    gfx.CopyFromScreen(bounds.Location, Drawing.Point.Empty, bounds.Size);
+                    var info = new CursorInfo { size = Marshal.SizeOf(typeof(CursorInfo)) };
+                    if (includeCursor && GetCursorInfo(ref info) && info.flags == 1 && bounds.Contains(info.position)) {
+                        using (var cursor = new Forms.Cursor(info.handle)) {
+                            var pos = new Drawing.Point(info.position.X - bounds.Left - cursor.HotSpot.X,
+                                                        info.position.Y - bounds.Top - cursor.HotSpot.Y);
+                            cursor.Draw(gfx, new Drawing.Rectangle(pos, cursor.Size));
+                        }
+                    }
+                }
+                return CaptureUI.ImageOf(bitmap);
+            }
+        }
+
+        private Snip(Session session, Drawing.Rectangle bounds, BitmapSource image)
+        {
+            this.session = session;
+            frame = image;
+            var scale = Native.Scale(bounds.Left, bounds.Top);
             WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize;
-            AllowsTransparency = true; Background = Paint.Ink("#50131C32"); ShowInTaskbar = false; Topmost = true;
-            Title = "Vekori · 选区截图"; Cursor = Cursors.Cross;
+            ShowActivated = false; ShowInTaskbar = false; Topmost = true;
+            Title = "Vekori · 冻结截图"; Cursor = Cursors.Cross;
+            Background = new ImageBrush(frame) { Stretch = Stretch.Fill };
             Content = layer; Width = bounds.Width / scale; Height = bounds.Height / scale;
-            var help = new Border {
-                CornerRadius = new CornerRadius(12), Padding = new Thickness(18, 9, 18, 9), Background = Paint.Dark,
-                Child = new TextBlock { Text = (command=="copy" ? "拖选区域后按 Ctrl+V 粘贴" : command=="desktop" ? "拖选区域保存到桌面" : WheelMenus.Tools[command]) + "    Esc 取消",
-                    FontFamily = Paint.Font, FontSize = 14, Foreground = Brushes.White }
-            };
-            layer.Children.Add(help);
-            Canvas.SetTop(help, 22); Canvas.SetLeft(help, Math.Max(0, Width/2 - 138));
+            layer.Children.Add(new System.Windows.Shapes.Path { Data = shade, Fill = Paint.Ink("#52000000") });
             layer.Children.Add(outline);
-            SourceInitialized += (s, e) => {
-                activeWindows++;
-                Closed += (sender, args) => activeWindows--;
-            };
+            SizeChanged += (s, e) => DrawSelection(Rect.Empty);
             Loaded += (s, e) => {
-                SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), bounds.Left, bounds.Top, bounds.Width, bounds.Height, 0);
-                Activate(); Focus();
+                // WPF can resize an HWND during its first per-monitor DPI transition.
+                SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1),
+                    bounds.Left, bounds.Top, bounds.Width, bounds.Height, 0x10);
+                DrawSelection(Rect.Empty);
             };
-            KeyDown += (s, e) => { if (e.Key == Key.Escape) Cancel(); };
-            Deactivated += (s, e) => Cancel();
-            MouseRightButtonDown += (s, e) => Cancel();
+            SourceInitialized += (s, e) => {
+                var handle = new WindowInteropHelper(this).Handle;
+                HwndSource.FromHwnd(handle).AddHook(WindowMessage);
+                if (!SetWindowPos(handle, new IntPtr(-1), bounds.Left, bounds.Top, bounds.Width, bounds.Height, 0x10))
+                    throw new InvalidOperationException("无法定位截图窗口");
+            };
+            Closed += (s, e) => { closed = true; session.Close(); };
+            PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) session.Close(); };
+            MouseRightButtonDown += (s, e) => session.Close();
             MouseLeftButtonDown += (s, e) => { start = e.GetPosition(layer); CaptureMouse(); };
             MouseMove += (s, e) => {
-                if (!start.HasValue || done) return;
-                var rect = new Rect(start.Value, e.GetPosition(layer));
-                Canvas.SetLeft(outline, rect.Left); Canvas.SetTop(outline, rect.Top);
-                outline.Width = rect.Width; outline.Height = rect.Height;
+                if (start.HasValue) DrawSelection(new Rect(start.Value, e.GetPosition(layer)));
             };
             MouseLeftButtonUp += Capture;
         }
 
-        private void Cancel() { if (!done) { done = true; Close(); } }
+        private IntPtr WindowMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l, ref bool handled)
+        {
+            if (msg == 0x007E) Dispatcher.BeginInvoke(new Action(session.Close)); // WM_DISPLAYCHANGE
+            return IntPtr.Zero;
+        }
+
+        private void DrawSelection(Rect selection)
+        {
+            shade.Clear();
+            shade.AddGeometry(new RectangleGeometry(new Rect(0, 0, ActualWidth, ActualHeight)));
+            if (selection.IsEmpty) return;
+            shade.AddGeometry(new RectangleGeometry(selection));
+            Canvas.SetLeft(outline, selection.Left); Canvas.SetTop(outline, selection.Top);
+            outline.Width = selection.Width; outline.Height = selection.Height;
+            outline.Visibility = Visibility.Visible;
+        }
+
+        internal static BitmapSource Crop(BitmapSource source, Int32Rect rect)
+        {
+            // CroppedBitmap retains its Source. Only the selected pixels may reach history or OCR.
+            var stride = checked(rect.Width * 4);
+            var data = new byte[checked(stride * rect.Height)];
+            source.CopyPixels(rect, data, stride, 0);
+            var image = BitmapSource.Create(rect.Width, rect.Height, 96, 96, PixelFormats.Bgra32, null, data, stride);
+            image.Freeze();
+            return image;
+        }
 
         private async void Capture(object sender, MouseButtonEventArgs e)
         {
-            if (done || !start.HasValue) return;
-            done = true;
-            var rect = new Rect(layer.PointToScreen(start.Value), layer.PointToScreen(e.GetPosition(layer)));
-            var region = Drawing.Rectangle.Intersect(bounds, Drawing.Rectangle.FromLTRB(
-                (int)rect.Left, (int)rect.Top, (int)rect.Right, (int)rect.Bottom));
+            if (!start.HasValue || current != session) return;
+            var box = new Rect(start.Value, e.GetPosition(layer));
+            var image = frame;
+            var region = CaptureGeometry.Region(box.Left, box.Top, box.Right, box.Bottom,
+                layer.ActualWidth, layer.ActualHeight, image.PixelWidth, image.PixelHeight);
             ReleaseMouseCapture();
-            Hide();
+            session.Close();
+            if (region == null) return;
             try {
-                if (region.Width < 3 || region.Height < 3) return;
-                var image = await Task.Run(() => CaptureRegion(region));
-                CaptureUI.Finish(image, command);
+                var rect = new Int32Rect(region[0], region[1], region[2], region[3]);
+                var result = await Task.Run(() => Crop(image, rect));
+                image = null;
+                if (session.Command == "copy" && session.ClipboardVersion != GetClipboardSequenceNumber()) {
+                    CaptureUI.PreviewOnly(result);
+                    return;
+                }
+                CaptureUI.Finish(result, session.Command);
             } catch (Exception ex) {
                 MessageBox.Show("截图失败。 " + ex.Message, "Vekori");
-            } finally { Close(); }
-        }
-
-        private static async Task<BitmapSource> CaptureRegion(Drawing.Rectangle region)
-        {
-            // Wait for the compositor to remove the selection overlay, off the UI thread.
-            if (DwmFlush() != 0) await Task.Delay(120).ConfigureAwait(false);
-            using (var bitmap = new Drawing.Bitmap(region.Width, region.Height)) {
-                using (var gfx = Drawing.Graphics.FromImage(bitmap))
-                    gfx.CopyFromScreen(region.Location, Drawing.Point.Empty, region.Size);
-                return CaptureUI.ImageOf(bitmap);
             }
         }
     }

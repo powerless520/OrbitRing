@@ -84,6 +84,7 @@ private struct Keycaps: View {
 
 struct ChordRecorder: View {
     let original: KeyChord?
+    var global = false
     let save: (KeyChord) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var draft: KeyChord?
@@ -92,7 +93,7 @@ struct ChordRecorder: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
             Text("录制快捷键").font(.system(size: 20, weight: .bold))
-            Text("按下组合键，或选择一个常用操作。按 Esc 取消。")
+            Text(global ? "录制全局截图快捷键，请避开常用组合键。按 Esc 取消。" : "按下组合键，或选择一个常用操作。按 Esc 取消。")
                 .foregroundStyle(Color.secondaryInk)
             ZStack {
                 RoundedRectangle(cornerRadius: 13)
@@ -116,7 +117,7 @@ struct ChordRecorder: View {
                 .font(.system(size: 12))
                 .foregroundStyle(invalid ? Color(hex: 0xb94b24) : Color.secondaryInk)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 3), spacing: 9) {
-                ForEach(KeyChord.examples, id: \.chord) { item in
+                ForEach(global ? [] : KeyChord.examples, id: \.chord) { item in
                     Button {
                         draft = item.chord
                         invalid = false

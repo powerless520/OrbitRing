@@ -105,7 +105,7 @@ namespace OrbitRing
                 case "recentColors": ShowColors(); break;
                 case "textTools": TextPanel(); break;
                 case "recent": case "favorites": FileList(item.target == "recent"); break;
-                case "pin": case "ocr": case "translate": case "saveAs": case "edit": new Snip(item.target).Show(); break;
+                case "pin": case "ocr": case "translate": case "saveAs": case "edit": Snip.Begin(item.target); break;
                 default:
                     if (item.selection != null) FileAction(item.target, item.selection);
                     else if (item.target.StartsWith("key:") && Chord.Valid(item.target.Substring(4))) Send(original, item.target.Substring(4));

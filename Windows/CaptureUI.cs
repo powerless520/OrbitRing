@@ -62,6 +62,8 @@ namespace OrbitRing
             Preview(image, action);
         }
         private static Window last;
+        internal static void DismissPreview() => last?.Close();
+        internal static void PreviewOnly(BitmapSource image) => Preview(image, "changed");
         private static void Preview(BitmapSource image, string action)
         {
             last?.Close();
@@ -72,7 +74,7 @@ namespace OrbitRing
             w.Content = box;
             var top = new DockPanel();
             var close = Btn("×", w.Close); DockPanel.SetDock(close, Dock.Right); top.Children.Add(close);
-            top.Children.Add(new TextBlock { Text = (action == "copy" ? "已复制" : "已存桌面") + "    " + image.PixelWidth + " × " + image.PixelHeight, VerticalAlignment = VerticalAlignment.Center });
+            top.Children.Add(new TextBlock { Text = (action == "changed" ? "剪贴板已更新，点图编辑" : action == "copy" ? "已复制" : "已存桌面") + "    " + image.PixelWidth + " × " + image.PixelHeight, VerticalAlignment = VerticalAlignment.Center });
             DockPanel.SetDock(top, Dock.Top); box.Children.Add(top);
             var buttons = new WrapPanel();
             buttons.Children.Add(Btn("标注", () => { w.Close(); Edit(image); }));
@@ -80,6 +82,7 @@ namespace OrbitRing
             buttons.Children.Add(Btn("识字", () => { w.Close(); Recognize(image, false); }));
             buttons.Children.Add(Btn("另存为", () => { w.Close(); SaveImage(image); }));
             DockPanel.SetDock(buttons, Dock.Bottom); box.Children.Add(buttons);
+            if (action == "changed") buttons.Children.Add(Btn("复制", () => { Clipboard.SetImage(image); w.Close(); }));
             var view = new Image { Source = image, Cursor = Cursors.Hand };
             view.MouseLeftButtonUp += (s, e) => { w.Close(); Edit(image); }; box.Children.Add(view);
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(DesktopTools.Options.previewSeconds) };

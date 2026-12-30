@@ -9,6 +9,11 @@ struct PreferencesEditor: View {
 
     @AppStorage(WindowGuide.previewKey) private var windowPreview = true
     @AppStorage(ScreenshotPreview.timeoutKey) private var seconds = 8
+    @AppStorage(CaptureOptions.system) private var systemCapture = false
+    @AppStorage(CaptureOptions.single) private var singleDisplay = false
+    @AppStorage(CaptureOptions.cursor) private var captureCursor = false
+    @AppStorage(CaptureOptions.delay) private var captureDelay = 0
+    @State private var recordingCapture = false
     @State private var query = ""
     @FocusState private var searching: Bool
 
@@ -140,6 +145,36 @@ struct PreferencesEditor: View {
                 }.buttonStyle(.link)
             }
         case .screenshots:
+            card("选区截图") {
+                Picker("截图方式", selection: $systemCapture) {
+                    Text("冻结画面后框选").tag(false)
+                    Text("系统截图").tag(true)
+                }.pickerStyle(.segmented)
+                if systemCapture {
+                    Text("使用系统工具，按空格切换窗口截图。").font(.caption)
+                } else {
+                    SettingsToggle("冻结所有显示器", isOn: Binding(get: { !singleDisplay }, set: { singleDisplay = !$0 }))
+                    SettingsToggle("包含鼠标指针", isOn: $captureCursor)
+                    Picker("延时截图", selection: $captureDelay) {
+                        ForEach(CaptureOptions.delays, id: \.self) { Text($0 == 0 ? "立即" : "\($0) 秒").tag($0) }
+                    }.pickerStyle(.segmented)
+                    Text("在一块屏幕内拖选，松开完成。按 Esc 取消。").font(.caption)
+                }
+                HStack {
+                    fieldTitle("截图到剪贴板")
+                    Spacer()
+                    Button(model.captureShortcut?.title ?? "录制快捷键…") {
+                        model.pauseForLocalInput(true)
+                        recordingCapture = true
+                    }
+                    if model.captureShortcut != nil { Button("清除") { model.captureShortcut = nil } }
+                }.sheet(isPresented: $recordingCapture, onDismiss: { model.pauseForLocalInput(false) }) {
+                    ChordRecorder(original: model.captureShortcut, global: true) { model.captureShortcut = $0 }
+                }
+                if model.unavailableShortcuts.contains(SceneShortcuts.captureID) {
+                    Text("截图快捷键已被占用，请重新录制。").foregroundStyle(.orange)
+                }
+            }
             card("截图完成后") {
                 HStack {
                     fieldTitle("缩略图停留时间")
