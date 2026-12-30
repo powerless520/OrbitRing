@@ -176,6 +176,14 @@ final class AutomationSafetyTests: XCTestCase {
         XCTAssertTrue(shelf.output.isEmpty)
     }
 
+    @MainActor func testScreenRefreshAndTimeoutOnlyLaunchOneCapture() async throws {
+        var launches = 0
+        CaptureDisplayFence.afterDismissal { launches += 1 }
+        XCTAssertEqual(launches, 0)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(launches, 1)
+    }
+
     @MainActor func testCaptureCancellationAndLateCompletionPreserveClipboard() async throws {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
@@ -186,29 +194,37 @@ final class AutomationSafetyTests: XCTestCase {
         board.clearContents()
         XCTAssertTrue(board.setString("initial", forType: .string))
         let start = board.changeCount
-        func finish(_ status: Int32, _ path: URL, _ command: CaptureCommand?, _ change: Int) -> CaptureFeedback {
-            ActionRunner.captureResult(status: status, destination: path, command: command,
-                                       previousChange: change, board: board)
+        func finish(_ status: Int32, _ path: URL, _ command: CaptureCommand?, _ change: Int) async -> CaptureFeedback {
+            await ActionRunner.captureResult(status: status, destination: path, command: command,
+                                             previousChange: change, board: board)
         }
-        guard case .notice = finish(1, file, .copy, start),
-              case .notice = finish(0, missing, .copy, start),
-              case .process(_, .pin) = finish(0, file, .pin, start) else {
+        guard case .notice = await finish(1, file, .copy, start),
+              case .notice = await finish(0, missing, .copy, start),
+              case .process(_, .pin) = await finish(0, file, .pin, start) else {
             return XCTFail("Unexpected capture state")
+        }
+        for command in [CaptureCommand.recognize, .translate] {
+            guard case .process(let pixels, let action) = await finish(0, file, command, start) else {
+                return XCTFail("Expected pixels for OCR without a clipboard write")
+            }
+            XCTAssertEqual(action, command)
+            XCTAssertEqual(pixels.width, 18)
+            XCTAssertEqual(pixels.height, 18)
         }
         XCTAssertEqual(board.changeCount, start)
         board.clearContents()
         XCTAssertTrue(board.setString("newer", forType: .string))
-        guard case .preview(_, _, false) = finish(0, file, .copy, start) else {
+        guard case .preview(_, _, false) = await finish(0, file, .copy, start) else {
             return XCTFail("Late result should stay in preview")
         }
         XCTAssertEqual(board.string(forType: .string), "newer")
         let previous = board.changeCount
-        guard case .preview(_, _, true) = finish(0, file, .copy, previous) else {
+        guard case .preview(_, _, true) = await finish(0, file, .copy, previous) else {
             return XCTFail("Expected direct PNG copy")
         }
         XCTAssertEqual(board.data(forType: .png), png)
         let copied = board.changeCount
-        guard case .notice(let text) = finish(0, missing, .copy, previous) else { return XCTFail() }
+        guard case .notice(let text) = await finish(0, missing, .copy, previous) else { return XCTFail() }
         XCTAssertTrue(text.contains("已复制"))
         XCTAssertEqual(board.changeCount, copied)
     }

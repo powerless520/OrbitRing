@@ -55,6 +55,7 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
     private var panel: NSPanel?
     private var timeout: DispatchWorkItem?
     private var documents: [NSWindow] = []
+    private var scans: [ObjectIdentifier: Task<String, Error>] = [:]
     let history = ScreenshotHistory()
     static let timeoutKey = "orbit.screenshot.previewSeconds"
     static let durations = [4, 8, 15, 30]
@@ -195,8 +196,12 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
 
     private func recognize(_ image: CGImage, translateImmediately: Bool = false) {
         let previous = NSWorkspace.shared.frontmostApplication
+        // Launch before creating the NSWindow and SwiftUI hierarchy. Closing one
+        // reader cancels only its own recognition, including any remaining tiles.
+        let scan = Task.detached(priority: .userInitiated) { try await ScreenshotOCR.recognize(image) }
         let window = document(translateImmediately ? "截图翻译" : "截图识字", width: 640, height: 510)
-        let reader = ScreenshotText(image: image, translateImmediately: translateImmediately,
+        scans[ObjectIdentifier(window)] = scan
+        let reader = ScreenshotText(image: image, scan: scan, translateImmediately: translateImmediately,
                                     translate: { [weak self, weak window] text in
             guard let window, window.isVisible else { return }
             window.close()
@@ -222,6 +227,7 @@ final class ScreenshotPreview: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
+        scans.removeValue(forKey: ObjectIdentifier(window))?.cancel()
         if window === recentWindow { recentWindow = nil }
         documents.removeAll { $0 === window }
     }

@@ -731,8 +731,7 @@ final class AppModel: ObservableObject {
             screenshotPreview.dismiss()
             overlay.hideNotice()
         }
-        let delay: TimeInterval = isCapture && action.captureCommand != .recent ? 0.10 : 0
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        let start: () -> Void = { [weak self] in
             self?.runner.run(action, fromFinder: fromFinder, onCapture: { [weak self] result in
                 switch result {
                 case .notice(let message): self?.overlay.notice(message)
@@ -754,6 +753,11 @@ final class AppModel: ObservableObject {
                     self?.openPrivacy(screen: true)
                 }
             }
+        }
+        if isCapture && action.captureCommand != .recent {
+            CaptureDisplayFence.afterDismissal(start)
+        } else {
+            DispatchQueue.main.async { start() }
         }
     }
 

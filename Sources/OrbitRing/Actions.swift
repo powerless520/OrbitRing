@@ -1,4 +1,36 @@
 import AppKit
+import ImageIO
+import QuartzCore
+
+// Let the compositor present a frame without the wheel before starting selection.
+// A stopped display must not strand the command.
+@MainActor final class CaptureDisplayFence: NSObject {
+    private var link: CADisplayLink?
+    private var frames = 0
+    private var completion: (() -> Void)?
+
+    @objc private func tick(_ link: CADisplayLink) {
+        frames += 1
+        if frames >= 2 { finish() }
+    }
+
+    private func finish() {
+        link?.invalidate()
+        link = nil
+        let work = completion
+        completion = nil
+        work?()
+    }
+
+    static func afterDismissal(_ start: @escaping () -> Void) {
+        let waiter = CaptureDisplayFence()
+        waiter.completion = start
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        waiter.link = screen?.displayLink(target: waiter, selector: #selector(CaptureDisplayFence.tick(_:)))
+        waiter.link?.add(to: .main, forMode: .common)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { waiter.finish() }
+    }
+}
 
 enum ActionKind: String, Codable, CaseIterable, Identifiable {
     case captureClipboard, screenshot, search, window, clipboardHistory, recentFiles, favorites, textTools
@@ -458,18 +490,30 @@ final class ActionRunner {
             cleanup()
             notify(.notice(message))
         }) { status in
-            defer { cleanup() }
-            notify(Self.captureResult(status: status, destination: destination, command: command,
-                                      previousChange: previousChange, board: .general))
+            Task { @MainActor in
+                defer { cleanup() }
+                let result = await Self.captureResult(status: status, destination: destination,
+                                                      command: command, previousChange: previousChange, board: .general)
+                notify(result)
+            }
         }
+    }
+
+    // Run file I/O and ImageIO decoding off the main actor. Preserve the original
+    // PNG for clipboard writes, without a second encode.
+    private nonisolated static func decodeCapture(_ url: URL) async -> (Data, CGImage)? {
+        guard let data = try? Data(contentsOf: url),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0,
+                  [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
+        return (data, image)
     }
 
     // Keep the system command and permission prompts outside the completion decision.
     @MainActor static func captureResult(status: Int32, destination: URL, command: CaptureCommand?,
-                                         previousChange: Int, board: NSPasteboard) -> CaptureFeedback {
+                                         previousChange: Int, board: NSPasteboard) async -> CaptureFeedback {
         guard status == 0 else { return .notice("截图已取消或未完成") }
-        guard let data = try? Data(contentsOf: destination),
-              let image = NSBitmapImageRep(data: data)?.cgImage else {
+        guard let (data, image) = await decodeCapture(destination) else {
             // Control may redirect screencapture to the clipboard instead of the output file.
             if board.changeCount != previousChange, board.availableType(from: [.png, .tiff]) != nil {
                 return .notice("截图已复制到剪贴板，按 ⌘V 粘贴")
