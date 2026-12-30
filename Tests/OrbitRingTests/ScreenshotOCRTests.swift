@@ -15,13 +15,65 @@ final class ScreenshotOCRTests: XCTestCase {
         return try XCTUnwrap(context.makeImage())
     }
 
-    func testOnlyPreviewIsReducedAndThinSelectionsRemainVisible() throws {
+    func testOnlyPreviewIsReducedAndThinSelectionsRemainVisible() async throws {
         let small = try image()
-        XCTAssertTrue(ScreenshotOCR.preview(small) === small)
+        let original = await ScreenshotPreviewSize.text.render(small)
+        XCTAssertTrue(original === small)
         for (w, h, targetWidth, targetHeight) in [(3840, 2160, 569, 320), (3000, 1, 1280, 1), (1, 4000, 1, 320)] {
-            let reduced = try XCTUnwrap(ScreenshotOCR.preview(image(width: w, height: h)))
+            let preview = await ScreenshotPreviewSize.text.render(try image(width: w, height: h))
+            let reduced = try XCTUnwrap(preview)
             XCTAssertEqual(reduced.width, targetWidth)
             XCTAssertEqual(reduced.height, targetHeight)
+        }
+    }
+
+    func testCardAndHistoryUseBoundedPixelsWithoutUpscaling() async throws {
+        let size = ScreenshotPreviewSize.thumbnail
+        let small = try image(width: 200, height: 120)
+        let original = await size.render(small)
+        XCTAssertTrue(original === small)
+        for (w, h, tw, th) in [(3840, 2160, 455, 256), (2160, 3840, 144, 256),
+                               (3000, 1, 800, 1), (1, 4000, 1, 256)] {
+            let source = try image(width: w, height: h)
+            let preview = await size.render(source)
+            let pixels = try XCTUnwrap(preview)
+            XCTAssertEqual(pixels.width, tw)
+            XCTAssertEqual(pixels.height, th)
+            XCTAssertTrue(size.fits(pixels))
+            XCTAssertEqual(source.width, w)
+            XCTAssertEqual(source.height, h)
+        }
+    }
+
+    func testCancelledThumbnailDoesNotDeliverPixels() async throws {
+        let source = try image(width: 1600, height: 900)
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await ScreenshotPreviewSize.thumbnail.render(source)
+        }
+        let result = await task.value
+        XCTAssertNil(result)
+    }
+
+    @MainActor func testThumbnailsKeepColorChannelsAndTransparency() async throws {
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 1600, height: 800, bitsPerComponent: 8,
+            bytesPerRow: 0, space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.clear(CGRect(x: 0, y: 0, width: 1600, height: 800))
+        context.setFillColor(CGColor(red: 1, green: 0.25, blue: 0, alpha: 0.5))
+        context.fill(CGRect(x: 0, y: 0, width: 800, height: 800))
+        let source = try XCTUnwrap(context.makeImage())
+        let original = try XCTUnwrap(NSBitmapImageRep(cgImage: source).colorAt(x: 400, y: 50)?.usingColorSpace(.sRGB))
+        for size in [ScreenshotPreviewSize.thumbnail, .text] {
+            let result = await size.render(source)
+            let rep = NSBitmapImageRep(cgImage: try XCTUnwrap(result))
+            let color = try XCTUnwrap(rep.colorAt(x: rep.pixelsWide / 4, y: 50)?.usingColorSpace(.sRGB))
+            XCTAssertEqual(color.redComponent, original.redComponent, accuracy: 0.02)
+            XCTAssertEqual(color.greenComponent, original.greenComponent, accuracy: 0.02)
+            XCTAssertEqual(color.blueComponent, original.blueComponent, accuracy: 0.02)
+            XCTAssertEqual(color.alphaComponent, 0.5, accuracy: 0.02)
+            XCTAssertEqual(rep.colorAt(x: 3 * rep.pixelsWide / 4, y: 50)?.alphaComponent, 0)
         }
     }
 

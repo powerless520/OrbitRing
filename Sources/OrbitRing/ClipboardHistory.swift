@@ -115,6 +115,7 @@ final class ClipboardHistory: NSObject, ObservableObject {
     @Published private(set) var buffer = ClipBuffer()
     @Published private(set) var restriction: String?
     private let defaults: UserDefaults?
+    private let center: NotificationCenter
     private let source: @MainActor () -> any ClipboardSource
     private var timer: Timer?
     private(set) var imageTask: Task<Void, Never>?
@@ -164,8 +165,10 @@ final class ClipboardHistory: NSObject, ObservableObject {
         excludedWasActive = excluded
     }
 
-    init(defaults: UserDefaults?, source: @escaping @MainActor () -> any ClipboardSource = { NSPasteboard.general }) {
+    init(defaults: UserDefaults?, center: NotificationCenter? = nil,
+         source: @escaping @MainActor () -> any ClipboardSource = { NSPasteboard.general }) {
         self.defaults = defaults
+        self.center = center ?? NSWorkspace.shared.notificationCenter
         self.source = source
         let active = defaults?.bool(forKey: Self.enabledKey) ?? false
         enabled = active
@@ -175,14 +178,12 @@ final class ClipboardHistory: NSObject, ObservableObject {
     }
 
     func start() {
-        let center = NSWorkspace.shared.notificationCenter
-        center.addObserver(self, selector: #selector(activated(_:)), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         WorkspaceSuspension.observe(self, selector: #selector(workspaceChanged(_:)), in: center)
         startIfEnabled()
     }
 
     func stop() {
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        center.removeObserver(self)
         suspension = WorkspaceSuspension()
         resetSession()
     }
@@ -206,8 +207,12 @@ final class ClipboardHistory: NSObject, ObservableObject {
 
     private func startIfEnabled() {
         guard enabled, !suspended, timer == nil else { return }
+        center.addObserver(self, selector: #selector(activated(_:)),
+                           name: NSWorkspace.didActivateApplicationNotification, object: nil)
         // Baseline only. Never ingest pre-existing clipboard contents on enable or wake.
-        lastChange = source().changeCount
+        let board = source()
+        excludedWasActive = board is NSPasteboard && blocked(NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+        lastChange = board.changeCount
         let timer = Timer(timeInterval: 0.65, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sample() }
         }
@@ -217,6 +222,8 @@ final class ClipboardHistory: NSObject, ObservableObject {
     }
 
     private func resetSession() {
+        center.removeObserver(self, name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        excludedWasActive = false
         cancelImage()
         timer?.invalidate()
         timer = nil

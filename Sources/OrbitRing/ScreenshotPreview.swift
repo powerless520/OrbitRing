@@ -66,6 +66,49 @@ private final class PreviewHost<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// Display pixels only. The editor, clipboard, pins and recognition keep the original.
+struct ScreenshotPreviewSize {
+    private let width: Int
+    private let height: Int
+    static let thumbnail = Self(width: 800, height: 256)
+    static let text = Self(width: 1280, height: 320)
+
+    func fits(_ image: CGImage) -> Bool { image.width <= width && image.height <= height }
+
+    // Run away from the main actor, in the caller's cancellable task.
+    func render(_ image: CGImage) async -> CGImage? {
+        guard !Task.isCancelled else { return nil }
+        if fits(image) { return image }
+        let scale = min(Double(width) / Double(image.width), Double(height) / Double(image.height))
+        let w = max(1, Int((Double(image.width) * scale).rounded()))
+        let h = max(1, Int((Double(image.height) * scale).rounded()))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        context.interpolationQuality = .medium
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return Task.isCancelled ? nil : context.makeImage() ?? image
+    }
+}
+
+/// Each card or history entry owns its thumbnail for as long as it is visible.
+struct ScreenshotThumbnail: View {
+    let image: CGImage
+    @State private var thumbnail: CGImage?
+
+    var body: some View {
+        if let pixels = ScreenshotPreviewSize.thumbnail.fits(image) ? image : thumbnail {
+            Image(decorative: pixels, scale: 1).resizable().scaledToFit()
+        } else {
+            Color.clear.task {
+                let result = await ScreenshotPreviewSize.thumbnail.render(image)
+                if !Task.isCancelled { thumbnail = result }
+            }
+        }
+    }
+}
+
 /// The thumbnail never becomes key. Only an explicit click opens a document window.
 @MainActor
 final class ScreenshotPreview: NSObject, NSWindowDelegate {
@@ -288,7 +331,7 @@ private struct ScreenshotCard: View {
         ZStack(alignment: .topTrailing) {
             VStack(spacing: 8) {
                 Button(action: edit) {
-                    Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    ScreenshotThumbnail(image: image)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(.black.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
                         .clipShape(RoundedRectangle(cornerRadius: 9))

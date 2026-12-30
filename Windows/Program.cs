@@ -135,7 +135,7 @@ namespace OrbitRing
                 if (!File.Exists(path)) SettingsWriter.SaveFile(path, settings);
                 SettingsWriter.SaveFile(path, next);
             });
-            studio.ImportSaved = () => { monitor?.Refresh(); sceneKeys?.Refresh(); };
+            studio.ImportSaved = () => { monitor?.Refresh(); RefreshBindings(); };
             studio.BridgeChanged = RefreshBridge;
             studio.Closing += (s, e) => SubmitSettings();
             MainWindow = studio;
@@ -212,7 +212,7 @@ namespace OrbitRing
             tray.DoubleClick += (s, e) => ShowEditor();
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
             monitor = new Monitor(settings, audio, () => studio.Busy || Snip.Active || DesktopTools.SearchActive, DispatchAction) {
-                Projects = projectWheel, ProjectFinished = DispatchProject, SessionActivityChanged = sceneKeys.Refresh
+                Projects = projectWheel, ProjectFinished = DispatchProject, SessionActivityChanged = RefreshBindings
             };
             studio.Timing = monitor.Timing;
             studio.StartProbe = () => diagnose.PerformClick();
@@ -223,7 +223,8 @@ namespace OrbitRing
             DesktopTools.Save = Save;
             DesktopTools.Notify = message => tray.ShowBalloonTip(2500,"Vekori",message,Forms.ToolTipIcon.Info);
             ProjectWindows.Start(settings, () => !studio.PluginRunning && !studio.Exiting);
-            DesktopLayouts.Start(directory, () => !settings.paused && !studio.PluginRunning && !studio.Exiting && !studio.SceneBlocked && !Snip.Active);
+            DesktopLayouts.Start(directory, () => !settings.paused && !DesktopTools.Session.Suspended,
+                () => !studio.PluginRunning && !studio.Exiting && !studio.SceneBlocked && !Snip.Active);
             Exit += (_, e) => DesktopLayouts.Cancel();
             DesktopTools.Init(studio,settings.tools);
             sceneKeys.Attach();
@@ -272,11 +273,17 @@ namespace OrbitRing
             studio.Show(); studio.WindowState = WindowState.Normal; studio.Activate();
         }
 
+        private void RefreshBindings()
+        {
+            sceneKeys?.Refresh();
+            DesktopLayouts.RefreshWatcher();
+        }
+
         private void Save()
         {
             DesktopTools.terminalPath = settings.terminalPath;
             monitor?.Refresh();
-            sceneKeys?.Refresh();
+            RefreshBindings();
             int delay = writer.Mark(saveClock.ElapsedMilliseconds);
             saveTimer.Stop();
             if (delay == 0) SubmitSettings();
@@ -529,6 +536,7 @@ namespace OrbitRing
                         CheckFailureDialog(test);
                         CheckWindowEditor(test, config);
                         MarkupWindow.CheckEditing();
+                        await CheckTriggerTimer();
                         await CheckCapturePixels();
                         await CaptureUI.CheckReaderLifecycle();
                         var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
@@ -550,6 +558,32 @@ namespace OrbitRing
                 }));
                 test.Show(); Run(); return code;
             } catch (Exception ex) { File.WriteAllText("smoke-error.txt", ex.ToString()); return 1; }
+        }
+
+        // Use a real WPF dispatcher without installing hooks or injecting input.
+        private static async Task CheckTriggerTimer()
+        {
+            var policy = new TriggerPolling(() => 0u);
+            var timer = new DispatcherTimer();
+            var tick = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            timer.Tick += (_, __) => tick.TrySetResult(true);
+            void Apply(bool held = false, bool trial = false, bool drag = false, bool paused = false) =>
+                Monitor.Schedule(timer, policy.Interval(paused, held, true, 220, 50000, trial, 8, drag));
+            try {
+                Apply();
+                if (timer.IsEnabled) throw new InvalidDataException("Idle mouse timer is running");
+                Apply(held: true);
+                if (timer.Interval.TotalMilliseconds != 16 || await Task.WhenAny(tick.Task, Task.Delay(3000)) != tick.Task)
+                    throw new InvalidDataException("Mouse hold did not wake the timer");
+                Apply();
+                if (timer.IsEnabled) throw new InvalidDataException("Mouse release kept polling");
+                Apply(trial: true);
+                if (!timer.IsEnabled) throw new InvalidDataException("Trial did not resume polling");
+                Apply(paused: true, trial: true);
+                if (timer.IsEnabled) throw new InvalidDataException("Suspend kept polling");
+                Apply(drag: true);
+                if (!timer.IsEnabled) throw new InvalidDataException("File drag needs polling");
+            } finally { timer.Stop(); }
         }
 
         private static async Task CheckCapturePixels()

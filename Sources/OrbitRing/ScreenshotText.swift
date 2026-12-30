@@ -5,23 +5,6 @@ import VisionKit
 enum ScreenshotOCR {
     private static let languages = ["zh-Hans", "en-US", "zh-Hant"]
 
-    // The editor and Vision receive the exact cropped/marked pixels. Only the
-    // small, non-interactive preview may be resampled, away from the UI thread.
-    static func preview(_ image: CGImage) -> CGImage? {
-        guard !Task.isCancelled else { return nil }
-        let scale = min(1280 / Double(image.width), 320 / Double(image.height))
-        guard scale < 1 else { return image }
-        let width = max(1, Int((Double(image.width) * scale).rounded()))
-        let height = max(1, Int((Double(image.height) * scale).rounded()))
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                      bytesPerRow: 0, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
-        context.interpolationQuality = .medium
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        return Task.isCancelled ? nil : context.makeImage() ?? image
-    }
-
     static func recognize(_ image: CGImage,
                           liveText: (CGImage) async throws -> String? = readLiveText,
                           vision: (CGImage) async throws -> String = readVision) async throws -> String {
@@ -91,7 +74,7 @@ final class ScreenshotRecognition {
             try Task.checkCancellation()
             return value
         }
-        preview = Task.detached(priority: .userInitiated) { ScreenshotOCR.preview(image) }
+        preview = Task.detached(priority: .userInitiated) { await ScreenshotPreviewSize.text.render(image) }
     }
 
     func cancel() {

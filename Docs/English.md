@@ -156,7 +156,9 @@ Click **检查更新** to check GitHub’s latest stable release. Vekori doesn�
 
 Wheel settings take effect immediately. Both apps combine rapid changes into a background save after about 250 ms of inactivity, or roughly once per second while editing continuously. Normal shutdown waits for the final write.
 
-Closing the editor leaves Vekori running. Use the menu bar on Mac or double-click the Windows tray icon to reopen it. Windows stops trigger polling on lock or sleep. With quick flicks off and a hold delay of at least 200 ms, the interval increases from 32 to 64 ms after about 30 seconds of inactivity. Active holds and quick flicks use 16 ms.
+Closing the editor leaves Vekori running. Use the menu bar on Mac or double-click the Windows tray icon to reopen it. Windows stops trigger polling on lock or sleep. For keyboard triggers, the interval increases from 32 to 64 ms after about 30 seconds of inactivity if quick flicks are off and the hold delay is at least 200 ms. Active holds and quick flicks use 16 ms.
+
+In v3.1.1, Windows listens for middle or side button events without polling between gestures. Enabling the file drag wheel keeps polling active for Alt and the left mouse button. Pausing the listener also stops scanning for new windows. On Mac, clipboard history only observes app switches while recording. Both platforms keep the previous backup when an edit returns to the saved value before autosave.
 
 Vekori 3.1 keeps the previous wheel settings locally. If the active settings are unreadable, choose whether to restore a backup or reset the wheel. **退出并保留原配置** quits without changing the saved data. If only the trigger is unsupported, you can keep your wheels and pause listening until you choose another trigger.
 
@@ -188,7 +190,11 @@ The SwiftUI/AppKit and WPF interfaces stay native. The optional Rust engine shar
 
 ## Build and run
 
-**v3.1.1 is under development.** If you copy something else while selecting a region, both platforms keep the newer clipboard content. Click **复制图片** on the thumbnail to copy the screenshot yourself. Press Escape to cancel text recognition. Sleep cancels pending captures and recognition requests while keeping text you’re already editing. This build also improves listener diagnostics and settings recovery. The public downloads above remain at v3.1.0. [Verification checklist in Chinese](Parity.md#311-稳定性回归)
+**v3.1.1 is under development.** The public downloads above remain at v3.1.0. [Verification checklist in Chinese](Parity.md#311-稳定性回归)
+
+- If you copy something else while selecting a region, both platforms keep it until you click **复制图片**. Mac builds thumbnails in the background and keeps the full image for copying and recognition.
+- Press Escape to cancel recognition. Sleep cancels pending captures and recognition while preserving text you’re already editing.
+- Try your trigger without running an action. This build also reduces [idle polling and redundant saves](#background-activity-and-autosave).
 
 For macOS, install Xcode or the command line tools with Swift 5.9 or later. System translation requires a Swift 6 toolchain with the Translation framework.
 

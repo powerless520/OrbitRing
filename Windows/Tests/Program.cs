@@ -1586,6 +1586,27 @@ internal static class Tests
         Check(Poll(50002) == 64, "trial completion restores idle policy immediately");
         Check(polling.Interval(true, false, false, 220, 50003, diagnosing: true) == 0,
             "suspension still wins during a manual trial");
+
+        foreach (int button in new[] { 7, 8, 9 }) {
+            int beforeMouse = samples;
+            int Mouse(bool held = false, bool quick = false, bool trial = false, bool drag = false,
+                      bool paused = false, int delay = 220) =>
+                polling.Interval(paused, held, quick, delay, 51000, trial, button, drag);
+            Check(Mouse() == 0 && Mouse(quick: true) == 0 && Mouse(delay: 100) == 0,
+                "idle mouse listener needs no polling, including short holds and flicks");
+            Check(Mouse(held: true) == 16 && Mouse() == 0 &&
+                Mouse(trial: true) == 16 && Mouse() == 0 && beforeMouse == samples,
+                "mouse hold and trial each wake and park without querying last input");
+            Check(Mouse(paused: true, held: true, drag: true, trial: true) == 0,
+                "suspension always stops mouse polling");
+            Check(Mouse(drag: true) == 64 && Mouse(drag: true, quick: true) == 16 &&
+                Mouse(drag: true, delay: 100) == 32 && Mouse() == 0,
+                "optional file drag still polls Alt + left until disabled");
+            last = 51000;
+            Check(Poll(51001) == 32 && samples == beforeMouse + 2,
+                "switching back to the keyboard rechecks activity");
+            last = 0;
+        }
     }
 
     private static void SettingsWriterTests()
@@ -1675,9 +1696,16 @@ internal static class Tests
             SettingsWriter.SaveFile(path, new Settings { size = 410 });
             Check(SettingsWriter.LoadFile(path, Unexpected).size == 410 && Settings.Load(File.ReadAllBytes(backup)).profiles.Count == 71,
                 "replacement keeps last complete settings");
-            SettingsWriter.SaveFile(path, new Settings { size = 380 });
+            var newest = new Settings { size = 380 };
+            SettingsWriter.SaveFile(path, newest);
             Check(Settings.Load(File.ReadAllBytes(backup)).size == 410 && Directory.GetFiles(directory).Length == 2,
                 "rotate a single backup without temporary files");
+            File.SetLastWriteTimeUtc(path, new DateTime(2020, 1, 2, 3, 4, 6, DateTimeKind.Utc));
+            DateTime savedAt = File.GetLastWriteTimeUtc(path);
+            byte[] previous = File.ReadAllBytes(backup);
+            SettingsWriter.SaveFile(path, newest.Snapshot());
+            Check(File.GetLastWriteTimeUtc(path) == savedAt && File.ReadAllBytes(backup).SequenceEqual(previous),
+                "an unchanged save preserves the primary and last distinct backup");
             Invalid(() => SettingsWriter.SaveFile(path, new Settings { current = 5 }));
             Check(Settings.Load(File.ReadAllBytes(path)).size == 380 && Settings.Load(File.ReadAllBytes(backup)).size == 410,
                 "failed validation preserves both files");
@@ -1688,7 +1716,7 @@ internal static class Tests
             }
             File.WriteAllText(path, "{");
             byte[] knownGood = File.ReadAllBytes(backup);
-            Invalid(() => SettingsWriter.SaveFile(path, new Settings { size = 400 }));
+            Invalid(() => SettingsWriter.SaveFile(path, newest));
             Check(File.ReadAllText(path) == "{" && File.ReadAllBytes(backup).SequenceEqual(knownGood),
                 "autosave must not rotate a broken primary over the last good backup");
             Check(SettingsWriter.LoadFile(path, _ => false) == null && File.ReadAllText(path) == "{" &&

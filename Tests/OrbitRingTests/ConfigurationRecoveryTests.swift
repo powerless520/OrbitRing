@@ -42,6 +42,39 @@ final class ConfigurationRecoveryTests: XCTestCase {
         XCTAssertEqual(defaults.data(forKey: backup), bytes)
     }
 
+    func testRepeatedSaveKeepsDistinctBackupAndOriginalBytes() throws {
+        let initial = saved
+        XCTAssertTrue(store.save(initial))
+        let prior = try XCTUnwrap(defaults.data(forKey: current))
+        var edited = initial
+        edited.sound.toggle()
+        XCTAssertTrue(store.save(edited))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let reordered = try encoder.encode(edited)
+        defaults.set(reordered, forKey: current)
+        XCTAssertTrue(store.save(Configuration.load(from: defaults)))
+        XCTAssertEqual(defaults.data(forKey: current), reordered)
+        XCTAssertEqual(defaults.data(forKey: backup), prior)
+        edited.trigger = .side2
+        XCTAssertTrue(store.save(edited))
+        XCTAssertEqual(defaults.data(forKey: backup), reordered)
+        XCTAssertEqual(Configuration.load(from: defaults), edited)
+    }
+
+    func testNormalizedSettingsAreWrittenBackEvenWhenTheyMatchTheLoadedValue() throws {
+        var outOfRange = saved
+        outOfRange.delay = 2
+        let original = try JSONEncoder().encode(outOfRange)
+        defaults.set(original, forKey: current)
+        let corrected = Configuration.load(from: defaults)
+        XCTAssertEqual(corrected.delay, 0.6)
+        XCTAssertTrue(store.save(corrected))
+        let written = try XCTUnwrap(defaults.data(forKey: current))
+        XCTAssertEqual(try JSONDecoder().decode(Configuration.self, from: written), corrected)
+        XCTAssertEqual(defaults.data(forKey: backup), original)
+    }
+
     func testRefusalAcrossLaunchesDoesNotReplaceUnreadablePrimaryOrBackup() throws {
         let good = try JSONEncoder().encode(saved)
         defaults.set(good, forKey: backup)

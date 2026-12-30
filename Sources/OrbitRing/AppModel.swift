@@ -180,6 +180,7 @@ final class AppModel: ObservableObject {
             if monitor.suspended {
                 runner.cancelCapture()
                 screenshotPreview.interruptPending()
+                if persists { LayoutLibrary.shared.cancel() }
             }
             refreshSceneShortcuts()
         }
@@ -196,8 +197,9 @@ final class AppModel: ObservableObject {
         synchronize()
         if persists {
             ProjectWindows.shared.plugins = plugins
-            LayoutLibrary.shared.start(enabled: { [weak self] in self?.config.enabled == true && self?.plugins.running == nil },
-                                       notice: { [weak self] in self?.overlay.notice($0) })
+            LayoutLibrary.shared.start(enabled: { [weak self] in
+                self?.config.enabled == true && self?.monitor.suspended == false && self?.plugins.running == nil
+            }, notice: { [weak self] in self?.overlay.notice($0) })
         }
         monitor.start()
         if !config.enabled { refreshAccess() }

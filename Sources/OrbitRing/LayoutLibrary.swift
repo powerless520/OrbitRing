@@ -163,7 +163,10 @@ struct LayoutDisplay: Identifiable {
 
 @MainActor
 final class LayoutLibrary: ObservableObject {
-    static let shared = LayoutLibrary()
+    static let shared = LayoutLibrary(defaults: .standard, center: NSWorkspace.shared.notificationCenter)
+    private let defaults: UserDefaults
+    private let center: NotificationCenter
+    private var enabled: (() -> Bool)?
     private let key = "orbit.windowGroups.v1"
     @Published private(set) var groups: [LayoutGroup] = []
     @Published private(set) var status = ""
@@ -191,8 +194,10 @@ final class LayoutLibrary: ObservableObject {
             }
     }
 
-    private init() {
-        if let data = UserDefaults.standard.data(forKey: key) {
+    init(defaults: UserDefaults, center: NotificationCenter) {
+        self.defaults = defaults
+        self.center = center
+        if let data = defaults.data(forKey: key) {
             do { groups = try JSONDecoder().decode([LayoutGroup].self, from: data) }
             catch { status = "无法读取已保存的组合布局。" }
         }
@@ -216,23 +221,35 @@ final class LayoutLibrary: ObservableObject {
             if let i = next.firstIndex(where: { $0.id == group.id }) { next[i] = group }
             else { next.append(group) }
         }
-        UserDefaults.standard.set(try JSONEncoder().encode(next), forKey: key)
+        defaults.set(try JSONEncoder().encode(next), forKey: key)
         if delete || groups.first(where: { $0.id == input.id })?.workspace != input.workspace {
             ProjectWindows.shared.forget(input.id)
         }
         groups = next
+        refreshWatcher()
         status = delete ? "布局已删除" : "已保存「\(input.name)」"
     }
 
     func start(enabled: @escaping () -> Bool, notice: @escaping (String) -> Void) {
         stop()
         notify = notice
-        observer = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification,
-                                                                      object: nil, queue: .main) { [weak self] event in
-            guard let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                  let path = app.bundleURL?.resolvingSymlinksInPath().path else { return }
-            Task { @MainActor in
-                guard let self, enabled(), !self.busy, let group = self.groups.first(where: { $0.automatic }),
+        self.enabled = enabled
+        refreshWatcher()
+    }
+
+    private func refreshWatcher() {
+        guard let enabled, groups.contains(where: \.automatic) else {
+            if let observer { center.removeObserver(observer) }
+            observer = nil
+            return
+        }
+        guard observer == nil else { return }
+        observer = center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification,
+                                      object: nil, queue: .main) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, !self.busy, enabled(), let group = self.groups.first(where: \.automatic),
+                      let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                      let path = app.bundleURL?.resolvingSymlinksInPath().path,
                       let slot = group.slots.first(where: { $0.path == path }) else { return }
                 var single = group
                 single.slots = [slot]
@@ -244,8 +261,8 @@ final class LayoutLibrary: ObservableObject {
 
     func stop() {
         task?.cancel()
-        if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
-        observer = nil
+        enabled = nil
+        refreshWatcher()
     }
     func cancel() { task?.cancel() }
 
