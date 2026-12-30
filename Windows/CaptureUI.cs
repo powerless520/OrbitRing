@@ -1,5 +1,5 @@
 using System;
-using System.Diagnostics;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -20,12 +20,17 @@ namespace OrbitRing
     {
         internal static BitmapSource ImageOf(System.Drawing.Bitmap bitmap)
         {
-            using (var stream = new MemoryStream())
+            // Copy the pixels while locked. A decoded PNG frame can still access its
+            // thread-bound decoder for metadata, even after the frame is frozen.
+            var bounds = new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height);
+            var data = bitmap.LockBits(bounds, ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
             {
-                bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png); stream.Position = 0;
-                var result = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                var result = BitmapSource.Create(data.Width, data.Height, 96, 96, PixelFormats.Bgra32, null,
+                    data.Scan0, checked(data.Stride * data.Height), data.Stride);
                 result.Freeze(); return result;
             }
+            finally { bitmap.UnlockBits(data); }
         }
         internal static void Write(BitmapSource image, Stream stream)
         {
@@ -154,15 +159,19 @@ namespace OrbitRing
                 void Closed(object sender, EventArgs args) => stop.Cancel();
                 w.Closed += Closed;
                 try {
+                    // Freeze on the owner thread. Start exactly one cancellable
+                    // read before Show so the native OCR can overlap the first paint.
+                    var source = image.IsFrozen ? image : (BitmapSource)image.GetAsFrozen();
+                    var recognition = Task.Run(() => read(source, token), token);
                     w.Show();
-                    var result = await Task.Run(() => read(image, token), token);
-                    if (token.IsCancellationRequested) return;
+                    var result = await recognition;
+                    if (token.IsCancellationRequested || !w.IsVisible) return;
                     text.Text = string.IsNullOrWhiteSpace(result) ? "未识别到文字，请重新框选。" : result;
                     text.IsReadOnly = false;
                     bar.IsEnabled = !string.IsNullOrWhiteSpace(result);
                 } catch (Exception ex) {
-                    if (token.IsCancellationRequested) return;
-                    text.Text = "无法识别，请检查 Windows 语言包中的 OCR 组件。\n" + ex.GetBaseException().Message;
+                    if (token.IsCancellationRequested || !w.IsVisible) return;
+                    text.Text = "无法识别。\n" + ex.GetBaseException().Message;
                     bar.IsEnabled = false;
                 } finally {
                     w.Closed -= Closed;
@@ -196,6 +205,16 @@ namespace OrbitRing
                 throw new InvalidOperationException("Closing the reader must discard the pending result");
         }
 
+        internal static byte[] OcrPixels(BitmapSource image)
+        {
+            if (image.Format != PixelFormats.Bgra32)
+                image = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+            int stride = checked(image.PixelWidth * 4);
+            var pixels = new byte[checked(stride * image.PixelHeight)];
+            image.CopyPixels(pixels, stride, 0);
+            return pixels;
+        }
+
         // Use the system WinRT projection at runtime; builds don't require the Windows UWP SDK.
         internal static async Task<string> ReadText(BitmapSource image, CancellationToken token)
         {
@@ -213,29 +232,28 @@ namespace OrbitRing
                 return job.GetType().GetProperty("Result").GetValue(job);
             }
             var engine = Win("Media.Ocr.OcrEngine");
+            int width = image.PixelWidth, height = image.PixelHeight;
+            var limit = (uint)engine.GetProperty("MaxImageDimension").GetValue(null);
+            if (width > limit || height > limit)
+                throw new InvalidOperationException($"选区过大，请将宽度和高度缩小到 {limit} 像素以内。");
             var ocr = engine.GetMethod("TryCreateFromUserProfileLanguages").Invoke(null, null);
-            if (ocr == null) throw new InvalidOperationException("未安装可用的文字识别语言。");
-            using (var bytes = new MemoryStream())
+            if (ocr == null) throw new InvalidOperationException("请在 Windows 语言包中安装文字识别组件。");
+
+            token.ThrowIfCancellationRequested();
+            var extension = runtime.GetType("System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions");
+            var buffer = extension.GetMethod("AsBuffer", new[] { typeof(byte[]) }).Invoke(null, new object[] { OcrPixels(image) });
+            token.ThrowIfCancellationRequested();
+            var software = Win("Graphics.Imaging.SoftwareBitmap");
+            var fromBuffer = software.GetMethods().Single(m => m.Name == "CreateCopyFromBuffer" && m.GetParameters().Length == 5);
+            var format = Enum.Parse(Win("Graphics.Imaging.BitmapPixelFormat"), "Bgra8");
+            var alpha = Enum.Parse(Win("Graphics.Imaging.BitmapAlphaMode"), "Ignore");
+            using (var pixels = (IDisposable)fromBuffer.Invoke(null, new object[] { buffer, format, width, height, alpha }))
             {
                 token.ThrowIfCancellationRequested();
-                Write(image, bytes); bytes.Position = 0;
+                var output = Win("Media.Ocr.OcrResult");
+                var result = await Wait(engine.GetMethod("RecognizeAsync").Invoke(ocr, new object[] { pixels }), output);
                 token.ThrowIfCancellationRequested();
-                var extension = runtime.GetType("System.IO.WindowsRuntimeStreamExtensions");
-                using (var random = (IDisposable)extension.GetMethod("AsRandomAccessStream").Invoke(null, new object[] { bytes }))
-                {
-                    var decoder = Win("Graphics.Imaging.BitmapDecoder");
-                    var fromStream = decoder.GetMethods().Single(m => m.Name == "CreateAsync" && m.GetParameters().Length == 1);
-                    var decoded = await Wait(fromStream.Invoke(null, new object[] { random }), decoder);
-                    token.ThrowIfCancellationRequested();
-                    var software = Win("Graphics.Imaging.SoftwareBitmap");
-                    using (var pixels = (IDisposable)await Wait(decoder.GetMethod("GetSoftwareBitmapAsync", Type.EmptyTypes).Invoke(decoded, null), software))
-                    {
-                        token.ThrowIfCancellationRequested();
-                        var output = Win("Media.Ocr.OcrResult");
-                        var result = await Wait(engine.GetMethod("RecognizeAsync").Invoke(ocr, new object[] { pixels }), output);
-                        return (string)output.GetProperty("Text").GetValue(result);
-                    }
-                }
+                return (string)output.GetProperty("Text").GetValue(result);
             }
         }
     }

@@ -527,6 +527,7 @@ namespace OrbitRing
                         CheckFailureDialog(test);
                         CheckWindowEditor(test, config);
                         MarkupWindow.CheckEditing();
+                        await CheckCapturePixels();
                         await CaptureUI.CheckReaderCancellation();
                         var popup = new Overlay(config.Active.actions, config, false, silent, choice => {});
                         popup.Show(); popup.UpdateLayout(); popup.Complete(false);
@@ -547,6 +548,34 @@ namespace OrbitRing
                 }));
                 test.Show(); Run(); return code;
             } catch (Exception ex) { File.WriteAllText("smoke-error.txt", ex.ToString()); return 1; }
+        }
+
+        private static async Task CheckCapturePixels()
+        {
+            // Exercise both thread boundaries without capturing the desktop or needing an OCR language pack.
+            var image = await Task.Run(() => {
+                using (var bitmap = new System.Drawing.Bitmap(3, 2)) {
+                    bitmap.SetPixel(0, 0, System.Drawing.Color.Red);
+                    bitmap.SetPixel(2, 1, System.Drawing.Color.Blue);
+                    return CaptureUI.ImageOf(bitmap);
+                }
+            });
+            if (!image.IsFrozen || image.PixelWidth != 3 || image.PixelHeight != 2)
+                throw new InvalidDataException("Invalid screenshot snapshot");
+            var converted = new FormatConvertedBitmap(image, PixelFormats.Bgr24, null, 0);
+            converted.Freeze();
+            var pixels = await Task.Run(() => CaptureUI.OcrPixels(converted));
+            if (pixels.Length != 24 || pixels[2] != 255 || pixels[3] != 255 || pixels[20] != 255 || pixels[23] != 255)
+                throw new InvalidDataException("Unexpected OCR pixel format or row order");
+            using (var stream = new MemoryStream()) {
+                CaptureUI.Write(image, stream);
+                stream.Position = 0;
+                var frame = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                frame.Freeze();
+                var decoded = await Task.Run(() => CaptureUI.OcrPixels(frame));
+                if (!decoded.SequenceEqual(CaptureUI.OcrPixels(image)))
+                    throw new InvalidDataException("Screenshot PNG round trip changed pixels");
+            }
         }
 
         private static void CheckWindowEditor(Studio test, Settings config)
