@@ -22,6 +22,17 @@ if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0 -or !(Test-Path windows-preview
 }
 ```
 
+### Windows 本机截图识字
+
+在 Windows 10 或 11 上可单独运行[识字检查](../Windows/Benchmarks/OcrProbe.cs)。它只使用内存中的数字图片，复用客户端的识字路径，不采集桌面或读写系统剪贴板。该入口只编入测试程序。
+
+```powershell
+dotnet build Windows/Benchmarks/Baseline.csproj -c Release
+./Windows/Benchmarks/bin/Release/net48/Baseline.exe --ocr
+```
+
+非标签构建会检查预先取消和超大图片拒绝。有匹配的系统语言包时，再核对九个数字的识别结果。没有匹配语言包时日志会明确标记跳过，不能据此判定实际识字通过。真实中文、代码标点和多屏框选需另做实机验证。
+
 ## macOS
 
 准备支持 macOS 14 目标的 Xcode 工具链，完整功能需要 Swift 6。探针编译两套静态库和调用端，检查通用二进制并运行本机架构。
@@ -153,6 +164,8 @@ Windows 的核心测试与 Mac 的 WorkspaceTests 覆盖二级轮盘复制、独
 ## CI
 
 指向 master 的相关 PR 通过 macos.yml 复用 windows.yml，并行验证双端。在 GitHub Actions 中选择 **Test and package Vekori → Run workflow**，选定分支即可手动运行同一套检查。Windows 合入 master 后还会对相关路径独立执行检查。
+
+要单独测 Windows 桌面，在 **Windows desktop checks → Run workflow** 勾选 `measure_desktop`。它只在手动运行分支检查时生效。查看 **Measure desktop standby and wheel latency** 步骤，分别记录运行器上的待机占用和模拟长按结果。[测试条件与复测方法](Performance.md#真实划选和待机)
 
 手动运行时可勾选 Intel 选项，适合验证 x86_64 或 Apple 芯片运行器繁忙时使用。PR 和标签构建继续使用 `macos-latest`。在运行摘要中查看 macOS 手势回放结果，从 Artifacts 下载同一次运行的文件。对比性能时请核对报告中的处理器架构。
 

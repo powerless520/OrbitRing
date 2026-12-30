@@ -4,12 +4,14 @@ import Foundation
 @MainActor
 final class ConfigurationSaver {
     private let queue = DispatchQueue(label: "Vekori.settings", qos: .utility)
-    private let save: @Sendable (Configuration) -> Void
+    private let save: @Sendable (Configuration) -> Bool
+    var didSave: ((Bool) -> Void)?
+    private var revision: UInt = 0
     private var pending: Configuration?
     private var timer: Timer?
     private var firstEdit: TimeInterval = 0
 
-    init(save: @escaping @Sendable (Configuration) -> Void = { $0.save() }) {
+    init(save: @escaping @Sendable (Configuration) -> Bool = { $0.save() }) {
         self.save = save
     }
 
@@ -18,6 +20,7 @@ final class ConfigurationSaver {
     }
 
     func schedule(_ value: Configuration) {
+        revision &+= 1
         pending = value
         let now = ProcessInfo.processInfo.systemUptime
         if let timer {
@@ -39,7 +42,14 @@ final class ConfigurationSaver {
         timer = nil
         guard let value = pending else { return }
         pending = nil
-        queue.async { [save] in save(value) }
+        let submitted = revision
+        queue.async { [weak self, save] in
+            let success = save(value)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, revision == submitted else { return }
+                didSave?(success)
+            }
+        }
     }
 
     func finish() {

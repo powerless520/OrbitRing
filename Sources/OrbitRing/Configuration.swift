@@ -196,6 +196,11 @@ struct Configuration: Codable, Equatable {
         Set(scenes.compactMap(\.shortcut)).count == scenes.compactMap(\.shortcut).count
     }
 
+    static func decodeLayout(_ data: Data) -> Self? {
+        guard let stored = try? JSONDecoder().decode(Self.self, from: data), stored.validLayout else { return nil }
+        return stored
+    }
+
     static func decodeStored(_ data: Data, version: Int) -> Self? {
         var config: Self
         if version == 1 {
@@ -210,11 +215,11 @@ struct Configuration: Codable, Equatable {
             config.theme = old.theme
             config.volume = old.volume
             config.enabled = old.enabled
+            guard config.validLayout else { return nil }
         } else {
-            guard let stored = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+            guard let stored = decodeLayout(data) else { return nil }
             config = stored
         }
-        guard config.validLayout else { return nil }
         if version <= 2 {
             for i in config.profiles.indices {
                 config.profiles[i].actions = config.profiles[i].actions.map { $0.upgradingLegacyBrowser() }

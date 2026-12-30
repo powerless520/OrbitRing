@@ -6,19 +6,51 @@ namespace OrbitRing
 {
     internal sealed class GestureTiming
     {
-        internal bool Enabled;
+        private readonly Func<double> clock;
+        private double? armed, showing;
+        private bool enabled;
+        internal bool Enabled {
+            get => enabled;
+            set { enabled = value; armed = showing = null; }
+        }
+        internal GestureTiming(Func<double> clock = null)
+        {
+            this.clock = clock ?? (() => System.Diagnostics.Stopwatch.GetTimestamp() * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+        }
         private readonly System.Collections.Generic.Queue<double>[] samples =
-            Enumerable.Range(0, 3).Select(_ => new System.Collections.Generic.Queue<double>()).ToArray();
+            Enumerable.Range(0, 4).Select(_ => new System.Collections.Generic.Queue<double>()).ToArray();
+        internal void Arm()
+        {
+            if (!Enabled) return;
+            armed = clock();
+            showing = null;
+        }
+        internal void Trigger(bool direct)
+        {
+            if (!Enabled || !armed.HasValue || showing.HasValue) return;
+            double now = clock();
+            Add(0, now - armed.Value);
+            if (direct) armed = null;
+            else showing = now;
+        }
+        internal void Rendered()
+        {
+            if (!Enabled || !armed.HasValue || !showing.HasValue) return;
+            double now = clock();
+            Add(1, now - showing.Value);
+            Add(3, now - armed.Value);
+            armed = showing = null;
+        }
         internal void Add(int stage, double ms)
         {
             if (!Enabled || ms < 0 || double.IsNaN(ms) || double.IsInfinity(ms)) return;
             if (samples[stage].Count == 256) samples[stage].Dequeue();
             samples[stage].Enqueue(ms);
         }
-        internal void Clear() { foreach (var group in samples) group.Clear(); }
+        internal void Clear() { armed = showing = null; foreach (var group in samples) group.Clear(); }
         internal string Summary {
             get {
-                string[] labels = { "按下至触发", "触发至首次窗口更新", "松键至动作回调" };
+                string[] labels = { "按下至触发", "触发至内容呈现", "松键至动作回调", "唤起总耗时（含长按）" };
                 var rows = new System.Collections.Generic.List<string>();
                 for (int i = 0; i < samples.Length; i++) {
                     var values = samples[i].OrderBy(n => n).ToArray();

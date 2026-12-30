@@ -56,19 +56,20 @@ namespace OrbitRing
         internal void Refresh()
         {
             if (source == null || source.IsDisposed) return;
+            bool enabled = !Diagnosing && !settings.paused && !DesktopTools.Session.Suspended;
             foreach (var pair in registered.ToArray()) {
-                if (!Diagnosing && !settings.paused && settings.scenes.Any(s => s.id == pair.Value && s.shortcut == pair.Key)) continue;
+                if (enabled && settings.scenes.Any(s => s.id == pair.Value && s.shortcut == pair.Key)) continue;
                 UnregisterHotKey(source.Handle, BaseId + pair.Key);
                 registered.Remove(pair.Key);
             }
-            bool wantSearch = settings.searchHotkey && !Diagnosing && !settings.paused;
+            bool wantSearch = settings.searchHotkey && enabled;
             if (wantSearch && !SearchRegistered)
                 SearchRegistered = RegisterHotKey(source.Handle, SearchId, 0x4006, 0x20); // Ctrl + Shift + Space, no repeat
             if (!wantSearch && SearchRegistered) {
                 UnregisterHotKey(source.Handle, SearchId);
                 SearchRegistered = false;
             }
-            string wanted = Diagnosing || settings.paused ? null : settings.tools.captureKey;
+            string wanted = enabled ? settings.tools.captureKey : null;
             if (captureKey != wanted) {
                 if (captureKey != null) UnregisterHotKey(source.Handle, CaptureId);
                 captureKey = null;
@@ -80,7 +81,7 @@ namespace OrbitRing
                     else studio.Note("截图快捷键已被占用，请在截图与贴图中重新录制。");
                 }
             }
-            if (Diagnosing || settings.paused) return;
+            if (!enabled) return;
             foreach (var scene in settings.scenes) {
                 int key = scene.shortcut;
                 if (key != 0 && !registered.ContainsKey(key) &&
@@ -91,28 +92,31 @@ namespace OrbitRing
 
         private IntPtr Receive(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (message == HotkeyMessage && wParam.ToInt32() == CaptureId && captureKey != null) {
+            if (message != HotkeyMessage || DesktopTools.Session.Suspended || settings.paused || Diagnosing)
+                return IntPtr.Zero;
+            if (wParam.ToInt32() == CaptureId && captureKey != null) {
                 handled = true;
                 var front = Native.GetForegroundWindow();
-                if (!Diagnosing && !settings.paused && !studio.SceneBlocked && !studio.Exiting && !Snip.Active &&
+                if (!studio.SceneBlocked && !studio.Exiting && !Snip.Active &&
                     !DesktopTools.SearchActive && settings.Resolve(Native.ExecutableFor(front)) != null)
                     Snip.Begin("copy");
                 return IntPtr.Zero;
             }
-            if (message == HotkeyMessage && wParam.ToInt32() == SearchId && SearchRegistered) {
+            if (wParam.ToInt32() == SearchId && SearchRegistered) {
                 handled = true;
                 var front = Native.GetForegroundWindow();
-                if (!Diagnosing && settings.searchHotkey && settings.Resolve(Native.ExecutableFor(front)) != null)
+                if (settings.searchHotkey && settings.Resolve(Native.ExecutableFor(front)) != null)
                     Search?.Invoke(front);
                 return IntPtr.Zero;
             }
-            if (message == HotkeyMessage && registered.TryGetValue(wParam.ToInt32() - BaseId, out string id)) {
+            if (registered.TryGetValue(wParam.ToInt32() - BaseId, out string id)) {
                 handled = true;
                 var origin = Native.GetForegroundWindow();
-                if (DesktopTools.SearchActive || settings.paused || origin == IntPtr.Zero || studio.SceneBlocked || Snip.Active) return IntPtr.Zero;
+                if (DesktopTools.SearchActive || origin == IntPtr.Zero || studio.SceneBlocked || Snip.Active) return IntPtr.Zero;
                 if (settings.rules.Count > 0 && settings.Resolve(Native.ExecutableFor(origin)) == null) return IntPtr.Zero;
+                var session = DesktopTools.Session.Token;
                 studio.Dispatcher.BeginInvoke(new Action(() => {
-                    if (!Diagnosing && !settings.paused && !studio.SceneBlocked && !Snip.Active && Native.GetForegroundWindow() == origin)
+                    if (!session.IsCancellationRequested && !Diagnosing && !settings.paused && !studio.SceneBlocked && !Snip.Active && Native.GetForegroundWindow() == origin)
                         studio.RunScene(id, origin);
                 }));
             }

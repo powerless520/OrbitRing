@@ -198,23 +198,72 @@ private actor OCRSession {
     }
 }
 
+// Created only when the user requests text, before constructing the window.
+// Closing one document must never cancel a different window's analysis.
+@MainActor
+final class ScreenshotRecognition {
+    let result: Task<String, Error>
+    let preview: Task<CGImage?, Never>
+    private(set) var cancelled = false
+    private(set) var pending = true
+
+    init(_ image: CGImage, recognize: @escaping @Sendable (CGImage) async throws -> String = {
+        try await ScreenshotOCR.recognize($0)
+    }) {
+        result = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            let value = try await recognize(image)
+            try Task.checkCancellation()
+            return value
+        }
+        preview = Task.detached(priority: .userInitiated) { await ScreenshotPreviewSize.text.render(image) }
+    }
+
+    func cancel() {
+        cancelled = true
+        pending = false
+        result.cancel()
+        preview.cancel()
+    }
+
+    // Completion on the worker does not count until the UI accepts it.
+    func acceptResult() -> Bool {
+        guard pending else { return false }
+        pending = false
+        return true
+    }
+}
+
 struct ScreenshotText: View {
-    let image: CGImage
-    let scan: Task<String, Error>
+    let recognition: ScreenshotRecognition
+    @State private var preview: CGImage?
+    let close: () -> Void
     let translateImmediately: Bool
     let translate: (String) -> Void
     let copied: () -> Void
     @State private var loading = true
+    @State private var slow = false
     @State private var text = ""
     @State private var problem: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Image(decorative: image, scale: 1).resizable().scaledToFit()
-                .frame(maxWidth: .infinity, maxHeight: 150)
-                .background(.black.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
+            ZStack {
+                if let preview { Image(decorative: preview, scale: 1).resizable().scaledToFit() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: 150)
+            .background(.black.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
+            .task {
+                let image = await recognition.preview.value
+                if !Task.isCancelled && !recognition.cancelled { preview = image }
+            }
             if loading {
-                ProgressView("正在本机识别文字…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                ProgressView("正在本机识别文字…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        if !Task.isCancelled && loading { slow = true }
+                    }
             } else {
                 TextEditor(text: $text)
                     .font(.system(size: 14, design: .monospaced))
@@ -222,29 +271,39 @@ struct ScreenshotText: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(.secondary.opacity(0.22)))
             }
             HStack {
-                Text(problem ?? (text.utf8.count > 65536 ? "请先精简至 64 KB 以内再翻译" : "本地识别 · 可编辑后复制"))
-                    .font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Button("翻译…") { translate(text) }
-                    .disabled(text.isEmpty || text.utf8.count > 65536)
-                Button("复制并关闭") {
-                    let board = NSPasteboard.general
-                    board.clearContents()
-                    if board.setString(text, forType: .string) { copied() }
-                    else { problem = "复制失败，请重试" }
-                }.buttonStyle(.borderedProminent).disabled(text.isEmpty)
+                if loading {
+                    Text(slow ? "仍在本机处理，首次加载或大图识别可能稍久。" : "按 Esc 可取消，不会改动剪贴板。")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("取消识别", action: close).keyboardShortcut(.cancelAction)
+                } else {
+                    Text(problem ?? (text.utf8.count > 65536 ? "请先精简至 64 KB 以内再翻译" : "本地识别 · 可编辑后复制"))
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("翻译…") { translate(text) }
+                        .disabled(text.isEmpty || text.utf8.count > 65536)
+                    Button("复制并关闭") {
+                        let board = NSPasteboard.general
+                        board.clearContents()
+                        if board.setString(text, forType: .string) { copied() }
+                        else { problem = "复制失败，请重试" }
+                    }.buttonStyle(.borderedProminent).disabled(text.isEmpty)
+                }
             }
         }.padding(16)
         .task {
-            defer { loading = false }
+            guard loading else { return }
             do {
-                let result = try await scan.value
-                guard !Task.isCancelled, !scan.isCancelled else { return }
+                let result = try await recognition.result.value
+                guard !Task.isCancelled, recognition.acceptResult() else { return }
+                loading = false
                 if result.isEmpty { problem = "未识别到文字，请放大原图后重新截图"; return }
                 text = result
                 if translateImmediately && result.utf8.count <= 65536 { translate(result) }
             } catch {
-                if !Task.isCancelled && !scan.isCancelled { problem = "识别失败，请尝试截取更小的区域" }
+                guard !Task.isCancelled, recognition.acceptResult() else { return }
+                loading = false
+                problem = "识别失败，请尝试截取更小的区域"
             }
         }
     }

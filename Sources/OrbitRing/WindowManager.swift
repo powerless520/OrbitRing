@@ -380,15 +380,17 @@ extension FocusedWindow: WindowTarget {
 @MainActor
 struct StudioTarget: WindowTarget {
     let window: StudioWindow
-    fileprivate var identity: WindowIdentity { .studio(window.layoutID) }
+    private let layoutID: UUID
+    fileprivate var identity: WindowIdentity { .studio(layoutID) }
 
     init(keyWindow: NSWindow?) throws {
         guard let studio = keyWindow as? StudioWindow else { throw LayoutIssue.ownWindow }
         window = studio
+        layoutID = studio.layoutID
     }
 
     private func checkFocus() throws {
-        guard NSApp.isActive, NSApp.keyWindow === window, window.isVisible, !window.isMiniaturized,
+        guard window.layoutID == layoutID, NSApp.isActive, NSApp.keyWindow === window, window.isVisible, !window.isMiniaturized,
               window.attachedSheet == nil, NSApp.modalWindow == nil, window.wheelModel?.showsAccess != true
         else { throw LayoutIssue.focusChanged }
         if window.styleMask.contains(.fullScreen) { throw LayoutIssue.fullScreen }

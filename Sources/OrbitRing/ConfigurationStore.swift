@@ -182,14 +182,22 @@ struct ConfigurationStore {
 
     /// Called on the serial save queue. Do not promote an unreadable snapshot into the backup.
     func save(_ value: Configuration) -> Bool {
-        guard value.validLayout, let bytes = try? JSONEncoder().encode(value) else { return false }
+        guard value.validLayout else { return false }
+        let previous: Data?
         if let raw = defaults.object(forKey: Self.current) {
-            guard let previous = raw as? Data, Configuration.decodeStored(previous, version: 13) != nil else {
-                return false
-            }
-            defaults.set(previous, forKey: Self.backup)
+            guard let data = raw as? Data, let stored = Configuration.decodeLayout(data) else { return false }
+            // Compare before normalization so a repaired value can still be saved.
+            // JSON key ordering can vary even for identical settings.
+            if stored == value { return true }
+            previous = data
         } else {
             guard read().recovery == nil else { return false }
+            previous = nil
+        }
+        guard let bytes = try? JSONEncoder().encode(value) else { return false }
+        if let previous {
+            defaults.set(previous, forKey: Self.backup)
+        } else {
             // On first save keep the prior Mac configuration available for downgrades.
             let previous = defaults.data(forKey: Self.preAutomation) ?? defaults.data(forKey: Self.preScenes)
                 ?? defaults.data(forKey: Self.previous)

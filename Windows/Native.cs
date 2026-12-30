@@ -471,28 +471,44 @@ namespace OrbitRing
         private readonly DispatcherTimer probeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
         private Action<string> probe;
         private int probeMouse;
+        private int probeDelay;
         private IntPtr probeWindow;
         private readonly Stopwatch probeWatch = new Stopwatch();
         private string probeProblem;
         internal bool Diagnosing => probe != null;
-        internal string ListenerStatus => settings.paused || !timer.IsEnabled ? "已暂停" :
+        // A mouse listener can be armed with no running timer. The configured
+        // trigger belongs to the listener until it is suspended or replaced.
+        private bool Suspended => settings.paused || sessionLocked || sleeping;
+        private bool Listening => !disposed && !Suspended && configured >= 0;
+        internal string ListenerStatus => !Listening ? "已暂停" :
             TriggerBinding.IsMouse(configured) && buttonHook == IntPtr.Zero ? "鼠标监听未连接" : "正在监听";
+
+        internal void RecheckListener()
+        {
+            if (!Listening || Diagnosing) return;
+            if (TriggerBinding.IsMouse(configured) && buttonHook == IntPtr.Zero)
+                buttonHook = SetWindowsHookExW(14, buttonCallback, GetModuleHandle(null), 0);
+        }
 
         internal void Diagnose(Action<string> result)
         {
             if (Diagnosing) { FinishProbe("已取消试按。"); return; }
-            if (settings.paused || !timer.IsEnabled) { result("监听已暂停，请先恢复监听。"); return; }
+            if (!Listening) { result("监听已暂停，请先恢复监听。"); return; }
             if (held || capturedButton != 0 || blocked()) { result("请先松开触发键并结束当前操作。"); return; }
+            RecheckListener();
             if (TriggerBinding.IsMouse(configured) && buttonHook == IntPtr.Zero) {
                 result("未能连接鼠标监听，请重新启用监听。"); return;
             }
+            gesture++; // Ignore results still pending from a previous quick flick.
             probe = result;
+            probeDelay = settings.delay;
             probeWatch.Reset();
             probeWindow = IntPtr.Zero;
             probeMouse = 0;
             probeProblem = null;
             interrupted = false;
             gate.Reset(PressedMask() != 0);
+            UpdatePolling();
             probeTimer.Start();
         }
 
@@ -506,6 +522,7 @@ namespace OrbitRing
             probeMouse = 0;
             probeWatch.Reset();
             gate.Reset(PressedMask() != 0);
+            UpdatePolling();
             notify(message);
         }
 
@@ -526,10 +543,12 @@ namespace OrbitRing
                 keyHook = SetWindowsHookExW(13, keyboard, GetModuleHandle(null), 0);
                 if (!TriggerBinding.IsMouse(configured))
                     mouseHook = SetWindowsHookExW(14, mouse, GetModuleHandle(null), 0);
-                if (keyHook == IntPtr.Zero) probeProblem = "键盘监听未连接，请重新启用监听。";
+                if (keyHook == IntPtr.Zero) probeProblem ??= "键盘监听未连接，请重新启用监听。";
+                if (!TriggerBinding.IsMouse(configured) && mouseHook == IntPtr.Zero)
+                    probeProblem ??= "鼠标监听未连接，请重新启用监听。";
             }
-            if (Native.GetForegroundWindow() != probeWindow) probeProblem = "试按期间前台窗口发生变化。";
-            if (interrupted || (mask & ~wanted) != 0) probeProblem = "其他按键或鼠标操作打断了长按。";
+            if (Native.GetForegroundWindow() != probeWindow) probeProblem ??= "试按期间前台窗口发生变化。";
+            if (interrupted || (mask & ~wanted) != 0) probeProblem ??= "其他按键或鼠标操作打断了长按。";
             if ((mask & wanted) == wanted) return;
             long ms = probeWatch.ElapsedMilliseconds;
             FinishProbe(probeProblem ?? (ms < settings.delay ?
@@ -591,13 +610,20 @@ namespace OrbitRing
             return CallNextHookEx(IntPtr.Zero, code, msg, data);
         }
 
+        internal Action SessionActivityChanged;
+        private void RefreshSession()
+        {
+            if (disposed || !DesktopTools.UpdateSession(sessionLocked, sleeping)) return;
+            Refresh();
+            SessionActivityChanged?.Invoke();
+        }
+
         private void SessionChanged(object sender, SessionSwitchEventArgs e)
         {
             if (e.Reason != SessionSwitchReason.SessionLock && e.Reason != SessionSwitchReason.SessionUnlock) return;
             timer.Dispatcher.BeginInvoke(new Action(() => {
                 sessionLocked = e.Reason == SessionSwitchReason.SessionLock;
-                DesktopTools.ResetHistory();
-                Refresh();
+                RefreshSession();
             }));
         }
 
@@ -606,46 +632,50 @@ namespace OrbitRing
             if (e.Mode == PowerModes.StatusChange) return;
             timer.Dispatcher.BeginInvoke(new Action(() => {
                 sleeping = e.Mode == PowerModes.Suspend;
-                if (sleeping) DesktopTools.ResetHistory();
-                Refresh();
+                RefreshSession();
             }));
         }
 
         public void Refresh()
         {
             if (disposed) return;
-            int ms = PollInterval();
-            if (ms == 0 || configured != settings.trigger) {
+            int target = Suspended ? -1 : settings.trigger;
+            if (configured != target) {
+                configured = -1;
+                timer.Stop();
                 DesktopTools.CancelDrag();
                 FinishProbe("监听状态已改变，请重新试按。");
-                configured = settings.trigger;
                 ReleaseButton();
-                timer.Stop();
                 ReleaseHooks();
                 gesture++;
                 held = false; heldProfile = null; heldProject = null; selectionRead = null;
                 var active = overlay;
                 overlay = null;
                 active?.Complete(false);
-                if (ms == 0) return;
+                configured = target;
+                if (Listening) {
+                    // Resuming with the trigger down must not arm a new gesture mid-shortcut.
+                    gate.Reset(PressedMask() != 0);
+                    if (TriggerBinding.IsMouse(configured))
+                        buttonHook = SetWindowsHookExW(14, buttonCallback, GetModuleHandle(null), 0);
+                }
             }
-            if (!timer.IsEnabled) {
-                // Resuming with the trigger down must not arm a new gesture mid-shortcut.
-                gate.Reset(PressedMask() != 0);
-                if (TriggerBinding.IsMouse(configured))
-                    buttonHook = SetWindowsHookExW(14, buttonCallback, GetModuleHandle(null), 0);
-            }
-            SetInterval(ms);
-            if (!timer.IsEnabled) timer.Start();
+            if (Diagnosing && probeDelay != settings.delay) FinishProbe("长按时间已改变，请重新试按。");
+            UpdatePolling();
         }
 
-        private int PollInterval() => polling.Interval(settings.paused || sessionLocked || sleeping,
-            held, settings.quickFlick, settings.delay, unchecked((uint)Environment.TickCount));
-
-        private void SetInterval(int ms)
+        private void UpdatePolling()
         {
+            Schedule(timer, polling.Interval(!Listening, held, settings.quickFlick, settings.delay,
+                unchecked((uint)Environment.TickCount), Diagnosing, configured, settings.tools.drag));
+        }
+
+        internal static void Schedule(DispatcherTimer timer, int ms)
+        {
+            if (ms == 0) { timer.Stop(); return; }
             var interval = TimeSpan.FromMilliseconds(ms);
             if (interval != timer.Interval) timer.Interval = interval;
+            if (!timer.IsEnabled) timer.Start();
         }
 
         private void BeginFlick()
@@ -666,7 +696,7 @@ namespace OrbitRing
 
         private async void ReleaseFlick(Point p)
         {
-            if (Timing.Enabled) Timing.Add(0, watch.Elapsed.TotalMilliseconds);
+            Timing.Trigger(direct: true);
             // No transient window, animation or hover sound when release beats the next draw.
             var aim = new Aim();
             var profile = heldProfile;
@@ -675,8 +705,8 @@ namespace OrbitRing
             if (read != null && !read.IsCompleted) {
                 int current = gesture;
                 await Task.WhenAny(read, Task.Delay(SelectionBudget));
-                if (disposed || current != gesture || !timer.IsEnabled || sessionLocked || sleeping || blocked() ||
-                    settings.paused || !settings.tools.textSelection || Native.GetForegroundWindow() != foreground) return;
+                if (current != gesture || !Listening || blocked() || !settings.tools.textSelection ||
+                    Native.GetForegroundWindow() != foreground) return;
             }
             var text = read?.Status == TaskStatus.RanToCompletion ? read.Result : null;
             var presented = text != null ? DesktopTools.TextWheel() : project?.Profile.actions ?? WheelMenus.Present(profile.actions, settings.tools, Forms.Screen.AllScreens.Length > 1);
@@ -696,7 +726,7 @@ namespace OrbitRing
 
         private void Tick(object sender, EventArgs args)
         {
-            if (disposed || !timer.IsEnabled) return;
+            if (!Listening) return;
             if (Diagnosing) { ObserveProbe(); return; }
             if (settings.tools.drag && DesktopTools.DragTick(settings, held || blocked())) {
                 gate.Reset(true); // Do not start a new hold when the mouse is released before Alt.
@@ -707,11 +737,12 @@ namespace OrbitRing
             if (mouseMode && !held && capturedButton == 0) return;
             bool down = gate.Down(TriggerBinding.Mask(trigger), PressedMask(), held, out bool conflict);
             if (!held && !down) {
-                if (!settings.quickFlick && settings.delay >= 200) SetInterval(PollInterval());
+                if (!settings.quickFlick && settings.delay >= 200) UpdatePolling();
                 return;
             }
             if (held && interrupted && down && overlay == null && keyHook == IntPtr.Zero && mouseHook == IntPtr.Zero) return;
             if (down && !held) {
+                Timing.Arm();
                 held = true; gesture++;
                 fast = settings.quickFlick;
                 Refresh();
@@ -761,8 +792,7 @@ namespace OrbitRing
                 return;
             }
             var front = foreground;
-            var renderTime = Timing.Enabled ? Stopwatch.StartNew() : null;
-            if (renderTime != null) Timing.Add(0, watch.Elapsed.TotalMilliseconds);
+            Timing.Trigger(direct: false);
             var text = SelectedText;
             selectionRead = null;
             overlay = new Overlay(text != null ? DesktopTools.TextWheel() : heldProfile.actions, settings, false, audio, item => {
@@ -772,11 +802,8 @@ namespace OrbitRing
                 else if (project != null) ProjectFinished(project, item, front);
                 else finished(item, front);
             }, flick ? (Point?)origin : null, front, text != null ? "划词工具" : project?.Project.Name);
-            if (renderTime != null) overlay.ContentRendered += (senderWindow, argsWindow) => {
-                if (ReferenceEquals(senderWindow, overlay) && renderTime.IsRunning) {
-                    renderTime.Stop();
-                    Timing.Add(1, renderTime.Elapsed.TotalMilliseconds);
-                }
+            if (Timing.Enabled) overlay.ContentRendered += (senderWindow, argsWindow) => {
+                if (ReferenceEquals(senderWindow, overlay)) Timing.Rendered();
             };
             overlay.Show();
         }

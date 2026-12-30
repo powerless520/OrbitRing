@@ -53,10 +53,16 @@ final class FrozenCaptureTests: XCTestCase {
         XCTAssertEqual(board.changeCount, original)
         board.clearContents()
         board.setString("保留", forType: .string)
-        guard case .preview(_, _, false) = await ActionRunner.frozenResult(
+        guard case .preview(_, _, .some(let retry)) = await ActionRunner.frozenResult(
             image, command: .copy, previousChange: original, board: board) else { return XCTFail() }
         XCTAssertEqual(board.string(forType: .string), "保留")
-        guard case .preview(_, _, true) = await ActionRunner.frozenResult(
+        XCTAssertEqual(NSBitmapImageRep(data: retry)?.pixelsWide, image.width)
+        let updated = board.changeCount
+        guard case .notice = await ActionRunner.frozenResult(
+            image, command: .copy, previousChange: updated, board: board, isCurrent: { false })
+        else { return XCTFail("Cancelled selection must not deliver") }
+        XCTAssertEqual(board.changeCount, updated)
+        guard case .preview(_, _, nil) = await ActionRunner.frozenResult(
             image, command: .copy, previousChange: board.changeCount, board: board) else { return XCTFail() }
         let result = try XCTUnwrap(board.data(forType: .png).flatMap { NSBitmapImageRep(data: $0) })
         XCTAssertEqual(result.pixelsWide, 4)

@@ -1,6 +1,12 @@
 name: Windows desktop checks
 on:
   workflow_dispatch:
+    inputs:
+      measure_desktop:
+        description: Measure idle CPU, memory and wheel latency on the Windows runner
+        required: false
+        type: boolean
+        default: false
   workflow_call:
   push:
     branches: [master]
@@ -35,6 +41,12 @@ jobs:
       - name: Build isolated performance harness
         if: github.ref_type != 'tag'
         run: dotnet build Windows/Benchmarks/Baseline.csproj -c Release
+      - name: Measure desktop standby and wheel latency
+        if: github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && inputs.measure_desktop
+        run: ./Windows/Benchmarks/bin/Release/net48/Baseline.exe --standby
+      - name: Check Windows OCR on generated text
+        if: github.ref_type != 'tag'
+        run: ./Windows/Benchmarks/bin/Release/net48/Baseline.exe --ocr
       - name: Launch and render using demo data
         shell: pwsh
         run: |

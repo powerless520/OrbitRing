@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -18,13 +19,14 @@ namespace OrbitRing
     {
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insert, int x, int y, int w, int h, uint flags);
         [DllImport("dwmapi.dll")] private static extern int DwmFlush();
-        [DllImport("user32.dll")] private static extern uint GetClipboardSequenceNumber();
         [DllImport("user32.dll")] private static extern bool GetCursorInfo(ref CursorInfo info);
         [StructLayout(LayoutKind.Sequential)]
         private struct CursorInfo { public int size, flags; public IntPtr handle; public Drawing.Point position; }
 
         private sealed class Session
         {
+            internal readonly CancellationToken Token = DesktopTools.Session.Token;
+            internal CancellationTokenRegistration CloseOnSuspend;
             internal string Command;
             internal uint ClipboardVersion;
             internal readonly List<Snip> Windows = new List<Snip>();
@@ -33,6 +35,7 @@ namespace OrbitRing
             {
                 if (current != this) return;
                 current = null;
+                CloseOnSuspend.Dispose();
                 Application.Current.Deactivated -= Deactivated;
                 foreach (var window in Windows) {
                     window.frame = null;
@@ -57,8 +60,10 @@ namespace OrbitRing
 
         internal static async void Begin(string command)
         {
-            if (Active) return;
-            var capture = current = new Session { Command = command, ClipboardVersion = GetClipboardSequenceNumber() };
+            if (Active || DesktopTools.Session.Suspended) return;
+            var capture = current = new Session { Command = command, ClipboardVersion = ScreenshotClipboard.GetClipboardSequenceNumber() };
+            var token = capture.Token;
+            capture.CloseOnSuspend = token.Register(capture.Close);
             try {
                 CaptureUI.DismissPreview();
                 var options = DesktopTools.Options;
@@ -67,16 +72,18 @@ namespace OrbitRing
                 var cursor = options.captureCursor;
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 while (clock.ElapsedMilliseconds < delay * 1000) {
-                    await Task.Delay(50);
+                    await Task.Delay(50, token);
+                    token.ThrowIfCancellationRequested();
                     if (Native.Pressed(0x1B)) { capture.Close(); return; }
                 }
                 var focus = Forms.Screen.FromPoint(Forms.Cursor.Position).Bounds;
                 var screens = single ? new[] { focus } : Forms.Screen.AllScreens.Select(s => s.Bounds).Distinct().ToArray();
                 // Capture every display before showing any of the selection windows.
                 var frames = await Task.Run(async () => {
-                    if (DwmFlush() != 0) await Task.Delay(120).ConfigureAwait(false);
-                    return screens.Select(bounds => CaptureScreen(bounds, cursor)).ToArray();
-                });
+                    if (DwmFlush() != 0) await Task.Delay(120, token).ConfigureAwait(false);
+                    return screens.Select(bounds => CaptureScreen(bounds, cursor, token)).ToArray();
+                }, token);
+                token.ThrowIfCancellationRequested();
                 if (Native.Pressed(0x1B) || !screens.All(b => Forms.Screen.AllScreens.Any(s => s.Bounds == b))) {
                     capture.Close(); return;
                 }
@@ -89,14 +96,15 @@ namespace OrbitRing
                 Application.Current.Deactivated += capture.Deactivated;
             } catch (Exception ex) {
                 capture.Close();
-                MessageBox.Show("无法冻结屏幕。 " + ex.Message, "Vekori");
+                if (!token.IsCancellationRequested) MessageBox.Show("无法冻结屏幕。 " + ex.Message, "Vekori");
             }
         }
 
-        private static BitmapSource CaptureScreen(Drawing.Rectangle bounds, bool includeCursor)
+        private static BitmapSource CaptureScreen(Drawing.Rectangle bounds, bool includeCursor, CancellationToken token)
         {
             using (var bitmap = new Drawing.Bitmap(bounds.Width, bounds.Height, Drawing.Imaging.PixelFormat.Format32bppRgb)) {
                 using (var gfx = Drawing.Graphics.FromImage(bitmap)) {
+                    token.ThrowIfCancellationRequested();
                     gfx.CopyFromScreen(bounds.Location, Drawing.Point.Empty, bounds.Size);
                     var info = new CursorInfo { size = Marshal.SizeOf(typeof(CursorInfo)) };
                     if (includeCursor && GetCursorInfo(ref info) && info.flags == 1 && bounds.Contains(info.position)) {
@@ -107,6 +115,7 @@ namespace OrbitRing
                         }
                     }
                 }
+                token.ThrowIfCancellationRequested();
                 return CaptureUI.ImageOf(bitmap);
             }
         }
@@ -186,15 +195,12 @@ namespace OrbitRing
             if (region == null) return;
             try {
                 var rect = new Int32Rect(region[0], region[1], region[2], region[3]);
-                var result = await Task.Run(() => Crop(image, rect));
+                var result = await Task.Run(() => Crop(image, rect), session.Token);
                 image = null;
-                if (session.Command == "copy" && session.ClipboardVersion != GetClipboardSequenceNumber()) {
-                    CaptureUI.PreviewOnly(result);
-                    return;
-                }
-                CaptureUI.Finish(result, session.Command);
+                if (session.Token.IsCancellationRequested) return;
+                CaptureUI.Finish(result, session.Command, session.ClipboardVersion);
             } catch (Exception ex) {
-                MessageBox.Show("截图失败。 " + ex.Message, "Vekori");
+                if (!session.Token.IsCancellationRequested) MessageBox.Show("截图失败。 " + ex.Message, "Vekori");
             }
         }
     }

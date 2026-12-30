@@ -379,8 +379,58 @@ struct RingAction: Codable, Identifiable, Equatable {
     }
 }
 
+/// A request starts before the wheel dismissal delay and ends before any
+/// clipboard or window side effects. A previous session can never reuse it.
+@MainActor
+final class PendingCapture {
+    private var active: Process?
+    private var temporary: URL?
+
+    func begin() -> Process {
+        cancel()
+        let process = Process()
+        active = process
+        return process
+    }
+
+    func owns(_ process: Process) -> Bool { active === process }
+
+    func temporaryPNG(for process: Process) throws -> URL {
+        guard owns(process), temporary == nil else { throw CancellationError() }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        temporary = directory
+        return directory.appendingPathComponent("capture.png")
+    }
+
+    func cancel() {
+        let process = active
+        active = nil
+        if let process, process.isRunning { process.terminate() }
+        if let temporary { try? FileManager.default.removeItem(at: temporary) }
+        temporary = nil
+    }
+
+    func finish(_ process: Process, deliver: () -> Void) {
+        guard owns(process) else { return }
+        active = nil
+        let directory = temporary
+        temporary = nil
+        defer { if let directory { try? FileManager.default.removeItem(at: directory) } }
+        deliver()
+    }
+}
+
 @MainActor
 final class ActionRunner {
+    private let captureRequest = PendingCapture()
+
+    func cancelCapture() {
+        captureRequest.cancel()
+        FrozenCapture.interrupt()
+    }
+
     func run(_ action: RingAction, fromFinder: Bool = false, onCapture: @escaping (CaptureFeedback) -> Void,
              onError: @escaping (String) -> Void) {
         // Key presses require the live wheel's verified, still-focused destination.
@@ -395,11 +445,19 @@ final class ActionRunner {
             onError("此分区尚未配置。请打开轮盘编辑器选择本机动作。")
         case .screenshot, .captureClipboard:
             if action.captureCommand == .recent {
+                cancelCapture()
                 onCapture(.recent)
                 return
             }
             let command: CaptureCommand? = action.kind == .captureClipboard ? (action.captureCommand ?? .copy) : nil
-            capture(command: command, notify: onCapture, onError: onError)
+            guard !FrozenCapture.active else { return }
+            let process = captureRequest.begin()
+            let previousChange = NSPasteboard.general.changeCount
+            // Own the request before waiting for the overlay to leave the display.
+            CaptureDisplayFence.afterDismissal { [weak self, weak process] in
+                guard let self, let process, captureRequest.owns(process) else { return }
+                capture(process, command: command, previousChange: previousChange, notify: onCapture, onError: onError)
+            }
         case .shortcut:
             launch("/usr/bin/shortcuts", arguments: ["run", action.value], onError: onError) { status in
                 if status != 0 { onError("运行失败，请检查快捷指令「\(action.value)」的名称和权限。") }
@@ -457,55 +515,54 @@ final class ActionRunner {
         }
     }
 
-    private func capture(command: CaptureCommand?, notify: @escaping (CaptureFeedback) -> Void, onError: @escaping (String) -> Void) {
-        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
-            onError("请在「系统设置 → 隐私与安全性 → 屏幕与系统录音」允许 Vekori 录制屏幕，再重新打开应用。")
+    private func capture(_ process: Process, command: CaptureCommand?, previousChange: Int,
+                         notify: @escaping (CaptureFeedback) -> Void, onError: @escaping (String) -> Void) {
+        let allowed = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
+        guard captureRequest.owns(process) else { return }
+        guard allowed else {
+            captureRequest.finish(process) {
+                onError("请在「系统设置 → 隐私与安全性 → 屏幕与系统录音」允许 Vekori 录制屏幕，再重新打开应用。")
+            }
             return
         }
         if !UserDefaults.standard.bool(forKey: CaptureOptions.system) {
-            let previous = NSPasteboard.general.changeCount
-            FrozenCapture.begin { image, message in
-                guard let image else { notify(.notice(message ?? "截图已取消")); return }
+            FrozenCapture.begin { [weak self, weak process] image, message in
+                guard let self, let process, captureRequest.owns(process) else { return }
+                guard let image else {
+                    captureRequest.finish(process) { notify(.notice(message ?? "截图已取消")) }
+                    return
+                }
                 Task {
-                    let result = await Self.frozenResult(image, command: command, previousChange: previous, board: .general)
-                    notify(result)
+                    let result = await Self.frozenResult(image, command: command, previousChange: previousChange,
+                                                         board: .general, isCurrent: { self.captureRequest.owns(process) })
+                    self.captureRequest.finish(process) { notify(result) }
                 }
             }
             return
         }
         // Use the captured PNG for both outputs without reading other apps' clipboard data.
-        let temporary: URL?
         let destination: URL
         if command != nil {
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
-                                                        attributes: [.posixPermissions: 0o700])
+                destination = try captureRequest.temporaryPNG(for: process)
             } catch {
-                notify(.notice("无法创建截图临时目录，请检查可用空间"))
+                captureRequest.finish(process) { notify(.notice("无法创建截图临时目录，请检查可用空间")) }
                 return
             }
-            temporary = directory
-            destination = directory.appendingPathComponent("capture.png")
         } else {
-            temporary = nil
             let timestamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true)
                 .timeSeparator(.omitted))
             destination = URL.desktopDirectory.appendingPathComponent("截图 \(timestamp).png")
         }
-        func cleanup() {
-            if let temporary { try? FileManager.default.removeItem(at: temporary) }
-        }
-        let previousChange = NSPasteboard.general.changeCount
-        launch("/usr/sbin/screencapture", arguments: ["-i", "-d", "-x", "-t", "png", destination.path], onError: { message in
-            cleanup()
-            notify(.notice(message))
-        }) { status in
-            Task { @MainActor in
-                defer { cleanup() }
-                let result = await Self.captureResult(status: status, destination: destination,
-                                                      command: command, previousChange: previousChange, board: .general)
-                notify(result)
+        launch("/usr/sbin/screencapture", process: process, arguments: ["-i", "-d", "-x", "-t", "png", destination.path], onError: { [weak self] message in
+            self?.captureRequest.finish(process) { notify(.notice(message)) }
+        }) { [weak self, weak process] status in
+            guard let self, let process, captureRequest.owns(process) else { return }
+            Task {
+                let result = await Self.captureResult(status: status, destination: destination, command: command,
+                                                      previousChange: previousChange, board: .general,
+                                                      isCurrent: { self.captureRequest.owns(process) })
+                self.captureRequest.finish(process) { notify(result) }
             }
         }
     }
@@ -522,50 +579,56 @@ final class ActionRunner {
 
     // Keep the system command and permission prompts outside the completion decision.
     @MainActor static func captureResult(status: Int32, destination: URL, command: CaptureCommand?,
-                                         previousChange: Int, board: NSPasteboard) async -> CaptureFeedback {
+                                         previousChange: Int, board: NSPasteboard,
+                                         isCurrent: () -> Bool = { true }) async -> CaptureFeedback {
         guard status == 0 else { return .notice("截图已取消或未完成") }
-        guard let (data, image) = await decodeCapture(destination) else {
+        let decoded = await decodeCapture(destination)
+        guard isCurrent() else { return .notice("截图已取消") }
+        guard let (data, image) = decoded else {
             // Control may redirect screencapture to the clipboard instead of the output file.
             if board.changeCount != previousChange, board.availableType(from: [.png, .tiff]) != nil {
                 return .notice("截图已复制到剪贴板，按 ⌘V 粘贴")
             }
             return .notice("未能读取截图，请检查保存位置或重新框选")
         }
-        guard let command else { return .preview(image, "已保存到桌面", true) }
+        guard let command else { return .preview(image, "已保存到桌面", retryPNG: nil) }
         guard command == .copy else { return .process(image, command) }
+        return copyResult(image, data: data, previousChange: previousChange, board: board)
+    }
+
+    private static func copyResult(_ image: CGImage, data: Data, previousChange: Int,
+                                   board: NSPasteboard) -> CaptureFeedback {
         guard board.changeCount == previousChange else {
-            return .preview(image, "剪贴板已更新，点图手动复制", false)
+            return .preview(image, "已保留新剪贴板内容", retryPNG: data)
         }
         let copied = CaptureFeedback.copyPNG(data, board: board)
-        return .preview(image, copied ? "已复制到剪贴板" : "复制失败，点图重试", copied)
+        return .preview(image, copied ? "已复制到剪贴板" : "未能自动复制", retryPNG: copied ? nil : data)
     }
 
     static func frozenResult(_ image: CGImage, command: CaptureCommand?, previousChange: Int,
-                             board: NSPasteboard) async -> CaptureFeedback {
+                             board: NSPasteboard, isCurrent: () -> Bool = { true }) async -> CaptureFeedback {
         if let command, command != .copy { return .process(image, command) }
+        let encoded = await Task.detached(priority: .userInitiated) { try? CaptureFeedback.encodePNG(image) }.value
+        guard isCurrent() else { return .notice("截图已取消") }
+        guard let data = encoded else { return .process(image, .edit) }
         if command == .copy {
-            guard board.changeCount == previousChange else {
-                return .preview(image, "剪贴板已更新，点图手动复制", false)
-            }
-            let copied = await CaptureFeedback.copyImage(image, board: board)
-            return .preview(image, copied ? "已复制到剪贴板" : "复制失败，点图重试", copied)
+            return copyResult(image, data: data, previousChange: previousChange, board: board)
         }
         do {
             try await Task.detached(priority: .userInitiated) {
                 let timestamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true)
                     .timeSeparator(.omitted))
                 let url = URL.desktopDirectory.appendingPathComponent("截图 \(timestamp).png")
-                try CaptureFeedback.encodePNG(image).write(to: url, options: .withoutOverwriting)
+                try data.write(to: url, options: .withoutOverwriting)
             }.value
-            return .preview(image, "已保存到桌面", true)
+            return .preview(image, "已保存到桌面", retryPNG: nil)
         } catch {
-            return .preview(image, "保存失败，点图另存为", false)
+            return .preview(image, "保存失败，点图另存为", retryPNG: data)
         }
     }
 
-    private func launch(_ executable: String, arguments: [String], onError: @escaping (String) -> Void,
+    private func launch(_ executable: String, process: Process = Process(), arguments: [String], onError: (String) -> Void,
                         completion: @escaping (Int32) -> Void) {
-        let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         process.standardInput = FileHandle.nullDevice

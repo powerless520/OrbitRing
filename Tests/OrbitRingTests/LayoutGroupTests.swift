@@ -1,7 +1,44 @@
+import AppKit
 import XCTest
 @testable import OrbitRing
 
 final class LayoutGroupTests: XCTestCase {
+    @MainActor func testOnlyAutomaticLayoutsObserveLaunchesAndNeverRegisterTwice() throws {
+        let suite = "Vekori.LayoutWatcher.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = NotificationCenter()
+        let layouts = LayoutLibrary(defaults: defaults, center: center)
+        var checks = 0
+        func start() {
+            layouts.start(enabled: { checks += 1; return false }, notice: { _ in XCTFail() })
+        }
+        func launch() { center.post(name: NSWorkspace.didLaunchApplicationNotification, object: nil) }
+        var group = LayoutGroup(name: "测试", slots: [LayoutSlot(path: "/Demo.app")])
+        start()
+        launch()
+        try layouts.save(group)
+        launch()
+        XCTAssertEqual(checks, 0)
+        group.automatic = true
+        try layouts.save(group)
+        try layouts.save(group)
+        launch()
+        XCTAssertEqual(checks, 1)
+        layouts.stop()
+        launch()
+        XCTAssertEqual(checks, 1)
+        start()
+        start()
+        launch()
+        XCTAssertEqual(checks, 2)
+        group.automatic = false
+        try layouts.save(group)
+        launch()
+        XCTAssertEqual(checks, 2)
+        layouts.stop()
+    }
+
     func testReturnAndFillDecisions() throws {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Shared/Fixtures/ProjectWindows.json")

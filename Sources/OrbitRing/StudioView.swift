@@ -106,55 +106,32 @@ struct StudioView: View {
     }
 
     private func header(scale: CGFloat) -> some View {
-        ZStack {
-            HStack(spacing: 6) {
-                if scale >= 0.9 {
+        HStack(spacing: 0) {
+            if scale >= 0.9 {
+                HStack(spacing: 6) {
                     OrbitMark()
                         .frame(width: 26, height: 26)
                     Text("Vekori · 维刻")
                         .font(.system(size: 16, weight: .bold, design: .rounded))
                         .lineLimit(1)
-                }
-                Spacer()
-                AccessButton(model: model)
+                }.fixedSize()
             }
-            .padding(.leading, max(78, 74 / scale)).padding(.trailing, 24)
-            HStack(spacing: 2) {
-                tab(.wheel, "轮盘编辑", icon: "circle.grid.2x2")
-                tab(.profiles, "轮盘方案", icon: "square.stack")
-                tab(.scenes, "场景", icon: "play.rectangle")
-                tab(.scripts, "脚本", icon: "terminal")
-                tab(.tools, "效率工具", icon: "tray.2")
-                tab(.appearance, "外观动效", icon: "paintpalette")
-                tab(.preferences, "偏好设置", icon: "slider.horizontal.3")
+            Spacer(minLength: 14)
+            StudioChoices(layout: .tabs, selected: StudioChoices.tabs.firstIndex { $0.page == model.page }) { index in
+                let page = StudioChoices.tabs[index].page
+                NSApp.keyWindow?.makeFirstResponder(nil)
+                if page != .wheel && page != .scenes && page != .scripts && model.parent != nil { model.exitGroup() }
+                model.page = page
             }
+            .frame(minWidth: StudioChoices.minimumTabWidth, maxWidth: 620)
+            .frame(height: 30)
             .padding(4)
             .background(Color(hex: 0xf1f1f6), in: RoundedRectangle(cornerRadius: 11))
-        }.frame(height: max(66, 38 / scale))
-    }
-
-    private func tab(_ page: Page, _ label: String, icon: String) -> some View {
-        let chosen = page == model.page
-        return Button {
-            NSApp.keyWindow?.makeFirstResponder(nil)
-            if page != .wheel && page != .scenes && page != .scripts && model.parent != nil { model.exitGroup() }
-            model.page = page
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                Text(label)
-            }
-            .font(.system(size: 13, weight: .semibold))
-            .frame(width: page == .scenes || page == .scripts ? 56 : 82, height: 30)
-            .foregroundStyle(chosen ? Color.ink : Color.secondaryInk)
-            .background {
-                if chosen {
-                    RoundedRectangle(cornerRadius: 8).fill(.white)
-                        .shadow(color: Color.ink.opacity(0.12), radius: 2, y: 1)
-                }
-            }
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+            Spacer(minLength: 14)
+            AccessButton(model: model).fixedSize()
+        }
+        .padding(.leading, max(78, 74 / scale)).padding(.trailing, 24)
+        .frame(height: max(66, 38 / scale))
     }
 }
 
@@ -312,7 +289,14 @@ private struct WheelCanvas: View {
                     .help("从主轮盘开始练习按键或鼠标选择，不会执行实际动作")
                 }
                 Spacer()
-                if let toast = model.toast {
+                if model.settingsSaveFailed {
+                    HStack(spacing: 12) {
+                        Label("设置未保存，请先导出需要的方案", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(Color(hex: 0xad4627))
+                        Button("重试保存") { model.retrySavingSettings() }
+                            .buttonStyle(StudioButton())
+                    }
+                } else if let toast = model.toast {
                     Text(toast)
                         .lineLimit(1)
                         .foregroundStyle(.white)

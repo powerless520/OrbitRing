@@ -35,6 +35,7 @@ enum CaptureOptions {
 final class FrozenCapture: NSObject {
     private static var current: FrozenCapture?
     static var active: Bool { current != nil }
+    static func interrupt() { current?.cancel() }
     private var panels = [NSPanel]()
     private var keyMonitor: Any?
     private var escapeCheck: Task<Void, Never>?

@@ -23,7 +23,7 @@ final class PerformanceTests: XCTestCase {
     @MainActor
     func testBurstPersistsOnlyLatestSnapshotAndExitFlushes() {
         let log = SaveLog()
-        let saver = ConfigurationSaver { log.append($0) }
+        let saver = ConfigurationSaver { log.append($0); return true }
         var config = Configuration()
         for i in 0..<160 {
             config.size = Double(260 + i % 19 * 10)
@@ -44,7 +44,7 @@ final class PerformanceTests: XCTestCase {
     func testTrailingSaveRunsWithoutClosingEditor() async {
         let done = expectation(description: "saved from background")
         let log = SaveLog()
-        let saver = ConfigurationSaver { value in log.append(value); done.fulfill() }
+        let saver = ConfigurationSaver { value in log.append(value); done.fulfill(); return true }
         var config = Configuration()
         saver.schedule(config)
         config.size = 420
@@ -53,6 +53,33 @@ final class PerformanceTests: XCTestCase {
         saver.finish()
         XCTAssertEqual(log.read().0, [420])
         XCTAssertFalse(log.read().1)
+    }
+
+    @MainActor
+    func testSaveFailureAndRetryReportOnlyTheNewestRevision() async {
+        let failed = expectation(description: "unsaved")
+        let retried = expectation(description: "saved")
+        let saver = ConfigurationSaver { $0.size == 410 }
+        var reports: [Bool] = []
+        saver.didSave = { success in
+            reports.append(success)
+            if success { retried.fulfill() } else { failed.fulfill() }
+        }
+        var config = Configuration()
+        config.size = 410
+        saver.schedule(config)
+        saver.finish()
+        // Before the callback can run, supersede the successful snapshot.
+        config.size = 420
+        saver.schedule(config)
+        saver.submit()
+        await fulfillment(of: [failed], timeout: 3)
+        XCTAssertEqual(reports, [false])
+        config.size = 410
+        saver.schedule(config)
+        saver.finish()
+        await fulfillment(of: [retried], timeout: 3)
+        XCTAssertEqual(reports, [false, true])
     }
 
     @MainActor

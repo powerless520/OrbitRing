@@ -11,12 +11,6 @@ struct SectorIconPicker: View {
     @State private var job: Task<Void, Never>?
     @ObservedObject private var cache = SectorIconCache.shared
 
-    private let symbols = [
-        "camera.viewfinder", "folder", "terminal", "safari", "doc.on.clipboard", "tray.and.arrow.down",
-        "app", "globe", "square.stack.3d.up", "trash", "house", "star",
-        "bolt", "paperplane", "music.note", "pencil", "message", "gearshape"
-    ]
-
     private var mode: SectorIconMode { choosingCustom ? .custom : action.effectiveIconMode }
 
     var body: some View {
@@ -54,22 +48,9 @@ struct SectorIconPicker: View {
             }.padding(3).background(Color(hex: 0xeeeef6), in: RoundedRectangle(cornerRadius: 9))
 
             if mode == .minimal {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 6) {
-                    ForEach(symbols, id: \.self) { symbol in
-                        let chosen = action.displaySymbol == symbol
-                        Button { action.useMinimalIcon(symbol) } label: {
-                            Image(systemName: symbol).font(.system(size: 16))
-                                .foregroundStyle(chosen ? Color.accent : Color(hex: 0x52536a))
-                                .frame(maxWidth: .infinity).frame(height: 31)
-                                .background(chosen ? Color.accent.opacity(0.10) : Color.faint,
-                                            in: RoundedRectangle(cornerRadius: 8))
-                                .overlay {
-                                    if chosen { RoundedRectangle(cornerRadius: 8).stroke(Color.accent, lineWidth: 1.5) }
-                                }.contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel(symbol)
-                            .accessibilityAddTraits(chosen ? .isSelected : [])
-                    }
-                }
+                StudioChoices(layout: .symbols, selected: StudioChoices.symbols.firstIndex(of: action.displaySymbol)) { index in
+                    action.useMinimalIcon(StudioChoices.symbols[index])
+                }.frame(maxWidth: .infinity).frame(height: 105)
             } else {
                 imagePanel
             }

@@ -50,12 +50,16 @@ namespace OrbitRing
 
         public TriggerPolling(Func<uint?> lastInput) { this.lastInput = lastInput; }
 
-        public int Interval(bool paused, bool held, bool quick, int delay, uint now)
+        public int Interval(bool paused, bool held, bool quick, int delay, uint now, bool diagnosing = false,
+                            int trigger = 0, bool drag = false)
         {
-            if (paused || held || quick || delay < 200) {
+            // Mouse down/up already arrive through the button hook. Only the optional
+            // file-drag wheel needs Alt + left button samples between mouse gestures.
+            bool stop = paused || (!held && !diagnosing && !drag && TriggerBinding.IsMouse(trigger));
+            if (stop || held || quick || diagnosing || delay < 200) {
                 sampledAt = null;
                 idle = false;
-                return paused ? 0 : held || quick ? 16 : 32;
+                return stop ? 0 : held || quick || diagnosing ? 16 : 32;
             }
 
             // Sample at most once a second while active and four times a second while idle.

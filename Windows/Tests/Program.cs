@@ -20,6 +20,49 @@ internal static class Tests
         try { task(); } catch (InvalidDataException) { count++; return; }
         throw new Exception("Invalid input was accepted");
     }
+    private static void CheckDesktopSession()
+    {
+        foreach (bool lockFirst in new[] { true, false }) {
+            var session = new DesktopSession();
+            var original = session.Token;
+            int cancelled = 0;
+            using (original.Register(() => cancelled++)) {
+                Check(session.Update(lockFirst, !lockFirst) && session.Suspended &&
+                      original.IsCancellationRequested, "first interruption cancels the capture");
+                Check(!session.Update(true, true) && !session.Update(true, true) && cancelled == 1,
+                      "overlapping or duplicate interruptions do not cancel twice");
+                Check(!session.Update(!lockFirst, lockFirst) && session.Token.IsCancellationRequested,
+                      "first resume cannot reactivate a locked or sleeping desktop");
+                Check(session.Update(false, false) && !session.Suspended && !session.Token.IsCancellationRequested,
+                      "last resume opens a fresh session");
+                var fresh = session.Token;
+                Check(!session.Update(false, false) && session.Token == fresh && fresh != original &&
+                      original.IsCancellationRequested, "late completion stays cancelled across wake");
+                session.Update(true, false);
+                Check(fresh.IsCancellationRequested && cancelled == 1, "subsequent lock cancels only the new session");
+            }
+        }
+    }
+
+    private static void CheckScreenshotClipboard()
+    {
+        int writes = 0;
+        void Write() => writes++;
+        Check(ScreenshotClipboard.TryCopy(8, 8, Write) == ScreenshotClipboard.Result.Copied && writes == 1,
+            "unchanged clipboard accepts one screenshot");
+        Check(ScreenshotClipboard.TryCopy(8, 9, Write) == ScreenshotClipboard.Result.Changed && writes == 1,
+            "a newer copy wins over an earlier capture");
+        Check(ScreenshotClipboard.TryCopy(uint.MaxValue, 1, Write) == ScreenshotClipboard.Result.Changed && writes == 1,
+            "sequence number wrap must not overwrite newer content");
+        foreach (var pair in new[] { (0u, 0u), (0u, 2u), (42u, 0u) })
+            Check(ScreenshotClipboard.TryCopy(pair.Item1, pair.Item2, Write) == ScreenshotClipboard.Result.Unavailable &&
+                writes == 1, "unknown clipboard state requires an explicit copy");
+        Check(ScreenshotClipboard.TryCopy(7, 7, () => {
+            writes++;
+            throw new System.Runtime.InteropServices.COMException("busy");
+        }) == ScreenshotClipboard.Result.Unavailable && writes == 2, "a busy clipboard is not retried automatically");
+    }
+
     private static void CheckDirectionReview()
     {
         var five = new Profile("旧", Enumerable.Range(0, 5).Select(i => new Sector("folder", "目录" + i, @"C:\" + i)).ToList());
@@ -130,6 +173,43 @@ internal static class Tests
         Check(timing.Summary.Contains("256 次 · P50 172.00 / P95 288.00"), "Timing percentiles");
         timing.Clear();
         Check(timing.Summary == "", "Clear timing");
+        double now = 0;
+        int reads = 0;
+        timing = new GestureTiming(() => { reads++; return now; });
+        timing.Arm();
+        timing.Trigger(false);
+        timing.Rendered();
+        Check(reads == 0, "disabled diagnostics never read the clock");
+        timing.Enabled = true;
+        foreach (int hold in new[] { 260, 240 }) {
+            double start = now;
+            timing.Arm();
+            now = start + hold;
+            timing.Trigger(false);
+            now = start + 270;
+            timing.Rendered();
+            now += 120;
+            timing.Rendered();
+        }
+        timing.Arm();
+        now += 60;
+        timing.Trigger(true);
+        timing.Rendered();
+        Check(timing.Summary.Contains("按下至触发 · 3 次") &&
+            timing.Summary.Contains("触发至内容呈现 · 2 次 · P50 10.00 / P95 30.00") &&
+            timing.Summary.Contains("唤起总耗时（含长按） · 2 次 · P50 270.00 / P95 270.00"),
+            "pair each visible press with first render, excluding direct flicks and repeated notifications");
+        timing.Arm();
+        timing.Trigger(false);
+        timing.Clear();
+        timing.Rendered();
+        Check(timing.Summary == "", "a late render cannot undo clear");
+        timing.Arm();
+        timing.Enabled = false;
+        timing.Enabled = true;
+        timing.Trigger(false);
+        timing.Rendered();
+        Check(timing.Summary == "", "toggling timing drops pending attempts");
         var practice = new GesturePractice();
         practice.Record(true, 3); practice.Record(false, 1); practice.Record(false, 5);
         Check(practice.Saved.SequenceEqual(new[] {0,1,1,2}) && practice.Lost.SequenceEqual(new[] {0,0,1,1}), "Guard comparison");
@@ -1338,6 +1418,8 @@ internal static class Tests
         CheckWindowLayout();
         CheckSearch();
         CheckWheelMenus();
+        CheckScreenshotClipboard();
+        CheckDesktopSession();
         CheckDirectionReview();
         CheckScenes();
         CheckSceneModes().GetAwaiter().GetResult();
@@ -1548,6 +1630,35 @@ internal static class Tests
         Check(Poll(101, paused: true) == 0, "stop from idle");
         last = 101;
         Check(Poll(102) == 32, "resume samples immediately");
+        last = 0;
+        Check(Poll(50000) == 64, "idle before diagnosis");
+        int beforeTrial = samples;
+        Check(polling.Interval(false, false, false, 220, 50001, diagnosing: true) == 16 &&
+            samples == beforeTrial, "a manual trial overrides idle without extra sampling");
+        Check(Poll(50002) == 64, "trial completion restores idle policy immediately");
+        Check(polling.Interval(true, false, false, 220, 50003, diagnosing: true) == 0,
+            "suspension still wins during a manual trial");
+
+        foreach (int button in new[] { 7, 8, 9 }) {
+            int beforeMouse = samples;
+            int Mouse(bool held = false, bool quick = false, bool trial = false, bool drag = false,
+                      bool paused = false, int delay = 220) =>
+                polling.Interval(paused, held, quick, delay, 51000, trial, button, drag);
+            Check(Mouse() == 0 && Mouse(quick: true) == 0 && Mouse(delay: 100) == 0,
+                "idle mouse listener needs no polling, including short holds and flicks");
+            Check(Mouse(held: true) == 16 && Mouse() == 0 &&
+                Mouse(trial: true) == 16 && Mouse() == 0 && beforeMouse == samples,
+                "mouse hold and trial each wake and park without querying last input");
+            Check(Mouse(paused: true, held: true, drag: true, trial: true) == 0,
+                "suspension always stops mouse polling");
+            Check(Mouse(drag: true) == 64 && Mouse(drag: true, quick: true) == 16 &&
+                Mouse(drag: true, delay: 100) == 32 && Mouse() == 0,
+                "optional file drag still polls Alt + left until disabled");
+            last = 51000;
+            Check(Poll(51001) == 32 && samples == beforeMouse + 2,
+                "switching back to the keyboard rechecks activity");
+            last = 0;
+        }
     }
 
     private static void SettingsWriterTests()
@@ -1637,9 +1748,16 @@ internal static class Tests
             SettingsWriter.SaveFile(path, new Settings { size = 410 });
             Check(SettingsWriter.LoadFile(path, Unexpected).size == 410 && Settings.Load(File.ReadAllBytes(backup)).profiles.Count == 71,
                 "replacement keeps last complete settings");
-            SettingsWriter.SaveFile(path, new Settings { size = 380 });
+            var newest = new Settings { size = 380 };
+            SettingsWriter.SaveFile(path, newest);
             Check(Settings.Load(File.ReadAllBytes(backup)).size == 410 && Directory.GetFiles(directory).Length == 2,
                 "rotate a single backup without temporary files");
+            File.SetLastWriteTimeUtc(path, new DateTime(2020, 1, 2, 3, 4, 6, DateTimeKind.Utc));
+            DateTime savedAt = File.GetLastWriteTimeUtc(path);
+            byte[] previous = File.ReadAllBytes(backup);
+            SettingsWriter.SaveFile(path, newest.Snapshot());
+            Check(File.GetLastWriteTimeUtc(path) == savedAt && File.ReadAllBytes(backup).SequenceEqual(previous),
+                "an unchanged save preserves the primary and last distinct backup");
             Invalid(() => SettingsWriter.SaveFile(path, new Settings { current = 5 }));
             Check(Settings.Load(File.ReadAllBytes(path)).size == 380 && Settings.Load(File.ReadAllBytes(backup)).size == 410,
                 "failed validation preserves both files");
@@ -1649,6 +1767,10 @@ internal static class Tests
                 catch (IOException) { count++; }
             }
             File.WriteAllText(path, "{");
+            byte[] knownGood = File.ReadAllBytes(backup);
+            Invalid(() => SettingsWriter.SaveFile(path, newest));
+            Check(File.ReadAllText(path) == "{" && File.ReadAllBytes(backup).SequenceEqual(knownGood),
+                "autosave must not rotate a broken primary over the last good backup");
             Check(SettingsWriter.LoadFile(path, _ => false) == null && File.ReadAllText(path) == "{" &&
                 Directory.GetFiles(directory).Length == 2, "declining recovery changes nothing");
             Check(SettingsWriter.LoadFile(path, _ => true).size == 410 && SettingsWriter.LoadFile(path, Unexpected).size == 410 &&
@@ -1656,6 +1778,9 @@ internal static class Tests
             Check(File.ReadAllText(Directory.GetFiles(directory, "settings.json.corrupt-*").Single()) == "{",
                 "preserve corrupt primary for manual recovery");
             File.Delete(path);
+            Invalid(() => SettingsWriter.SaveFile(path, new Settings { size = 400 }));
+            Check(!File.Exists(path) && File.ReadAllBytes(backup).SequenceEqual(knownGood),
+                "a missing primary with a backup requires consent before any save");
             Check(SettingsWriter.LoadFile(path, _ => true).size == 410 && File.Exists(path), "restore missing primary");
             SettingsWriter.SaveFile(path, new Settings { size = 370 });
             Check(SettingsWriter.LoadFile(path, Unexpected).size == 370 && Settings.Load(File.ReadAllBytes(backup)).size == 410,
