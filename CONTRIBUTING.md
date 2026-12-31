@@ -35,21 +35,22 @@ git fetch origin
 
 ### macOS
 
-使用 Xcode 打开 `Package.swift`，或安装含 Swift 5.9 及以上版本的命令行工具。系统翻译需要包含 Translation 框架的 Swift 6 工具链。
+先安装稳定版 Rust 和 Cargo。使用 Xcode 打开 `Package.swift`，或安装含 Swift 5.9 及以上版本的命令行工具。系统翻译需要包含 Translation 框架的 Swift 6 工具链。
 
 ```sh
 git clone https://github.com/powerless520/Vekori.git
 cd Vekori
 swift test
+bash Scripts/rust-macos.sh test
 ./build.sh
 open Vekori.app
 ```
 
-`./build.sh` 在项目根目录生成适用于本机架构的 `Vekori.app`。需要同时支持 Apple 芯片和 Intel 时，运行 `./build.sh --universal`。运行 `./Scripts/package-macos.sh` 可在 `dist/` 生成通用 DMG 和 SHA-256 校验文件。
+`swift test` 覆盖独立的 Swift 实现。桌面程序由 `./build.sh` 生成，默认静态链接 Rust 核心。需要同时支持 Apple 芯片和 Intel 时，先执行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin`，再运行 `./build.sh --universal`。运行 `./Scripts/package-macos.sh` 可在 `dist/` 生成通用 DMG 和 SHA-256 校验文件。
 
 ### Windows
 
-Windows 版使用 C#、WPF 和 .NET Framework 4.8。请按 [Windows 构建说明](Docs/Platforms.md#windows)运行核心测试、构建程序并生成便携包。
+Windows 版使用 C#、WPF 和 .NET Framework 4.8，默认加载 Rust 核心。构建需要 Rust MSVC 工具链。请按 [Windows 构建说明](Docs/Platforms.md#windows)运行核心测试、构建程序并生成便携包。
 
 ### 代码导航
 

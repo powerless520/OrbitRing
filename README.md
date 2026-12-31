@@ -7,7 +7,7 @@
 
 **Vekori** 取意于 Vector（向量）和 Origin（原点）。光标决定从哪里出发，方向决定做什么。向右上截图，向下搜索，或者把打开项目、启动终端和排列窗口放进同一个手势。
 
-**v3.1.1 已发布。** 这次改进了截图识字、轮盘响应和设置恢复。Vekori 原名 OrbitRing，升级时可继续使用已有轮盘。
+**v3.1.1 已重新打包，Mac 和 Windows 默认使用 Rust 共享核心。** 已安装首批 v3.1.1 的用户请手动重新下载。版本号相同，应用不会提示升级。原轮盘和设置保留。
 
 <p align="center">
   <a href="https://github.com/powerless520/Vekori/releases/download/v3.1.1/Vekori-3.1.1-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> ·
@@ -26,7 +26,9 @@
 | 平台 | 安装 v3.1.1 | 默认触发键 |
 | --- | --- | --- |
 | macOS 14 及以上，Apple 芯片或 Intel | 打开 DMG，将 Vekori 拖入「应用程序」，从那里启动 | <kbd>⌥ Option</kbd> |
-| Windows 10 / 11 预览版 | 完整解压 ZIP，保留同目录的 `Vekori.exe.config` 和 `TinyPinyin.dll`，运行 `Vekori.exe` | <kbd>左 Alt</kbd> |
+| Windows 10 / 11 预览版 | 完整解压 ZIP，保留 `native` 目录、`Vekori.exe.config` 和 `TinyPinyin.dll`，运行 `Vekori.exe` | <kbd>左 Alt</kbd> |
+
+打开「偏好设置 → 触发与手势 → 本机诊断」可查看当前引擎。新包默认显示 Rust，无需安装 Rust 工具链。[核对版本与临时回退](Docs/Guide.md#查看引擎与临时回退)
 
 两端均提供简体中文界面。Windows 需要 .NET Framework 4.8 或更高版本，无需管理员权限。
 
@@ -113,7 +115,7 @@ Mac 版还支持[发送快捷键](Docs/Guide.md#把快捷键放进轮盘)、[划
 - **后台运行**　Windows 使用鼠标中键或侧键时，默认等按下再开始计时。Mac 关闭剪贴板历史后，这项功能也会停止监听应用切换。[后台运行和自动保存](Docs/Guide.md#后台运行和自动保存)
 - **触发键与备份**　在「偏好设置 → 触发与手势 → 本机诊断」开启会话计时，可查看包含长按等待的[唤起总耗时](Docs/Guide.md#方向练习与本机诊断)。自动保存前改回原值，会保留上一次不同的设置备份。
 
-正式包沿用 Mac 的 SwiftUI 和 AppKit、Windows 的 WPF 以及两端的原生引擎。启用可选的 Rust 构建后，两端共享手势判断、搜索排序、轮盘交换、场景校验和工作流状态处理。[迭代计划](Docs/Roadmap.md#下一阶段建议) · [架构说明](Docs/Architecture.md) · [历史发布记录](Docs/Releases/) · [双端功能检查](Docs/Parity.md)
+Mac 使用 SwiftUI 和 AppKit，Windows 使用 WPF。Rust 共享核心处理手势判断、搜索排序、轮盘交换、场景校验和工作流状态。启动检查不通过时，Mac 回退到 Swift，Windows 回退到 C#。[迭代计划](Docs/Roadmap.md#下一阶段建议) · [架构说明](Docs/Architecture.md) · [历史发布记录](Docs/Releases/) · [双端功能检查](Docs/Parity.md)
 
 ## 隐私
 

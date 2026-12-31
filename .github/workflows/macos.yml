@@ -31,7 +31,6 @@ permissions:
 
 jobs:
   core:
-    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -61,13 +60,14 @@ jobs:
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$GITHUB_REF_NAME" = "v$version"
           test -s "Docs/Releases/$GITHUB_REF_NAME.md"
-      - name: Run unit tests
+      - name: Test Swift without the Rust library
+        env:
+          ORBITRING_EXPECT_ENGINE: native
         run: swift test
       - name: Compile isolated performance harness
         if: github.event_name != 'push'
         run: bash Scripts/Benchmarks/macos.sh --build-only
-      - name: Test Swift with Rust and native engines
-        if: github.event_name != 'push'
+      - name: Test Rust by default and forced Swift fallback
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           bash Scripts/rust-macos.sh test
@@ -85,12 +85,12 @@ jobs:
             .build/benchmarks/report/summary.md
             .build/benchmarks/report/trace.csv
           if-no-files-found: error
-      - name: Build universal Rust disk image
+      - name: Build the optional Swift-only disk image
         if: github.event_name != 'push'
         run: |
-          ORBITRING_BUILD_RUST=1 ./Scripts/package-macos.sh
-          mkdir -p "$RUNNER_TEMP/rust-package"
-          mv dist/*-macOS-rust-universal.dmg{,.sha256} "$RUNNER_TEMP/rust-package/"
+          ORBITRING_BUILD_RUST=0 ./Scripts/package-macos.sh
+          mkdir -p "$RUNNER_TEMP/native-package"
+          mv dist/*-macOS-native-universal.dmg{,.sha256} "$RUNNER_TEMP/native-package/"
       - uses: actions/setup-dotnet@v4
         if: github.event_name != 'push'
         with:
@@ -125,14 +125,14 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/orbit-schema/node_modules" node Scripts/check-profile-schema.cjs \
             .build/windows.orbitring.json .build/mac-{native,rust}.orbitring.json .build/returned-{native,rust}.json \
             .build/windows.plugin.json .build/mac-{native,rust}.plugin.json .build/returned-{native,rust}.plugin.json
-      - name: Build universal disk image
+      - name: Build the default Rust universal disk image
         run: ./Scripts/package-macos.sh
-      - name: Verify icons, licenses and signatures in disk images
+      - name: Verify packaged engines, icons, licenses and signatures
         run: |
           set -euo pipefail
-          images=(dist/*.dmg)
+          images=(dist/*-macOS-universal.dmg)
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then
-            images+=("$RUNNER_TEMP"/rust-package/*.dmg)
+            images+=("$RUNNER_TEMP"/native-package/*.dmg)
           fi
           for image in "${images[@]}"; do
             (
@@ -146,13 +146,24 @@ jobs:
                 cmp "Resources/$icon" "$resources/$icon"
               done
               codesign --verify --strict --all-architectures "$mountpoint/Vekori.app"
+              exe="$mountpoint/Vekori.app/Contents/MacOS/Vekori"
+              if [[ "$image" == *-macOS-native-universal.dmg ]]; then
+                test "$(env -u ORBITRING_ENGINE "$exe" --print-engine)" = native
+              else
+                for arch in arm64 x86_64; do
+                  xcrun nm -arch "$arch" -gjU "$exe" | grep -x '_orbit_abi_version' >/dev/null
+                done
+                test "$(env -u ORBITRING_ENGINE "$exe" --print-engine)" = rust
+                test "$(ORBITRING_ENGINE=native "$exe" --print-engine)" = native
+                echo "Verified release DMG: default Rust, forced Swift"
+              fi
             )
           done
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'push'
         with:
-          name: Vekori-macOS-rust-universal
-          path: ${{ runner.temp }}/rust-package/
+          name: Vekori-macOS-native-universal
+          path: ${{ runner.temp }}/native-package/
           if-no-files-found: error
       - name: Include release notes
         if: github.event_name == 'push'
@@ -167,7 +178,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [build, windows]
+    needs: [core, build, windows]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -198,6 +209,9 @@ jobs:
           test -s Developer.plugin.json
           sha256sum -c "$image.sha256" "$win.sha256"
           unzip -tq "$win"
+          for arch in x86 x64 arm64; do
+            unzip -Z1 "$win" | grep -Fx "native/$arch/orbit_ffi.dll" >/dev/null
+          done
           if gh release view "$GITHUB_REF_NAME" --json tagName >/dev/null 2>&1; then
             echo "Release already exists. Existing assets will be preserved."
             exit 0

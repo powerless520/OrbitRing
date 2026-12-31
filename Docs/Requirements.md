@@ -46,7 +46,7 @@ P0 影响使用安全或发布可靠性，P1 验证主要操作的质量，P2 �
 
 - [v3.1.1 正式版](Releases/v3.1.1.md)保留八项默认轮盘、应用规则、窗口布局及插件工作流，改进截图识字、剪贴板保护和设置恢复。Windows 仍为预览版。升级保留用户已有布局和截图去向。
 - [Vekori 3.1](OrbitRing-3.1.md)已支持场景编辑、绑定分区、执行前检查和导入预览。Mac 可为分区选择[原生、极简或自定义图标](Guide.md#mac-图标模式)。跨平台方案沿用 v7，保留符号，不携带 Mac 图标模式、缩略图标识或终端应用标识。
-- 主线已接入可选的 [Rust 共享核心](RustIntegration.md)。[v2.6 实验分支](https://github.com/powerless520/Vekori/blob/f02b0aba0d79ddf0989a1998f2070005801214b6/Docs/RustCore.md)及其[性能数据](https://github.com/powerless520/Vekori/blob/f02b0aba0d79ddf0989a1998f2070005801214b6/Docs/Performance-v2.6.md)保留作对照，真实桌面上的唤出速度与误触率仍待测。
+- v3.1.1 重打包后两端默认使用 [Rust 共享核心](RustIntegration.md)。[v2.6 实验分支](https://github.com/powerless520/Vekori/blob/f02b0aba0d79ddf0989a1998f2070005801214b6/Docs/RustCore.md)及其[性能数据](https://github.com/powerless520/Vekori/blob/f02b0aba0d79ddf0989a1998f2070005801214b6/Docs/Performance-v2.6.md)保留作对照，真实桌面上的唤出速度与误触率仍待测。
 - **轮盘方案**决定在当前应用里显示哪些分区。**工作流**定义触发后按什么顺序执行。**项目工作区**可以生成共享目录的工作流，安装后可绑定到分区。**场景包**用于把这些设置迁往另一台电脑。
 - 本机优先。用户主动触发才执行动作，预览和导入不执行。3.1 工作流编辑器支持逐次确认的本机脚本，禁止从分享文件或链接导入及授权脚本。近期不做自动捕获整个桌面、云账户、模板商城或 Linux 正式发行。
 
@@ -164,7 +164,7 @@ Mac 的[配置存储](../Sources/OrbitRing/ConfigurationStore.swift)使用 v13�
 
 [场景](OrbitRing-3.1.md#3-macos-同步)已能绑定到轮盘分区。[Mac](../Sources/OrbitRing/WorkflowExecution.swift) 和 [Windows](../Windows/WorkflowRun.cs) 的本机工作流支持让 VS Code 或 Cursor 与终端使用同一项目目录。可在「插件管理」中选「＋ 项目工作区」生成三个独立动作。仍需验证真实终端复用和 Cursor 切换。可移植场景 v1 仍只支持[六种通用步骤](Plugins.md#六种步骤)。
 
-**验证顺序**　[场景格式](RustMigration.md#从场景导入开始)和[预检顺序](FFI.md#场景预检)已接入可选 Rust 构建。先核对两端的检查结果，再验证各自的 IDE 和终端。用同一组项目步骤验收，本机路径与权限分别配置。
+**验证顺序**　[场景格式](RustMigration.md#从场景导入开始)和[预检顺序](FFI.md#场景预检)已接入默认 Rust 核心。先核对两端的检查结果，再验证各自的 IDE 和终端。用同一组项目步骤验收，本机路径与权限分别配置。
 
 **首个验收样例**　用两个虚构项目 `demo-a` 和 `demo-b`，将 `editor` 绑定到本机受支持的 IDE，`projectFolder` 绑定到 `demo-b`。文档地址使用 `https://example.org/`。分别从 IDE 未启动和已打开 A 两种状态开始。
 
@@ -283,7 +283,7 @@ Mac 首次优先使用实况文本，连续识别按需准备高精度 Vision，
 | --- | --- | --- |
 | D-01 | 两端正式签名分别何时启用 | 暂缓。继续标明签名限制，恢复评估时核对 Developer ID、公证、Authenticode 的成本与安装体验 |
 | D-02 | 下一批支持哪些 IDE 和平台组合 | 当前项目打开方式限 VS Code 和 Cursor。下一批候选为 GoLand、IntelliJ IDEA。分别验证冷启动、已有其他项目、含空格和中文的路径。仅把通过的组合列入支持范围 |
-| D-03 | 真实桌面延迟和空闲资源预算 | 按[复测方案](Performance.md#复测)补齐同机基线，再按平台确定可接受的波动范围。预算未定前不调整默认引擎 |
+| D-03 | 真实桌面延迟和空闲资源预算 | 按[复测方案](Performance.md#复测)补齐同机基线，再按平台确定可接受的波动范围。v3.1.1 重打包已启用 Rust，继续对照原生回退并记录实机数据 |
 
 ## 维护与模板
 

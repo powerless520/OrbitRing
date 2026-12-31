@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 mkdir -p dist .build
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)
 base="Vekori-$version-macOS-universal"
-if [[ ${ORBITRING_BUILD_RUST:-0} == 1 ]]; then base="Vekori-$version-macOS-rust-universal"; fi
+if [[ ${ORBITRING_BUILD_RUST:-1} == 0 ]]; then base="Vekori-$version-macOS-native-universal"; fi
 stage=$(mktemp -d "$PWD/.build/package.XXXXXX")
 ORBIT_OUTPUT="$stage" ./build.sh --universal
 archs=$(xcrun lipo -archs "$stage/Vekori.app/Contents/MacOS/Vekori")

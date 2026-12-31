@@ -7,7 +7,7 @@ Hold <kbd>⌥ Option</kbd> on Mac or <kbd>Left Alt</kbd> on Windows. The wheel o
 
 **Vekori** draws its name from *vector* and *origin*. Your cursor sets the origin. A direction can take a screenshot, start a search, or open a project and arrange its windows.
 
-**OrbitRing is now Vekori.** Vekori v3.1.1 starts with eight actions on a fresh install. Your existing custom wheels carry over. The interface uses Simplified Chinese, so this guide includes the labels you’ll see on screen.
+**Vekori v3.1.1 was rebuilt with Rust as the default core on Mac and Windows.** If you already have v3.1.1, download the replacement package and its new checksum manually. In-app checks only notify you of higher versions. Your existing custom wheels carry over. The interface uses Simplified Chinese, so this guide includes the labels you’ll see on screen.
 
 <p align="center">
   <a href="https://github.com/powerless520/Vekori/releases/download/v3.1.1/Vekori-3.1.1-macOS-universal.dmg"><strong>Download for macOS</strong></a> ·
@@ -35,7 +35,7 @@ Screen capture requires separate permission when you first use a screenshot acti
 
 ### Windows preview
 
-On Windows 10 or 11, extract the entire ZIP into a writable folder. Keep `Vekori.exe.config` and `TinyPinyin.dll` next to `Vekori.exe`, then run the executable. The portable app requires .NET Framework 4.8 or later and is unsigned. It runs without administrator privileges.
+On Windows 10 or 11, extract the entire ZIP into a writable folder. Keep the `native` directory, `Vekori.exe.config` and `TinyPinyin.dll` next to `Vekori.exe`, then run the executable. The portable app requires .NET Framework 4.8 or later and is unsigned. It runs without administrator privileges.
 
 ## First gesture
 
@@ -67,7 +67,7 @@ For a submenu, choose **二级轮盘** and click **编辑二级轮盘**. Hover i
 
 Both platforms support modifier combinations and the middle or either side mouse button. The selected mouse button is reserved even for short clicks in enabled apps. Pause listening to restore its original action. Mouse triggers on Mac also require Accessibility access. Click **启用鼠标触发** and follow the prompt for the missing permission.
 
-In Rust development builds, enable **连续划选** to turn into a submenu before the dwell timer expires. Move toward a group, turn toward the desired child and release when highlighted. The defaults are 60° and 44 logical units. Dwell time defaults to 250 ms on both engines. A wheel shifted away from the screen edge uses dwell only.
+When the Rust core is active, enable **连续划选** to turn into a submenu before the dwell timer expires. Move toward a group, turn toward the desired child and release when highlighted. The defaults are 60° and 44 logical units. Dwell time defaults to 250 ms on both engines. A wheel shifted away from the screen edge uses dwell only.
 
 ### Mac icon modes
 
@@ -186,9 +186,11 @@ On a fresh Mac install, hold Option, point down and left to **文件** (Files) a
 
 Failed scenes leave automatic copy and prefill off. The search panel reuses the active category’s catalog while it is open. Clipboard and file results remain live. [Settings migration](#background-activity-and-autosave) preserves existing custom wheels.
 
-The SwiftUI/AppKit and WPF interfaces stay native. The optional Rust engine shares gesture handling, search ranking, portable profiles, scene validation and workflow state. [Roadmap in Chinese](Roadmap.md#下一阶段建议) · [Architecture](Architecture.md) · [Development notes](OrbitRing-3.1.md) · [Platform checks](Parity.md)
+The SwiftUI/AppKit and WPF interfaces stay native. The default Rust engine shares gesture handling, search ranking, portable profiles, scene validation and workflow state. [Roadmap in Chinese](Roadmap.md#下一阶段建议) · [Architecture](Architecture.md) · [Development notes](OrbitRing-3.1.md) · [Platform checks](Parity.md)
 
 ## Build and run
+
+Check the active engine in **偏好设置 → 触发与手势 → 本机诊断**. On startup, an unavailable or incompatible core falls back to Swift or C#. To force the native engine, quit the app and start its executable with `ORBITRING_ENGINE=native`. Reopen it without the override to use Rust again. Mac build 33 and Windows file version 3.1.1.1 identify this rebuild.
 
 **What changed in v3.1.1** · [Release notes](Releases/v3.1.1.md) · [Verification checklist in Chinese](Parity.md#311-稳定性回归)
 
@@ -198,17 +200,18 @@ The SwiftUI/AppKit and WPF interfaces stay native. The optional Rust engine shar
 - Press Escape to cancel recognition. Sleep cancels pending captures and recognition while preserving text you’re already editing.
 - Try your trigger without running an action. Turn on session timing in **偏好设置 → 触发与手势 → 本机诊断** to see how long the wheel takes to appear, including the hold. Mac measures up to the first drawing pass and Windows up to the first WPF content render. This build also reduces [idle polling and redundant saves](#background-activity-and-autosave).
 
-For macOS, install Xcode or the command line tools with Swift 5.9 or later. System translation requires a Swift 6 toolchain with the Translation framework.
+For source builds, install stable Rust with Cargo. On macOS, install Xcode or the command line tools with Swift 5.9 or later. System translation requires a Swift 6 toolchain with the Translation framework.
 
 ```sh
 git clone https://github.com/powerless520/Vekori.git
 cd Vekori
 swift test
+bash Scripts/rust-macos.sh test
 ./build.sh
 open Vekori.app
 ```
 
-Run `./Scripts/package-macos.sh` to produce a universal DMG and checksum in `dist/`. See the [Windows build instructions](Platforms.md#windows) and [optional Rust build steps](Development.md#第二阶段可选-rust-构建).
+Install both Rust targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin`. Run `./Scripts/package-macos.sh` to produce a universal DMG and checksum in `dist/`. See the [Windows build instructions](Platforms.md#windows) and [Rust and native build steps](Development.md#共享核心与原生回退).
 
 ## Open source
 

@@ -16,7 +16,7 @@
             <key>CFBundleTypeRole</key><string>Viewer</string>
         </dict>
     </array>
-    <key>CFBundleVersion</key><string>32</string>
+    <key>CFBundleVersion</key><string>33</string>
     <key>CFBundleShortVersionString</key><string>3.1.1</string>
     <key>NSPasteboardUsageDescription</key><string>在你开启剪贴板历史后，临时收录新复制的文本，方便从轮盘重新复制。</string>
     <key>CFBundleIconFile</key><string>OrbitRing</string>

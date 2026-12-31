@@ -3,6 +3,7 @@
     <TargetFramework>net48</TargetFramework>
     <OutputType>WinExe</OutputType>
     <AssemblyName>Vekori</AssemblyName>
+    <OrbitRust Condition="'$(OrbitRust)' == ''">true</OrbitRust>
     <RootNamespace>OrbitRing</RootNamespace>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>

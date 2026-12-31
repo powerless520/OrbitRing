@@ -1,4 +1,8 @@
-param([string]$BuildDirectory = "win-out", [switch]$WithRust, [switch]$MultiArch)
+param(
+    [string]$BuildDirectory = "win-out",
+    [switch]$WithRust = $true,
+    [switch]$MultiArch = $WithRust
+)
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot/.."
 $exe = (Resolve-Path "$BuildDirectory/Vekori.exe").Path
@@ -7,12 +11,10 @@ if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
     throw "Windows assembly version does not match release tag"
 }
 New-Item -Path dist -ItemType Directory -Force | Out-Null
-$name = "Vekori-$version-Windows-portable.zip"
-if ($WithRust) { $name = "Vekori-$version-Windows-rust-x64.zip" }
-if ($MultiArch) {
-    if (!$WithRust) { throw '-MultiArch requires -WithRust' }
-    $name = "Vekori-$version-Windows-rust-multi.zip"
-}
+if ($MultiArch -and !$WithRust) { throw '-MultiArch requires Rust' }
+$name = if ($MultiArch) { "Vekori-$version-Windows-portable.zip" }
+        elseif ($WithRust) { "Vekori-$version-Windows-rust-x64.zip" }
+        else { "Vekori-$version-Windows-native-portable.zip" }
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("orbitring-" + [guid]::NewGuid())
 New-Item -Path $stage -ItemType Directory | Out-Null
 try {
@@ -40,6 +42,22 @@ try {
         Copy-Item -LiteralPath "$BuildDirectory/orbit_ffi.dll" -Destination $stage
     }
     Copy-Item LICENSE "$stage/LICENSE.txt"
+    # Verify what the staged executable runs. A DLL next to a C#-only EXE is
+    # not sufficient, and an inherited environment override must not mask a failure.
+    $oldEngine = $env:ORBITRING_ENGINE
+    try {
+        foreach ($mode in 'default','override') {
+            $env:ORBITRING_ENGINE = if ($mode -eq 'override') { 'native' } else { $null }
+            $expected = if ($WithRust -and $mode -eq 'default') { 'rust' } else { 'native' }
+            $check = Start-Process -FilePath "$stage/Vekori.exe" -WorkingDirectory $stage -ArgumentList '--check-engine',$expected -PassThru
+            if (!$check.WaitForExit(15000) -or $check.ExitCode -ne 0) {
+                throw "Staged engine check failed ($mode, expected $expected)"
+            }
+            Write-Host "Staged engine verified ($mode, $expected)"
+        }
+    } finally {
+        $env:ORBITRING_ENGINE = $oldEngine
+    }
     Compress-Archive -Path "$stage/*" -DestinationPath "dist/$name" -Force
     $digest = (Get-FileHash -Algorithm SHA256 "dist/$name").Hash.ToLowerInvariant()
     [System.IO.File]::WriteAllText((Join-Path (Resolve-Path dist).Path "$name.sha256"), "$digest  $name" + [char]10, [Text.Encoding]::ASCII)

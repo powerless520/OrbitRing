@@ -2,15 +2,19 @@
   <ItemGroup>
     <PackageReference Include="TinyPinyin.Net" Version="1.0.2" />
   </ItemGroup>
-  <!-- Explicit opt-in also works for the test runner and isolated benchmark. -->
+  <!-- The desktop application defaults to Rust. Test and benchmark projects
+       can still build the C# implementation independently. -->
   <PropertyGroup Condition="'$(OrbitRust)' == 'true'">
     <DefineConstants>$(DefineConstants);ORBIT_RUST</DefineConstants>
   </PropertyGroup>
   <Target Name="BuildOrbitCore" AfterTargets="Build" Condition="'$(OrbitRust)' == 'true'">
     <PropertyGroup>
       <OrbitCoreDir>$(MSBuildThisFileDirectory)..\Core</OrbitCoreDir>
+      <OrbitRustTarget>x86_64-pc-windows-msvc</OrbitRustTarget>
+      <OrbitRustTarget Condition="'$(PlatformTarget)' == 'x86'">i686-pc-windows-msvc</OrbitRustTarget>
+      <OrbitRustTarget Condition="'$(PlatformTarget)' == 'ARM64' or ('$(PlatformTarget)' == 'AnyCPU' and '$(PROCESSOR_ARCHITECTURE)' == 'ARM64')">aarch64-pc-windows-msvc</OrbitRustTarget>
     </PropertyGroup>
-    <Exec WorkingDirectory="$(OrbitCoreDir)" Command="cargo build --release --locked --target x86_64-pc-windows-msvc -p orbit-ffi --target-dir target" />
-    <Copy SourceFiles="$(OrbitCoreDir)\target\x86_64-pc-windows-msvc\release\orbit_ffi.dll" DestinationFolder="$(TargetDir)" />
+    <Exec WorkingDirectory="$(OrbitCoreDir)" Command="cargo build --release --locked --target $(OrbitRustTarget) -p orbit-ffi --target-dir target" />
+    <Copy SourceFiles="$(OrbitCoreDir)\target\$(OrbitRustTarget)\release\orbit_ffi.dll" DestinationFolder="$(TargetDir)" />
   </Target>
 </Project>

@@ -27,6 +27,11 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var launchLink: URL?
 
     static func main() {
+        // Exercise the same engine probe as a normal launch, without loading user settings or starting listeners.
+        if CommandLine.arguments.dropFirst().elementsEqual(["--print-engine"]) {
+            print(GestureEngine.rust ? "rust" : "native")
+            return
+        }
         // Ignore unsupported command modes without opening the desktop from a stale launcher.
         if CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") && $0 != "--render-ui" }) { return }
         let app = NSApplication.shared

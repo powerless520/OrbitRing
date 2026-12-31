@@ -1,12 +1,13 @@
 # 开发检查
 
-从仓库根目录运行。常规构建不依赖 Rust。可选 Rust 构建需要稳定版 Rust、Cargo 和对应目标的链接工具。工具输出放在 .build、win-out 或各项目的 bin 和 obj 中。
+从仓库根目录运行。桌面应用和正式包默认启用 Rust，需要稳定版 Rust、Cargo 和对应目标的链接工具。单独的 SwiftPM 与 C# 测试项目仍可验证无 Rust 依赖的原生路径。工具输出放在 .build、win-out 或各项目的 bin 和 obj 中。
 
 ## Windows x64
 
-准备 .NET 8 SDK、.NET Framework 4.8 运行时及编译引用。探针另需 Rust MSVC 工具链、Visual C++ x64 链接器、CRT 与 Windows SDK 库。使用已加载 MSVC 环境的 PowerShell。
+准备 .NET 8 SDK、.NET Framework 4.8 运行时及编译引用。应用需要 Rust MSVC 工具链、Visual C++ 链接器、CRT 与 Windows SDK 库。正式 ZIP 需要 x86、x64、ARM64 三组工具。使用已加载 MSVC 环境的 PowerShell。
 
 ```powershell
+rustup target add x86_64-pc-windows-msvc i686-pc-windows-msvc aarch64-pc-windows-msvc
 dotnet run --project Windows/Tests/Tests.csproj -c Release
 dotnet build Windows/OrbitRing.csproj -c Release -o win-out
 ./Scripts/BridgeProbe/windows.ps1
@@ -45,7 +46,7 @@ bash Scripts/Benchmarks/macos.sh --build-only
 ./Scripts/package-macos.sh
 ```
 
-## 第二阶段可选 Rust 构建
+## 共享核心与原生回退
 
 在 Core 目录执行以下命令。运行时两个 crate 只使用标准库。serde_json 仅用于测试。
 
@@ -55,7 +56,7 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
-Windows 从仓库根目录执行下列命令。验证脚本自动构建核心和 WPF，生成独立的 Windows-rust-x64.zip，并在新目录里检查默认 Rust、强制原生、缺少 DLL 和不兼容版本。测试使用演示数据。
+Windows 从仓库根目录执行下列命令。验证脚本构建默认的 WPF 应用，生成 `Windows-portable.zip` 便携包，并在解压后的目录里检查默认 Rust、强制原生、缺少 DLL、版本不兼容和架构错误。测试使用演示数据。
 
 构建多架构包时需安装 MSVC x86、x64 和 ARM64 工具及对应 Windows SDK。执行 `rustup target add i686-pc-windows-msvc aarch64-pc-windows-msvc`，再运行 `./Scripts/check-rust-windows.ps1 -MultiArch`。脚本检查三份 DLL 的 PE 架构，在 x64 主机上额外以 32 位 WPF 进程验证 x86 包。ARM64 真机验证独立进行。
 
@@ -64,17 +65,21 @@ Windows 从仓库根目录执行下列命令。验证脚本自动构建核心和
 dotnet build Windows/Benchmarks/Baseline.csproj -c Release -p:OrbitRust=true
 ```
 
-单独构建桌面程序时，使用 `dotnet build Windows/OrbitRing.csproj -c Release -p:OrbitRust=true -o .build/windows-rust`。打包使用 `./Scripts/package-windows.ps1 -BuildDirectory .build/windows-rust -WithRust`。保持 DLL 与 EXE 在一起。
+常规构建默认启用 Rust。用于对照的纯 C# 构建请指定 `-p:OrbitRust=false` 和独立的输出目录。打包时使用相同目录和 `-WithRust:$false`，生成带 `native-portable` 后缀的包。只需要 x64 的开发者可以在 x64 主机用 `-MultiArch:$false` 打包。标准多架构包保留 `native/x86`、`native/x64` 和 `native/arm64`，按进程架构加载。
 
 Mac 从仓库根目录执行以下命令。SwiftPM 测试使用独立的 scratch 目录，避免和原生构建共用缓存。
 
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 bash Scripts/rust-macos.sh test
-ORBITRING_BUILD_RUST=1 ./Scripts/package-macos.sh
+./build.sh
+./Scripts/package-macos.sh
+./Vekori.app/Contents/MacOS/Vekori --print-engine
 ```
 
-Rust 构建默认使用共享核心。启动前设置环境变量 `ORBITRING_ENGINE=native` 可切回原生，重启生效。测试进程可另设 `ORBITRING_EXPECT_ENGINE=rust`，意外回退时必须报错。普通构建与发布标签保持原生路径。
+Mac 用 `ORBITRING_BUILD_RUST=0 ./build.sh` 生成纯 Swift 应用，或用 `ORBITRING_BUILD_RUST=0 ./Scripts/package-macos.sh` 生成带 `native-universal` 后缀的 DMG。直接运行 `swift test` 只验证 Swift 基线。`bash Scripts/rust-macos.sh test` 构建 Rust 链接版本，分别以默认设置和强制原生运行测试。
+
+默认包在启动前设置 `ORBITRING_ENGINE=native` 可切回原生，重启生效。测试进程可另设 `ORBITRING_EXPECT_ENGINE=rust`，意外回退时必须报错。Mac 的 `--print-engine` 输出实际引擎。Windows 的 `--check-engine rust` 或 `--check-engine native` 在匹配时返回 0。这些检查不启动编辑器或监听。
 
 ## 共享手势回放
 
@@ -171,11 +176,11 @@ Windows 的核心测试与 Mac 的 WorkspaceTests 覆盖二级轮盘复制、独
 
 | 产物 | 内容 |
 | --- | --- |
-| `Vekori-macOS-universal` | 默认原生版通用 DMG 和 SHA-256 文件 |
-| `Vekori-macOS-rust-universal` | Rust 版通用 DMG 和 SHA-256 文件 |
+| `Vekori-macOS-universal` | 默认 Rust 核心的通用 DMG 和 SHA-256 文件 |
+| `Vekori-macOS-native-universal` | 纯 Swift 对照 DMG 和 SHA-256 文件 |
 | `Vekori-macOS-benchmarks` | `summary.md` 汇总双引擎 P50、P95 和相对变化，`trace.csv` 保存各轮原始结果 |
 
-解压安装包产物后，可在对应目录执行 `shasum -a 256 -c *.dmg.sha256`。CI 在上传前挂载每份 DMG，核对许可证、代码签名和[四个图标文件](IconDesign.md)。两种 DMG 均包含 arm64 和 x86_64，回放只在运行器当前架构上执行。Rust 版和性能报告仅供 PR 与手动构建使用，标签发布仍只分发原生版 Mac 安装包。
+解压安装包产物后，可在对应目录执行 `shasum -a 256 -c *.dmg.sha256`。CI 在上传前挂载每份 DMG，核对许可证、代码签名和[四个图标文件](IconDesign.md)。两种 DMG 均包含 arm64 和 x86_64，回放只在运行器当前架构上执行。标签发布默认分发含 Rust 核心的通用 DMG 和多架构 Windows ZIP。纯 Swift 对照包和性能报告仅在 PR 或手动构建中生成。
 
 - [性能采样](Performance.md)
 - [Rust 迁移](RustMigration.md)

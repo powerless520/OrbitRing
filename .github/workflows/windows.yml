@@ -31,12 +31,15 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Check interchange and gesture behavior
+      - name: Install Windows Rust targets
+        run: rustup target add x86_64-pc-windows-msvc i686-pc-windows-msvc aarch64-pc-windows-msvc
+      - name: Check native interchange and gesture behavior
         env:
           ORBIT_THEME_OUTPUT: windows-theme.json
           ORBIT_PLUGIN_OUTPUT: windows-plugin.json
-        run: dotnet run --project Windows/Tests/Tests.csproj -- windows-example.json
-      - name: Build WPF application
+          ORBITRING_EXPECT_ENGINE: native
+        run: dotnet run --project Windows/Tests/Tests.csproj -p:OrbitRust=false -- windows-example.json
+      - name: Build WPF application with its default engine
         run: dotnet build Windows/OrbitRing.csproj -c Release -o win-out
       - name: Build isolated performance harness
         if: github.ref_type != 'tag'
@@ -49,34 +52,23 @@ jobs:
         run: ./Windows/Benchmarks/bin/Release/net48/Baseline.exe --ocr
       - name: Launch and render using demo data
         shell: pwsh
+        env:
+          ORBITRING_EXPECT_ENGINE: rust
         run: |
           $test = Start-Process -FilePath (Resolve-Path 'win-out/Vekori.exe') -ArgumentList '--self-test' -PassThru -WorkingDirectory (Get-Location)
           if (-not $test.WaitForExit(45000)) { throw "Window self-test timed out" }
           if (Test-Path 'smoke-error.txt') { Get-Content 'smoke-error.txt' }
           if ($test.ExitCode -ne 0 -or -not (Test-Path 'windows-preview.png')) { throw "Editor failed to render" }
-      - name: Package Windows portable application
+      - name: Package and test default Rust, WOW64 and C# fallback
         shell: pwsh
-        run: ./Scripts/package-windows.ps1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Vekori-Windows-portable
-          path: dist/
-          if-no-files-found: error
-      - name: Install Windows Rust targets
-        if: github.ref_type != 'tag'
-        run: rustup target add i686-pc-windows-msvc aarch64-pc-windows-msvc
-      - name: Test Rust package, WOW64 and native fallback
-        if: github.ref_type != 'tag'
-        shell: pwsh
-        run: ./Scripts/check-rust-windows.ps1 -MultiArch
+        run: ./Scripts/check-rust-windows.ps1 -BuildDirectory win-out
       - name: Verify both gesture ABI paths
         if: github.ref_type != 'tag'
         run: ./Scripts/Benchmarks/trace-windows.ps1 -Rounds 1
       - uses: actions/upload-artifact@v4
-        if: github.ref_type != 'tag'
         with:
-          name: Vekori-Windows-rust-multi
-          path: dist/*-Windows-rust-multi.zip*
+          name: Vekori-Windows-portable
+          path: dist/*-Windows-portable.zip*
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()

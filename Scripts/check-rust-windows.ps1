@@ -1,4 +1,4 @@
-param([switch]$MultiArch)
+param([switch]$MultiArch = $true, [string]$BuildDirectory)
 $ErrorActionPreference = 'Stop'
 $oldEngine = $env:ORBITRING_ENGINE
 $oldExpected = $env:ORBITRING_EXPECT_ENGINE
@@ -8,16 +8,23 @@ Push-Location (Join-Path $PSScriptRoot '..')
 try {
     $env:ORBITRING_STEP = 'ref'
     $env:ORBITRING_EXPECT_STEP = 'ref'
-    $env:ORBITRING_ENGINE = 'rust'
+    $env:ORBITRING_ENGINE = $null
     $env:ORBITRING_EXPECT_ENGINE = 'rust'
     dotnet run --project Windows/Tests/Tests.csproj -c Release -p:OrbitRust=true
     if ($LASTEXITCODE) { throw 'Rust comparison failed' }
-    dotnet build Windows/OrbitRing.csproj -c Release -p:OrbitRust=true -o .build/windows-rust
-    if ($LASTEXITCODE) { throw 'WPF build failed' }
-    & ./Scripts/package-windows.ps1 -BuildDirectory .build/windows-rust -WithRust -MultiArch:$MultiArch
-    $version = [System.Reflection.AssemblyName]::GetAssemblyName((Resolve-Path '.build/windows-rust/Vekori.exe').Path).Version.ToString(3)
-    $suffix = if ($MultiArch) { 'multi' } else { 'x64' }
-    $zip = "dist/Vekori-$version-Windows-rust-$suffix.zip"
+    if (!$BuildDirectory) {
+        $BuildDirectory = '.build/windows-rust'
+        dotnet build Windows/OrbitRing.csproj -c Release -o $BuildDirectory
+        if ($LASTEXITCODE) { throw 'WPF build failed' }
+    }
+    if ($MultiArch) {
+        & ./Scripts/package-windows.ps1 -BuildDirectory $BuildDirectory
+    } else {
+        & ./Scripts/package-windows.ps1 -BuildDirectory $BuildDirectory -MultiArch:$false
+    }
+    $version = [System.Reflection.AssemblyName]::GetAssemblyName((Resolve-Path "$BuildDirectory/Vekori.exe").Path).Version.ToString(3)
+    $suffix = if ($MultiArch) { 'portable' } else { 'rust-x64' }
+    $zip = "dist/Vekori-$version-Windows-$suffix.zip"
     $stage = (New-Item -ItemType Directory -Path ".build/check-$([guid]::NewGuid())").FullName
     Expand-Archive -LiteralPath $zip -DestinationPath $stage
     $library = "$stage/orbit_ffi.dll"
@@ -26,11 +33,11 @@ try {
         $arch = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString().ToLowerInvariant()
         $library = "$stage/native/$arch/orbit_ffi.dll"
         if ($arch -eq 'x64') {
-            dotnet build Windows/OrbitRing.csproj -t:Rebuild -c Release -p:OrbitRust=true -p:PlatformTarget=x86 -o .build/windows-x86
+            dotnet build Windows/OrbitRing.csproj -t:Rebuild -c Release -p:PlatformTarget=x86 -o .build/windows-x86
             if ($LASTEXITCODE) { throw 'WOW64 probe build failed' }
             Copy-Item .build/windows-x86/Vekori.exe "$stage/Probe32.exe"
             Copy-Item .build/windows-x86/Vekori.exe.config "$stage/Probe32.exe.config"
-            $modes = @('wow64') + $modes
+            $modes = @('wow64') + $modes + @('wrong-architecture')
         }
     }
     foreach ($mode in $modes) {
@@ -44,6 +51,9 @@ try {
             '#[no_mangle] pub extern "C" fn orbit_abi_version() -> u32 { 999 }' |
                 rustc --edition 2021 --crate-name incompatible --crate-type cdylib - -o $library
             if ($LASTEXITCODE) { throw 'Incompatible library build failed' }
+        }
+        if ($mode -eq 'wrong-architecture') {
+            Copy-Item "$stage/native/x86/orbit_ffi.dll" $library -Force
         }
         $env:ORBITRING_ENGINE = if ($mode -eq 'native') { 'native' } else { $null }
         $env:ORBITRING_EXPECT_ENGINE = if ($mode -in 'rust','wow64') { 'rust' } else { 'native' }

@@ -8,7 +8,7 @@
 
 ## 当前实现
 
-[Swift 桥接](../Sources/OrbitRing/WheelGesture.swift)和 [Windows 桥接](../Windows/RustCore.cs)在启用 Rust 的构建中调用共享核心。普通构建仍使用原生路径，详见[开发检查](Development.md#第二阶段可选-rust-构建)。
+[Swift 桥接](../Sources/OrbitRing/WheelGesture.swift)和 [Windows 桥接](../Windows/RustCore.cs)默认调用共享核心。Mac 应用静态链接 Rust，Windows 便携包按进程架构加载对应 DLL。保留 Swift 和 C# 回退，详见[开发检查](Development.md#共享核心与原生回退)。
 
 | 输入或职责 | Windows | macOS | 迁移方向 |
 | --- | --- | --- | --- |
@@ -35,7 +35,7 @@
 | 执行前检查（已接入） | [操作 12](FFI.md#场景预检)接收每行的检查结果，返回失败行或完整顺序 | 核实应用、目录、权限和能力，交叉核对返回行号并提供修复入口 |
 | 运行场景（部分接入） | [串行状态机](../Core/crates/orbit-core/src/workflow.rs)和[操作 20～23](../Core/crates/orbit-core/src/automation.rs)处理条件、文本交付资格、失败策略与并行范围 | 安排并行和混合任务，执行计时、停止、确认与重试，核对焦点和本机授权后才复制或预填 |
 
-以上指具备对应能力的可选 Rust 构建。正式包当前使用原生实现。启动时缺少可选能力可按约定回退，运行时校验失败不得换另一套规则继续执行。
+正式包默认启用 Rust，并在启动时探测各项能力。启动时缺少可选能力可按约定回退，运行时校验失败不得换另一套规则继续执行。
 
 例如，用户选中项目 B，两端都把“编辑器未绑定”和“目录不存在”作为带步骤编号的结果交给核心。核心一次返回两项问题。修复绑定后，由用户再次触发，平台复查目标再执行。导入文件不能授予剪贴板或输入框写入权限。
 

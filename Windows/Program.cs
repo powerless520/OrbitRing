@@ -15,7 +15,7 @@ using Forms = System.Windows.Forms;
 [assembly: AssemblyTitle("Vekori · 维刻")]
 [assembly: AssemblyProduct("Vekori · 维刻")]
 [assembly: AssemblyVersion("3.1.1.0")]
-[assembly: AssemblyFileVersion("3.1.1.0")]
+[assembly: AssemblyFileVersion("3.1.1.1")]
 [assembly: AssemblyInformationalVersion("3.1.1")]
 
 namespace OrbitRing
@@ -39,6 +39,10 @@ namespace OrbitRing
         [STAThread]
         public static int Main(string[] args)
         {
+            // Verify the packaged DLL selection before creating any WPF windows,
+            // opening settings, or installing the global monitor.
+            if (args.Length == 2 && args[0] == "--check-engine")
+                return args[1] == (RustCore.Enabled ? "rust" : "native") ? 0 : 1;
             bool test = args.Length == 1 && args[0] == "--self-test";
             string link = args.Length == 2 && args[0] == "--import-link" ? args[1] : null;
             if (args.Length != 0 && !test && link == null) return 1;

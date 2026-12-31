@@ -9,9 +9,13 @@
 | Windows 10 / 11 | WPF 预览版，已在 Windows 构建机启动并检查渲染 | .NET Framework 4.8 AnyCPU 便携 ZIP |
 | Linux | 规划中 | 暂无安装包 |
 
+## 引擎与回退
+
+v3.1.1 重打包后，Mac 和 Windows 的正式安装包默认选用 Rust 核心，界面和权限处理保留在平台端。用户无需安装 Rust。已下载旧版 v3.1.1 的用户请手动重新下载并使用对应的新校验文件。查看[当前引擎与临时回退](Guide.md#查看引擎与临时回退)。
+
 ## macOS
 
-先退出旧版，打开 DMG 并将应用拖入「应用程序」。macOS 版使用临时签名，没有 Developer ID 签名或 Apple 公证。如果系统阻止启动，请先检查源码，再用 `./build.sh` 本地编译。运行 `./Scripts/package-macos.sh` 生成通用安装包。
+先退出旧版，打开 DMG 并将应用拖入「应用程序」。macOS 版使用临时签名，没有 Developer ID 签名或 Apple 公证。从源码编译需要 Xcode、Rust 和 Cargo。执行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin` 补齐双架构目标，再用 `./build.sh` 编译本机应用。运行 `./Scripts/package-macos.sh` 生成通用安装包。
 
 在同一目录下载 DMG 和校验文件后运行以下命令。
 
@@ -21,7 +25,7 @@ shasum -a 256 -c Vekori-*.dmg.sha256
 
 ## Windows
 
-完整解压 ZIP，保留同目录中的配置文件，启动 `Vekori.exe`。应用使用当前账户权限，配置保存到 `%LOCALAPPDATA%\OrbitRing\settings-v2.json`。升级前从托盘退出旧版，再解压新版本。程序未做 Authenticode 签名。需要 [.NET Framework 4.8 或更新版本](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server)。
+完整解压 ZIP，保留同目录中的配置文件、TinyPinyin.dll 和 `native` 目录，启动 `Vekori.exe`。应用使用当前账户权限，配置保存到 `%LOCALAPPDATA%\OrbitRing\settings-v2.json`。升级前从托盘退出旧版，再解压新版本。程序未做 Authenticode 签名。需要 [.NET Framework 4.8 或更新版本](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server)。
 
 在 PowerShell 中核对下载的 ZIP。以下示例只检查一个安装包。
 
@@ -31,9 +35,10 @@ $expected = (Get-Content -Raw ($zip.FullName + '.sha256')).Split(' ')[0]
 if ((Get-FileHash -Algorithm SHA256 $zip.FullName).Hash -ne $expected) { throw "校验失败" }
 ```
 
-在 Windows 开发环境的项目根目录运行以下命令，需要 .NET 8 SDK 与 .NET Framework 4.8 编译引用。
+在 Windows 开发环境的项目根目录运行以下命令。需要 .NET 8 SDK、.NET Framework 4.8 编译引用、稳定版 Rust MSVC 工具链和对应的 Visual C++ 构建工具与 Windows SDK。
 
 ```powershell
+rustup target add x86_64-pc-windows-msvc i686-pc-windows-msvc aarch64-pc-windows-msvc
 dotnet run --project Windows/Tests/Tests.csproj
 dotnet build Windows/OrbitRing.csproj -c Release -o win-out
 ./Scripts/package-windows.ps1
@@ -99,7 +104,7 @@ Windows 工作流在独立机器上执行应用自检。测试渲染轮盘编辑
 
 1. 同步 `Resources/Info.plist`、`Windows/Core.cs`、`Windows/Program.cs` 和 `Windows/OrbitRing.manifest` 的版本。准备 `Docs/Releases/vX.Y.Z.md`，核对 `README.md`、`Docs/Guide.md` 和 `Docs/English.md` 中的安装包与示例下载链接。
 2. 运行两端测试和打包脚本，检查待发布提交后推送版本标签。
-3. GitHub Actions 校验版本、执行测试并构建两个平台。独立发布任务在两端成功后复核校验值，将 DMG、ZIP、两个 SHA-256 文件、五分区方案、两份示例主题和两份示例插件发布到 GitHub Releases。若该版本已发布，任务会保留原有附件。
+3. GitHub Actions 校验版本和 Rust 核心，构建两个平台。在 DMG 中验证默认 Rust、强制 Swift 与两种架构的核心符号，在解压的 ZIP 中验证 Rust、强制 C#、WOW64、DLL 缺失、版本不兼容和架构错误。独立发布任务在两端成功后复核校验值，将 DMG、ZIP、两个 SHA-256 文件、五分区方案、两份示例主题和两份示例插件发布到 GitHub Releases。若该版本已发布，任务会保留原有附件。
 4. 从公开发布页重新下载，分别核对校验文件。磁盘映像和 ZIP 可能包含构建时间，请使用对应发布的校验文件。
 5. 两端的「检查更新」只在手动点击后请求 GitHub 最新版本地址，核对仓库与版本号后提示用户。下载和安装由用户决定。
 
