@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -19,6 +20,9 @@ namespace OrbitRing
         private static int activeWindows;
         public static bool Active => activeWindows > 0;
         private readonly string command;
+        private readonly uint clipboardAtStart;
+        private readonly CancellationToken session = DesktopTools.Session.Token;
+        private CancellationTokenRegistration closeOnSuspend;
         private readonly Drawing.Rectangle bounds;
         private readonly Canvas layer = new Canvas();
         private readonly Border outline = new Border {
@@ -32,6 +36,8 @@ namespace OrbitRing
         public Snip(string command)
         {
             this.command = command;
+            CaptureUI.DismissPreview();
+            if (command == "copy") clipboardAtStart = ScreenshotClipboard.GetClipboardSequenceNumber();
             var p = Forms.Cursor.Position;
             bounds = Forms.Screen.FromPoint(p).Bounds;
             var scale = Native.Scale(p.X, p.Y);
@@ -49,9 +55,11 @@ namespace OrbitRing
             layer.Children.Add(outline);
             SourceInitialized += (s, e) => {
                 activeWindows++;
-                Closed += (sender, args) => activeWindows--;
+                Closed += (sender, args) => { closeOnSuspend.Dispose(); activeWindows--; };
             };
             Loaded += (s, e) => {
+                if (session.IsCancellationRequested) { Cancel(); return; }
+                closeOnSuspend = session.Register(() => { done = true; Close(); });
                 SetWindowPos(new WindowInteropHelper(this).Handle, new IntPtr(-1), bounds.Left, bounds.Top, bounds.Width, bounds.Height, 0);
                 Activate(); Focus();
             };
@@ -81,20 +89,25 @@ namespace OrbitRing
             Hide();
             try {
                 if (region.Width < 3 || region.Height < 3) return;
-                var image = await Task.Run(() => CaptureRegion(region));
-                CaptureUI.Finish(image, command);
+                var image = await Task.Run(() => CaptureRegion(region, session), session);
+                if (session.IsCancellationRequested) return;
+                CaptureUI.Finish(image, command, clipboardAtStart);
             } catch (Exception ex) {
-                MessageBox.Show("截图失败。 " + ex.Message, "Vekori");
-            } finally { Close(); }
+                if (!session.IsCancellationRequested) MessageBox.Show("截图失败。 " + ex.Message, "Vekori");
+            } finally { if (!session.IsCancellationRequested) Close(); }
         }
 
-        private static async Task<BitmapSource> CaptureRegion(Drawing.Rectangle region)
+        private static async Task<BitmapSource> CaptureRegion(Drawing.Rectangle region, CancellationToken session)
         {
             // Wait for the compositor to remove the selection overlay, off the UI thread.
-            if (DwmFlush() != 0) await Task.Delay(120).ConfigureAwait(false);
+            if (DwmFlush() != 0) await Task.Delay(120, session).ConfigureAwait(false);
+            session.ThrowIfCancellationRequested();
             using (var bitmap = new Drawing.Bitmap(region.Width, region.Height)) {
-                using (var gfx = Drawing.Graphics.FromImage(bitmap))
+                using (var gfx = Drawing.Graphics.FromImage(bitmap)) {
+                    session.ThrowIfCancellationRequested();
                     gfx.CopyFromScreen(region.Location, Drawing.Point.Empty, region.Size);
+                }
+                session.ThrowIfCancellationRequested();
                 return CaptureUI.ImageOf(bitmap);
             }
         }

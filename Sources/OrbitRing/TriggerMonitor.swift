@@ -165,6 +165,62 @@ struct ConnectionRetry {
     mutating func reset() { seconds = 2 }
 }
 
+/// A manual trial only observes the configured trigger. Keep the original reason
+/// for a failure even if the user switches back to the editor before releasing.
+struct TriggerProbe {
+    private var pressedAt: CGEventTimestamp?
+    private var owner: pid_t?
+    private var problem: String?
+
+    var timeoutMessage: String {
+        pressedAt == nil ? "未检测到触发，请核对当前触发键。" : "试按超时，请松开触发键。"
+    }
+
+    mutating func focusChanged() {
+        if pressedAt != nil && problem == nil { problem = "试按期间前台应用发生变化。" }
+    }
+
+    mutating func observe(_ type: CGEventType, flags: CGEventFlags, button: Int?, at timestamp: CGEventTimestamp,
+                          trigger: TriggerKey, delay: TimeInterval, front: () -> (pid_t?, String?),
+                          enabled: (String) -> Bool) -> String? {
+        let held = flags.modifiers
+        let down: Bool, up: Bool
+        if let wanted = trigger.button {
+            down = type == .otherMouseDown && button == wanted
+            up = type == .otherMouseUp && button == wanted
+        } else {
+            down = type == .flagsChanged && held.isSuperset(of: trigger.flags)
+            up = type == .flagsChanged && !down
+        }
+
+        if pressedAt == nil {
+            guard down else { return nil }
+            pressedAt = timestamp
+            let (pid, bundle) = front()
+            owner = pid
+            if let bundle, pid != nil {
+                if !enabled(bundle) { problem = "当前应用已停用轮盘，请检查应用规则。" }
+            } else { problem = "无法识别当前应用。" }
+        }
+        if problem == nil && (type == .keyDown || type == .leftMouseDown || type == .rightMouseDown ||
+            type == .scrollWheel || (type == .otherMouseDown && !down) || !held.isSubset(of: trigger.flags)) {
+            problem = "其他按键或鼠标操作打断了长按。"
+        }
+        guard up, let start = pressedAt else { return nil }
+        if front().0 != owner { focusChanged() }
+        if let problem { return problem }
+
+        // The main run loop may deliver a queued press and release together.
+        guard timestamp >= start else { return "试按计时异常，请松开后重新试按。" }
+        let duration = timestamp - start
+        let ms = duration / 1_000_000
+        let minimum = Int((delay * 1000).rounded())
+        return duration < UInt64(minimum) * 1_000_000
+            ? "仅按住 \(ms) 毫秒，长按需 \(minimum) 毫秒。"
+            : "已检测到长按 \(ms) 毫秒。可用「试用轮盘」练习方向。"
+    }
+}
+
 @MainActor
 final class TriggerMonitor: NSObject {
     var trigger: TriggerKey = .option {
@@ -174,33 +230,31 @@ final class TriggerMonitor: NSObject {
             recheck()
         }
     }
-    var delay: Double = 0.2
+    var delay: Double = 0.2 {
+        didSet { if delay != oldValue { finishProbe("长按时间已改变，请重新试按。") } }
+    }
     var quickFlick = false
     var interruptDelivery: () -> Void = {}
     var fileDragRequested: () -> Void = {}
     var onConnection: (TriggerPermission) -> Void = { _ in }
     private var probeTimer: Timer?
-    private var probeStart: TimeInterval?
-    private var probePID: pid_t?
-    private var probeProblem: String?
+    private var probe = TriggerProbe()
     private var probeResult: ((String) -> Void)?
     var diagnosing: Bool { probeResult != nil }
 
     func diagnose(_ result: @escaping (String) -> Void) {
         if diagnosing { finishProbe("已取消试按。"); return }
         guard isEnabled, !suspended else { result("监听已暂停，请先恢复监听。"); return }
-        switch permission {
+        switch recheck() ?? permission {
         case .inputMonitoring: result("请先在系统设置中允许输入监控。"); return
         case .accessibility: result("鼠标触发需要辅助功能权限。"); return
         case .ready: break
         }
         guard isListening else { result("正在重新连接监听，请稍后再试。"); return }
-        guard !gesture.captured else { result("请松开鼠标按键后再试。"); return }
+        guard !gesture.captured, gestureTimer == nil, currentFlags.isEmpty else { result("请先松开触发键并结束当前操作。"); return }
         cancel()
         probeResult = result
-        probeTimer = timer(after: 12) { monitor in
-            monitor.finishProbe(monitor.probeStart == nil ? "未检测到触发，请核对当前触发键。" : "试按超时，请松开触发键。")
-        }
+        probeTimer = timer(after: 12) { $0.finishProbe($0.probe.timeoutMessage) }
         contextChanged()
     }
 
@@ -209,47 +263,21 @@ final class TriggerMonitor: NSObject {
         probeTimer?.invalidate()
         probeTimer = nil
         probeResult = nil
-        probeStart = nil
-        probePID = nil
-        probeProblem = nil
+        probe = TriggerProbe()
         cancel()
         contextChanged()
         DispatchQueue.main.async { result(text) }
     }
 
     private func observeProbe(_ type: CGEventType, event: CGEvent) {
-        let down: Bool
-        let up: Bool
-        let flags = event.flags.modifiers
-        if let button = trigger.button {
-            let matches = (type == .otherMouseDown || type == .otherMouseUp) &&
-                event.getIntegerValueField(.mouseEventButtonNumber) == Int64(button)
-            down = matches && type == .otherMouseDown
-            up = matches && type == .otherMouseUp
-        } else {
-            down = type == .flagsChanged && flags.isSuperset(of: trigger.flags)
-            up = type == .flagsChanged && !down
-        }
-        let app = NSWorkspace.shared.frontmostApplication
-        let now = ProcessInfo.processInfo.systemUptime
-        if down && probeStart == nil {
-            probeStart = now
-            probePID = app?.processIdentifier
-            if app?.bundleIdentifier == nil { probeProblem = "无法识别当前应用。" }
-            else if layoutDiameter(app?.bundleIdentifier) == nil { probeProblem = "当前应用已停用轮盘，请检查应用规则。" }
-        }
-        guard let start = probeStart else { return }
-        if app?.processIdentifier != probePID { probeProblem = "试按期间前台应用发生变化。" }
-        if type == .keyDown || type == .leftMouseDown || type == .rightMouseDown || type == .scrollWheel ||
-            (type == .otherMouseDown && !down) || !flags.isSubset(of: trigger.flags) {
-            probeProblem = "其他按键或鼠标操作打断了长按。"
-        }
-        if up {
-            let ms = Int((now - start) * 1000)
-            finishProbe(probeProblem ?? (now - start < delay ?
-                "仅按住 \(ms) 毫秒，长按需 \(Int(delay * 1000)) 毫秒。" :
-                "已检测到长按 \(ms) 毫秒。可用「试用轮盘」练习方向。"))
-        }
+        let button = type == .otherMouseDown || type == .otherMouseUp
+            ? Int(event.getIntegerValueField(.mouseEventButtonNumber)) : nil
+        let result = probe.observe(type, flags: event.flags, button: button, at: event.timestamp,
+                                   trigger: trigger, delay: delay, front: {
+            let app = NSWorkspace.shared.frontmostApplication
+            return (app?.processIdentifier, app?.bundleIdentifier)
+        }, enabled: { [layoutDiameter] in layoutDiameter($0) != nil })
+        if let result { finishProbe(result) }
     }
 
     private var retry = ConnectionRetry()
@@ -257,6 +285,7 @@ final class TriggerMonitor: NSObject {
     private var suspension = WorkspaceSuspension()
     var suspended: Bool { suspension.active }
     var diameter: CGFloat = 330
+    var willArm: (() -> Void)?
     var onArm: (NSRunningApplication?) -> Void = { _ in }
     var layoutDiameter: (String?) -> CGFloat? = { _ in 330 }
     private var wheelSpan: CGFloat = 330
@@ -341,7 +370,7 @@ final class TriggerMonitor: NSObject {
     @objc private func frontAppChanged(_ notification: Notification) {
         contextChanged()
         interruptDelivery()
-        if probeStart != nil { probeProblem = "试按期间前台应用发生变化。" }
+        if diagnosing { probe.focusChanged() }
         if gestureTimer != nil, NSWorkspace.shared.frontmostApplication?.processIdentifier != frontPID { cancel() }
     }
 
@@ -354,11 +383,14 @@ final class TriggerMonitor: NSObject {
         else { cancel() }
     }
 
-    func recheck() {
+    @discardableResult
+    func recheck() -> TriggerPermission? {
+        guard started, isEnabled, !suspended else { return nil }
         retry.reset()
-        // A tap may remain enabled briefly after the user revokes access in Settings.
-        if isListening && permission != .ready { disconnect() }
-        connect()
+        let access = permission
+        // A tap may remain enabled briefly after access is revoked.
+        if !isListening || access != .ready { connect(checked: access) }
+        return access
     }
 
     private func retryLater() {
@@ -377,10 +409,10 @@ final class TriggerMonitor: NSObject {
         apply(gesture.interrupt(block: false))
     }
 
-    private func connect() {
-        guard started, isEnabled, !suspended, !isListening else { return }
+    private func connect(checked: TriggerPermission? = nil) {
+        guard started, isEnabled, !suspended, checked != nil || !isListening else { return }
         disconnect()
-        let access = permission
+        let access = checked ?? permission
         defer { onConnection(access) }
         guard access == .ready else { retryLater(); return }
         var events: [CGEventType] = [.flagsChanged, .keyDown, .keyUp, .scrollWheel,
@@ -496,6 +528,8 @@ final class TriggerMonitor: NSObject {
         flick = nil
         switch effect {
         case .arm:
+            // Include cancellation and frontmost-app lookup in opt-in timing.
+            willArm?()
             interruptDelivery()
             let app = NSWorkspace.shared.frontmostApplication
             onArm(app)

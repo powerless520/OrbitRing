@@ -6,7 +6,8 @@ import SwiftUI
 @MainActor
 final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private var model: AppModel!
-    private var studio: NSWindow?
+    private var studio: StudioWindow?
+    private let recentStudio = WindowReuse<StudioWindow>(lifetime: 1.5)
     private var lastStudioFrame: NSRect?
     private var item: NSStatusItem?
     private var diagnosticItem: NSMenuItem?
@@ -61,6 +62,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         model.showSearch = { [weak self] in self?.presentSearch($0) }
+        model.discardClosedStudio = { [weak self] in self?.recentStudio.discard() }
         model.showTool = { [weak self] in self?.openPanel($0) }
         model.revealScenes = { [weak self] in self?.showScenes() }
         model.showTextPanel = { [weak self] in self?.openText($0) }
@@ -561,6 +563,17 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func makeStudio() {
+        if let previous = recentStudio.take() {
+            if model.canReuseStudio, !previous.isVisible, previous.contentView != nil,
+               previous.frame == lastStudioFrame,
+               NSScreen.screens.contains(where: { $0.visibleFrame.contains(previous.frame) }) {
+                previous.wheelModel = model
+                previous.delegate = self
+                studio = previous
+                return
+            }
+            previous.contentView = nil
+        }
         let rect = NSRect(x: 0, y: 0, width: StudioView.width, height: StudioView.height)
         let window = StudioWindow(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
@@ -603,18 +616,23 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func windowWillClose(_ notification: Notification) {
-        if let closing = notification.object as? NSWindow, closing === studio {
+        if let closing = notification.object as? StudioWindow, closing === studio {
+            let reusable = closing.endSession()
             if model.pendingImport != nil || model.sceneDraft != nil {
                 model.pendingImport = nil
                 model.sceneDraft = nil
                 model.pauseForLocalInput(false)
             }
-            model.showsAccess = false
-            model.tools.showingText = false
-            // Retain the model, not the entire SwiftUI tree and its refresh subscription.
+            if model.showsAccess { model.showsAccess = false }
+            if model.tools.showingText { model.tools.showingText = false }
             lastStudioFrame = closing.frame
             closing.delegate = nil
-            closing.contentView = nil
+            if reusable {
+                recentStudio.store(closing, onlyIfRepeated: true)
+            } else {
+                recentStudio.discard()
+                closing.contentView = nil
+            }
             model.clearWheelHistory()
             model.submitSettings()
             studio = nil

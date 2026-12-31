@@ -12,59 +12,16 @@ struct ToolboxView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("效率工具").font(.system(size: 19, weight: .bold)).padding(.bottom, 5)
-                Button { store.showingText = true } label: {
-                    HStack(spacing: 11) {
-                        Image(systemName: "text.cursor").font(.system(size: 16)).frame(width: 20)
-                        Text("划词工具").font(.system(size: 14, weight: .medium))
-                        Spacer()
-                        if store.automaticSelection {
-                            Text("已开启").font(.caption).foregroundStyle(Color.accent)
-                        }
-                    }
-                    .foregroundStyle(store.showingText ? Color.accent : Color.ink)
-                    .padding(.horizontal, 13).frame(height: 44)
-                    .background(store.showingText ? Color.accent.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 10))
-                    .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                ForEach(ToolSection.allCases) { tab in
-                    let selected = !store.showingText && store.section == tab
-                    Button {
-                        store.section = tab
-                        store.showingText = false
-                    } label: {
-                        HStack(spacing: 11) {
-                            Image(systemName: tab.icon).font(.system(size: 16)).frame(width: 20)
-                            Text(tab.title).font(.system(size: 14, weight: .medium))
-                            Spacer()
-                            if tab == .favorites { counter(store.favorites.urls.count) }
-                            if tab == .clipboard && history.enabled { counter(history.buffer.items.count) }
-                            if tab == .recent && !store.recent.isEmpty { counter(store.recent.count) }
-                        }
-                        .foregroundStyle(selected ? Color.accent : Color.ink)
-                        .padding(.horizontal, 13).frame(height: 44)
-                        .background(selected ? Color.accent.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 10))
-                        .contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-                }
-                Text(store.showingText ? "启用划词轮盘后，在其他应用选中文字再按住触发键。也可直接在右侧输入。" :
-                    "在「轮盘方案」中新建「日常效率」，或给现有分区指定这些动作。")
-                    .font(.system(size: 12)).foregroundStyle(Color.secondaryInk).lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 6)
-                Spacer()
-                Color.line.frame(height: 1)
-                ClipboardRecordingToggle(history: history)
-                Button("图片记录、排除应用与取色…") { options = true }
-                    .buttonStyle(.link).popover(isPresented: $options) { ClipboardOptions(history: history) }
-                Text("仅保留本次会话的记录。关闭即清空，不影响系统剪贴板。")
-                    .font(.system(size: 12)).lineSpacing(3).foregroundStyle(Color.secondaryInk)
-                    .fixedSize(horizontal: false, vertical: true)
-                Color.line.frame(height: 1)
-                LoginSettings(store: store)
+        HStack(alignment: .top, spacing: 0) {
+            // Keep the sidebar's ideal height from pushing the studio toolbar
+            // up when help text wraps or the window is short.
+            GeometryReader { space in
+                ScrollView {
+                    sidebar.padding(24)
+                        .frame(maxWidth: .infinity, minHeight: space.size.height, alignment: .topLeading)
+                }.scrollBounceBehavior(.basedOnSize)
             }
-            .padding(24).frame(width: 270).background(Color(hex: 0xf7f7fc))
+            .frame(width: 270).background(Color(hex: 0xf7f7fc))
             Color.line.frame(width: 1)
             Group {
                 if store.showingText {
@@ -76,9 +33,67 @@ struct ToolboxView: View {
         }
     }
 
-    private func counter(_ count: Int) -> some View {
-        Text("\(count)").font(.system(size: 12, weight: .semibold, design: .rounded))
-            .padding(.horizontal, 8).frame(height: 21).background(.white.opacity(0.8), in: Capsule())
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("效率工具").font(.system(size: 20, weight: .bold)).frame(height: 35)
+            VStack(spacing: 5) {
+                sectionButton("划词工具", icon: "text.cursor", selected: store.showingText,
+                              badge: store.automaticSelection ? "已开启" : nil) {
+                    store.showingText = true
+                }
+                ForEach(ToolSection.allCases) { tab in
+                    sectionButton(tab.title, icon: tab.icon, selected: !store.showingText && store.section == tab,
+                                  badge: badge(for: tab)) {
+                        store.section = tab
+                        store.showingText = false
+                    }
+                }
+            }
+            Text(store.showingText ? "启用划词轮盘后，在其他应用选中文字再按住触发键。也可直接在右侧输入。" :
+                 "在「轮盘方案」中新建「日常效率」，或给现有分区指定这些动作。")
+                .font(.system(size: 12)).foregroundStyle(Color.secondaryInk).lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Color.line.frame(height: 1)
+            VStack(alignment: .leading, spacing: 9) {
+                ClipboardRecordingToggle(history: history)
+                Button("图片记录、排除应用与取色…") { options = true }
+                    .buttonStyle(.link).foregroundStyle(Color.accent)
+                    .popover(isPresented: $options) { ClipboardOptions(history: history) }
+                Text("仅保留本次会话的记录。关闭即清空，不影响系统剪贴板。")
+                    .font(.system(size: 12)).lineSpacing(3).foregroundStyle(Color.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Color.line.frame(height: 1)
+            LoginSettings(store: store)
+        }
+    }
+
+    private func badge(for tab: ToolSection) -> String? {
+        switch tab {
+        case .favorites: return String(store.favorites.urls.count)
+        case .clipboard: return history.enabled ? String(history.buffer.items.count) : nil
+        case .recent: return store.recent.isEmpty ? nil : String(store.recent.count)
+        }
+    }
+
+    private func sectionButton(_ title: String, icon: String, selected: Bool, badge: String?,
+                               action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 11) {
+                Image(systemName: icon).font(.system(size: 16)).frame(width: 20)
+                Text(title).font(.system(size: 14, weight: .medium))
+                Spacer(minLength: 4)
+                if let badge {
+                    Text(badge).font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .padding(.horizontal, 8).frame(height: 21).background(.white.opacity(0.8), in: Capsule())
+                }
+            }
+            .foregroundStyle(selected ? Color.accent : Color.ink)
+            .padding(.horizontal, 13).frame(height: 44)
+            .background(selected ? Color.accent.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

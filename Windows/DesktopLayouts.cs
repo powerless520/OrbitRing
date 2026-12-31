@@ -91,7 +91,7 @@ namespace OrbitRing
     {
         private const int Limit = 512 * 1024;
         private static string file;
-        private static Func<bool> enabled;
+        private static Func<bool> listening, enabled;
         private static readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         private static HashSet<IntPtr> visible;
         private static CancellationTokenSource running;
@@ -104,9 +104,10 @@ namespace OrbitRing
             .Concat(Groups.Where(g => g.workspace != null).SelectMany(g => ProjectCommand.All.Select(c =>
                 new Sector("layoutRef", c.Title + " · " + g.name, c.Target(g.id)))));
 
-        internal static void Start(string directory, Func<bool> active)
+        internal static void Start(string directory, Func<bool> listen, Func<bool> active)
         {
             file = Path.Combine(directory, "window-layouts.json");
+            listening = listen;
             enabled = active;
             if (File.Exists(file)) {
                 try {
@@ -148,27 +149,27 @@ namespace OrbitRing
             if (delete || Groups.FirstOrDefault(g => g.id == draft.id)?.workspace?.Same(draft.workspace) != true)
                 ProjectWindows.Forget(draft.id);
             Groups = groups;
-            RefreshWatcher();
+            RefreshWatcher(reset: true);
         }
 
-        private static void RefreshWatcher()
+        internal static void RefreshWatcher(bool reset = false)
         {
+            bool watch = listening?.Invoke() == true && Groups.Any(g => g.automatic);
+            if (!reset && timer.IsEnabled == watch) return;
             timer.Stop();
-            visible = null;
-            if (Groups.Any(g => g.automatic)) {
-                visible = Native.GroupHandles();
-                timer.Start();
-            }
+            // Windows opened during pause or sleep belong to the new baseline.
+            visible = watch ? Native.GroupHandles() : null;
+            if (watch) timer.Start();
         }
 
         private static void OnLaunch(object sender, EventArgs args)
         {
-            var now = Native.GroupHandles();
-            if (visible == null) return;
-            var added = now.Except(visible).ToList();
-            visible = now;
-            if (added.Count == 0 || running != null || !enabled()) return;
+            if (visible == null || running != null) return;
+            var previous = visible;
+            visible = Native.GroupHandles();
+            if (visible.IsSubsetOf(previous) || !enabled()) return;
             var group = Groups.First(g => g.automatic);
+            var added = visible.Where(handle => !previous.Contains(handle));
             var paths = new HashSet<string>(added.Select(Native.VisiblePath).Where(s => s != null), LocalApp.Comparer);
             var targets = group.slots.Where(s => paths.Contains(s.path)).ToList();
             if (targets.Count == 0) return;
@@ -235,7 +236,8 @@ namespace OrbitRing
 
         private static async void Begin(LayoutGroup group, bool fromWorkspace = false)
         {
-            running = new CancellationTokenSource();
+            if (DesktopTools.Session.Suspended) return;
+            running = CancellationTokenSource.CreateLinkedTokenSource(DesktopTools.Session.Token);
             try {
                 group.Validate();
                 var token = running.Token;

@@ -194,9 +194,12 @@ final class AutomationSafetyTests: XCTestCase {
         board.clearContents()
         XCTAssertTrue(board.setString("initial", forType: .string))
         let start = board.changeCount
-        func finish(_ status: Int32, _ path: URL, _ command: CaptureCommand?, _ change: Int) async -> CaptureFeedback {
-            await ActionRunner.captureResult(status: status, destination: path, command: command,
-                                             previousChange: change, board: board)
+        let requests = PendingCapture()
+        func finish(_ status: Int32, _ path: URL, _ command: CaptureCommand?, _ change: Int) async -> CaptureFeedback? {
+            var result: CaptureFeedback?
+            await requests.complete(requests.begin(), status: status, destination: path, command: command,
+                                    previousChange: change, board: board) { result = $0 }
+            return result
         }
         guard case .notice = await finish(1, file, .copy, start),
               case .notice = await finish(0, missing, .copy, start),
@@ -214,12 +217,13 @@ final class AutomationSafetyTests: XCTestCase {
         XCTAssertEqual(board.changeCount, start)
         board.clearContents()
         XCTAssertTrue(board.setString("newer", forType: .string))
-        guard case .preview(_, _, false) = await finish(0, file, .copy, start) else {
+        guard case .preview(_, _, .some(let pending)) = await finish(0, file, .copy, start) else {
             return XCTFail("Late result should stay in preview")
         }
+        XCTAssertEqual(pending, png)
         XCTAssertEqual(board.string(forType: .string), "newer")
         let previous = board.changeCount
-        guard case .preview(_, _, true) = await finish(0, file, .copy, previous) else {
+        guard case .preview(_, _, nil) = await finish(0, file, .copy, previous) else {
             return XCTFail("Expected direct PNG copy")
         }
         XCTAssertEqual(board.data(forType: .png), png)
@@ -229,13 +233,40 @@ final class AutomationSafetyTests: XCTestCase {
         XCTAssertEqual(board.changeCount, copied)
     }
 
+    @MainActor func testExplicitRetryUsesOriginalPNGAfterCaptureCleanup() async throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Resources/OrbitRingTemplate.png")
+        let bytes = try Data(contentsOf: url)
+        let requests = PendingCapture()
+        defer { requests.cancel() }
+        let process = requests.begin()
+        let file = try requests.temporaryPNG(for: process)
+        try bytes.write(to: file)
+        let before = board.changeCount
+        board.clearContents()
+        XCTAssertTrue(board.setString("copied while selecting", forType: .string))
+        let updated = board.changeCount
+        var result: CaptureFeedback?
+        await requests.complete(process, status: 0, destination: file, command: .copy,
+                                previousChange: before, board: board) { result = $0 }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().path))
+        guard case .preview(_, _, .some(let retry)) = result else { return XCTFail("Missing retry") }
+        XCTAssertEqual(board.changeCount, updated)
+        XCTAssertEqual(board.string(forType: .string), "copied while selecting")
+        XCTAssertTrue(CaptureFeedback.copyPNG(retry, board: board))
+        XCTAssertEqual(board.data(forType: .png), bytes)
+    }
+
     @MainActor func testPNGCopyRoundTripOnPrivatePasteboard() async throws {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Resources/OrbitRingTemplate.png")
         let image = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: url))?.cgImage)
-        let copied = await CaptureFeedback.copyImage(image, board: board)
+        let copies = ScreenshotCopies()
+        let copied = await copies.prepare(image, board: board)()
         XCTAssertTrue(copied)
         let output = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(board.data(forType: .png))))
         XCTAssertEqual(output.pixelsWide, image.width)

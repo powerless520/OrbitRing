@@ -11,7 +11,7 @@ namespace OrbitRing
 {
     internal static class Product
     {
-        public const string Version = "3.1.0";
+        public const string Version = "3.1.1";
         public const string Releases = "https://github.com/powerless520/Vekori/releases/";
         public static Version ReleaseVersion(Uri location)
         {

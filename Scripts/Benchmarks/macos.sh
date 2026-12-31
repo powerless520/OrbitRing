@@ -2,6 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 mkdir -p .build/benchmarks
+if [[ ${1:-} == --option ]]; then
+    xcrun --sdk macosx swiftc -swift-version 5 -parse-as-library -O \
+        -target "$(uname -m)-apple-macosx14.0" Scripts/Benchmarks/OptionLatency.swift \
+        -o .build/benchmarks/OptionLatency
+    exec .build/benchmarks/OptionLatency
+fi
 sources=()
 for file in Sources/OrbitRing/*.swift; do
     if [[ $file != Sources/OrbitRing/Application.swift ]]; then sources+=("$file"); fi

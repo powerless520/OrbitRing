@@ -17,6 +17,8 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     let highlight = WheelHighlight()
     @Published private(set) var held = false
     private var panel: OrbitPanel?
+    private let recentPanel = WindowReuse<OrbitPanel>(lifetime: 2)
+    private weak var liveHost: NSView?
     private var finish: ((RingAction?) -> Void)?
     private var gesture: WheelGesture?
     private(set) var previewMargin = 0.0
@@ -32,6 +34,25 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     init(audio: RingAudio) {
         self.audio = audio
         super.init()
+    }
+
+    private func makePanel(frame: NSRect, preview: Bool) -> OrbitPanel {
+        let window = timing.creatingPanel {
+            OrbitPanel(contentRect: frame, styleMask: preview ? [.borderless] : [.borderless, .nonactivatingPanel],
+                       backing: .buffered, defer: false)
+        }
+        window.testing = preview
+        window.ignoresMouseEvents = !preview
+        window.acceptsMouseMovedEvents = preview
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.hidesOnDeactivate = false
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
+        window.level = .popUpMenu
+        return window
     }
 
     func present(at point: NSPoint, config: Configuration, items: [RingAction], preview: Bool, plan: WindowPlan? = nil,
@@ -74,32 +95,40 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         let half = state.span / 2 + 36
         let rect = preview ? frame : NSRect(x: center.x - half, y: center.y - half,
                                             width: half * 2, height: half * 2)
-        let window = OrbitPanel(contentRect: rect, styleMask: preview ? [.borderless] : [.borderless, .nonactivatingPanel],
-                                backing: .buffered, defer: false)
-        window.testing = preview
-        window.ignoresMouseEvents = !preview
-        window.acceptsMouseMovedEvents = preview
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.hasShadow = false
-        window.hidesOnDeactivate = false
-        window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
-        window.level = .popUpMenu
+        if preview { recentPanel.discard() }
+        let window = recentPanel.take() ?? makePanel(frame: rect, preview: preview)
+        if window.frame != rect { window.setFrame(rect, display: false) }
         window.delegate = self
         let ringPosition = CGPoint(x: center.x - rect.minX, y: rect.maxY - center.y)
         let stage = Stage(overlay: self, config: active, items: items,
                           preview: preview, quick: quick, point: ringPosition, bounds: rect.size, projectName: projectName)
-        window.contentView = NSHostingView(rootView: stage)
-        window.setFrame(rect, display: false)
+        let host: NSHostingView<Stage>
+        if timing.enabled && !preview {
+            let timed = TimedStageHost(rootView: stage)
+            timed.onFirstDraw = { [weak self, weak window, weak timed] in
+                guard let self, let window, window === self.panel, let timed, timed === self.liveHost else { return }
+                self.timing.firstDraw()
+            }
+            host = timed
+        } else {
+            host = NSHostingView(rootView: stage)
+        }
         panel = window
         if preview {
+            window.contentView = host
+            window.setFrame(rect, display: false)
             window.handleEvent = { [weak self] event in self?.handlePreview(event) ?? false }
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
         } else {
-            window.orderFrontRegardless()
+            // The panel keeps only an empty AppKit container between gestures.
+            // Its size and the entire SwiftUI tree belong to this invocation.
+            host.sizingOptions = []
+            host.frame = NSRect(origin: .zero, size: rect.size)
+            liveHost = host
+            if window.contentView == nil { window.contentView = NSView(frame: host.frame) }
+            window.contentView?.addSubview(host)
+            timing.orderingPanel { window.orderFrontRegardless() }
         }
         audio.open()
     }
@@ -176,15 +205,10 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func dismiss() { close(with: nil) }
+    func discardRecentPanel() { recentPanel.discard() }
 
     func notice(_ message: String) { guide.notice(message) }
     func hideNotice() { guide.hide() }
-
-    func windowDidUpdate(_ notification: Notification) {
-        if timing.enabled, !isPreview, let window = notification.object as? NSWindow, window === panel, window.isVisible {
-            timing.updated()
-        }
-    }
 
     func windowDidResignKey(_ notification: Notification) {
         if isPreview { dismiss() }
@@ -204,10 +228,29 @@ final class WheelOverlay: NSObject, ObservableObject, NSWindowDelegate {
         window.handleEvent = nil
         window.delegate = nil
         window.orderOut(nil)
-        window.contentView = nil
+        if window.testing {
+            window.contentView = nil
+        } else {
+            liveHost?.removeFromSuperview()
+            liveHost = nil
+            recentPanel.store(window)
+        }
         if action != nil { audio.confirm() } else { audio.cancel() }
         if action != nil && !window.testing { timing.dispatch() }
         completion(action)
+    }
+}
+
+// AppKit may wait for another event before sending windowDidUpdate. Observe
+// the first drawing pass directly, without forcing a layout or display.
+private final class TimedStageHost: NSHostingView<Stage> {
+    var onFirstDraw: (() -> Void)?
+    override func viewWillDraw() {
+        if let callback = onFirstDraw, window?.isVisible == true {
+            onFirstDraw = nil
+            callback()
+        }
+        super.viewWillDraw()
     }
 }
 

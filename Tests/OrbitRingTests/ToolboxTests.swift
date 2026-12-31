@@ -31,6 +31,39 @@ private final class FakeClipboard: ClipboardSource {
 }
 
 final class ClipboardTests: XCTestCase {
+    @MainActor func testActivationObserverOnlyRunsWhileRecording() {
+        final class Events: NotificationCenter, @unchecked Sendable {
+            var activations = 0
+            override func addObserver(_ observer: Any, selector: Selector,
+                                      name: Notification.Name?, object: Any?) {
+                if name == NSWorkspace.didActivateApplicationNotification { activations += 1 }
+                super.addObserver(observer, selector: selector, name: name, object: object)
+            }
+            override func removeObserver(_ observer: Any, name: Notification.Name?, object: Any?) {
+                if name == NSWorkspace.didActivateApplicationNotification { activations = 0 }
+                super.removeObserver(observer, name: name, object: object)
+            }
+        }
+        let center = Events()
+        let board = FakeClipboard()
+        let history = ClipboardHistory(defaults: nil, center: center) { board }
+        history.start()
+        XCTAssertEqual(center.activations, 0)
+        history.setEnabled(true)
+        history.setEnabled(true)
+        XCTAssertEqual(center.activations, 1)
+        center.post(name: NSWorkspace.willSleepNotification, object: nil)
+        XCTAssertEqual(center.activations, 0)
+        board.supply("during sleep")
+        center.post(name: NSWorkspace.didWakeNotification, object: nil)
+        XCTAssertEqual(center.activations, 1)
+        history.sample()
+        XCTAssertEqual(board.reads, 0)
+        history.setEnabled(false)
+        XCTAssertEqual(center.activations, 0)
+        history.stop()
+    }
+
     @MainActor func testOverlappingSleepAndInactiveSessionCannotResumeClipboardEarly() async {
         let board = FakeClipboard()
         let history = ClipboardHistory(defaults: nil) { board }

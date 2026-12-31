@@ -156,7 +156,9 @@ Click **检查更新** to check GitHub’s latest stable release. Vekori doesn�
 
 Wheel settings take effect immediately. Both apps combine rapid changes into a background save after about 250 ms of inactivity, or roughly once per second while editing continuously. Normal shutdown waits for the final write.
 
-Closing the editor leaves Vekori running. Use the menu bar on Mac or double-click the Windows tray icon to reopen it. Windows stops trigger polling on lock or sleep. With quick flicks off and a hold delay of at least 200 ms, the interval increases from 32 to 64 ms after about 30 seconds of inactivity. Active holds and quick flicks use 16 ms.
+Closing the editor leaves Vekori running. Use the menu bar on Mac or double-click the Windows tray icon to reopen it. Windows stops trigger polling on lock or sleep. For keyboard triggers, the interval increases from 32 to 64 ms after about 30 seconds of inactivity if quick flicks are off and the hold delay is at least 200 ms. Active holds and quick flicks use 16 ms.
+
+In v3.1.1, Windows listens for middle or side button events without polling between gestures. Enabling the file drag wheel keeps polling active for Alt and the left mouse button. Pausing the listener also stops scanning for new windows. On Mac, clipboard history only observes app switches while recording. Both platforms keep the previous backup when an edit returns to the saved value before autosave.
 
 Vekori 3.1 keeps the previous wheel settings locally. If the active settings are unreadable, choose whether to restore a backup or reset the wheel. **退出并保留原配置** quits without changing the saved data. If only the trigger is unsupported, you can keep your wheels and pause listening until you choose another trigger.
 
@@ -178,7 +180,7 @@ On a fresh Mac install, hold Option, point down and left to **文件** (Files) a
 
 - **Search** opens with a downward gesture, or with ⌘K or Ctrl+K in the editor. Type `zbp` to find the left-half window layout.
 - **Color picker** copies HEX by default. Dwell for RGB, HSL, or the last 12 colors kept in memory. Screenshots still copy directly to the clipboard. You can edit annotations after cropping.
-- **Text recognition on Mac** runs on your device. Click **识字** on the screenshot thumbnail, or choose **截图识字** from the camera submenu. Review the text and select **复制并关闭** to copy it. Vekori starts with Live Text when available. For repeated scans, it prepares Vision in the background using synthetic text. If a large image returns no text, Vekori can retry likely text regions at their original resolution. Close the window to cancel.
+- **Text recognition on Mac** runs on your device. Click **识字** on the screenshot thumbnail, or choose **截图识字** from the camera submenu. Review the text and select **复制并关闭** to copy it. Vekori starts with Live Text when available. For repeated scans, it prepares Vision in the background using synthetic text. If a large image returns no text, Vekori can retry likely text regions at their original resolution. On images with both dimensions at least 2,048 pixels, it can also retry when it detects more small-text regions than recognized lines. It keeps the first result unless all regions return text and the original lines appear exactly once in order. Close the window to cancel.
 - **Project wheels** let you return to the editor and terminal for the selected project. A saved layout can arrange several windows together.
 - **Workflows** support local scripts, conditions and failure policies. [Scene packs](Guide.md#跨平台场景包) carry portable scenes, the wheel and its theme. Rebind local apps and project paths on the destination device. Scripts stay local.
 
@@ -187,6 +189,14 @@ Failed scenes leave automatic copy and prefill off. The search panel reuses the 
 The SwiftUI/AppKit and WPF interfaces stay native. The optional Rust engine shares gesture handling, search ranking, portable profiles, scene validation and workflow state. [Roadmap in Chinese](Roadmap.md#下一阶段建议) · [Architecture](Architecture.md) · [Development notes](OrbitRing-3.1.md) · [Platform checks](Parity.md)
 
 ## Build and run
+
+**v3.1.1 is under development on `master`.** The public downloads above remain at v3.1.0. [Verification checklist in Chinese](Parity.md#311-稳定性回归)
+
+- On Mac, the editor uses less memory and gives each tab more room. The **效率工具** sidebar scrolls independently. The first close releases the editor. Repeated quick closes can keep one untouched wheel editor for 1.5 seconds. A separate empty panel can serve the next gesture for 2 seconds. [Editor measurements in Chinese](Performance.md#mac-连续唤起和快速重开)
+- Mac session timing also shows the slowest of the last 256 visible gestures. It distinguishes creating a panel from reusing one and reports time spent asking the system to display it.
+- If you copy something else while selecting a region, both platforms keep it until you click **复制图片**. Mac builds thumbnails in the background and keeps the full image for copying and recognition.
+- Press Escape to cancel recognition. Sleep cancels pending captures and recognition while preserving text you’re already editing.
+- Try your trigger without running an action. Turn on session timing in **偏好设置 → 触发与手势 → 本机诊断** to see how long the wheel takes to appear, including the hold. Mac measures up to the first drawing pass and Windows up to the first WPF content render. This build also reduces [idle polling and redundant saves](#background-activity-and-autosave).
 
 For macOS, install Xcode or the command line tools with Swift 5.9 or later. System translation requires a Swift 6 toolchain with the Translation framework.
 

@@ -34,22 +34,73 @@ struct GesturePractice: Equatable {
 
 /// Optional session-only timing. Points and event contents never enter the sample buffers.
 final class GestureTiming {
+    private final class Presentation {
+        let press: Double
+        let trigger: Double
+        var creation: Double?
+        var orderStart: Double?
+        var orderEnd: Double?
+
+        init(press: Double, trigger: Double) {
+            self.press = press
+            self.trigger = trigger
+        }
+    }
+
+    private struct Breakdown {
+        let total: Double
+        let hold: Double
+        let creation: Double?
+        let order: Double
+    }
+
+    private static let limit = 256
     var enabled = false { didSet { armed = nil; showing = nil; released = nil } }
-    private var armed: Double?, showing: Double?, released: Double?
-    private var samples = [[Double]](repeating: [], count: 3)
-    private var now: Double { ProcessInfo.processInfo.systemUptime * 1000 }
+    private var armed: Double?, released: Double?
+    private var showing: Presentation?
+    private var samples = [[Double]](repeating: [], count: 4)
+    private var draws = [Breakdown]()
+    private let clock: () -> Double
+    init(clock: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime * 1000 }) {
+        self.clock = clock
+    }
+    private var now: Double { clock() }
     func arm() { if enabled { armed = now; showing = nil; released = nil } }
     func trigger(direct: Bool) {
         guard enabled, let start = armed else { return }
         let time = now
         armed = nil
         add(0, time - start)
-        if direct { released = time } else { showing = time }
+        if direct { released = time } else { showing = Presentation(press: start, trigger: time) }
     }
-    func updated() {
+    func creatingPanel<T>(_ create: () -> T) -> T {
+        guard let attempt = showing else { return create() }
+        let start = now
+        let result = create()
+        attempt.creation = now - start
+        return result
+    }
+    func orderingPanel(_ order: () -> Void) {
+        guard let attempt = showing else { order(); return }
+        attempt.orderStart = now
+        order()
+        attempt.orderEnd = now
+    }
+    func firstDraw() {
         guard enabled, let start = showing else { return }
         showing = nil
-        add(1, now - start)
+        let end = now
+        add(1, end - start.trigger)
+        // A direct flick has no window. Pair the endpoints of each visible
+        // gesture before calculating percentiles, even when samples roll over.
+        add(3, end - start.press)
+        // Drawing may start synchronously inside orderFrontRegardless().
+        // Keep only durations from the same frame, never a window or timestamp.
+        if let orderStart = start.orderStart {
+            if draws.count == Self.limit { draws.removeFirst() }
+            draws.append(Breakdown(total: end - start.press, hold: start.trigger - start.press,
+                                   creation: start.creation, order: (start.orderEnd ?? end) - orderStart))
+        }
     }
     func release() { if enabled { released = now } }
     func dispatch() {
@@ -59,21 +110,28 @@ final class GestureTiming {
     }
     func clear() {
         armed = nil; showing = nil; released = nil
-        samples = [[Double]](repeating: [], count: 3)
+        for i in samples.indices { samples[i].removeAll() }
+        draws.removeAll()
     }
     func add(_ stage: Int, _ ms: Double) {
         guard enabled, ms >= 0, ms.isFinite else { return }
-        if samples[stage].count >= 256 { samples[stage].removeFirst() }
+        if samples[stage].count >= Self.limit { samples[stage].removeFirst() }
         samples[stage].append(ms)
     }
     var summary: String {
-        ["按下至触发", "触发至首次窗口更新", "松键至动作回调"].enumerated().compactMap { i, label in
+        var lines = ["按下至触发", "触发至开始绘制", "松键至动作回调", "唤起总耗时（含长按）"].enumerated().compactMap { i, label -> String? in
             let values = samples[i].sorted()
             guard !values.isEmpty else { return nil }
             func percentile(_ p: Int) -> String {
                 String(format: "%.2f", values[(p * values.count + 99)/100 - 1])
             }
             return "\(label) · \(values.count) 次 · P50 \(percentile(50)) / P95 \(percentile(95)) ms"
-        }.joined(separator: "\n")
+        }
+        if let slowest = draws.max(by: { $0.total < $1.total }) {
+            func ms(_ duration: Double) -> String { String(format: "%.2f ms", duration) }
+            let panel = slowest.creation.map { "建窗 " + ms($0) } ?? "复用空面板"
+            lines.append("最慢唤起 \(ms(slowest.total)) · 触发前 \(ms(slowest.hold)) · \(panel) · 显示调用 \(ms(slowest.order))")
+        }
+        return lines.joined(separator: "\n")
     }
 }

@@ -64,7 +64,7 @@ struct RecentScreenshots: View {
                         ForEach(history.entries) { entry in
                             VStack(spacing: 6) {
                                 Button { open(entry.image) } label: {
-                                    Image(decorative: entry.image, scale: 1).resizable().scaledToFit()
+                                    ScreenshotThumbnail(image: entry.image)
                                         .frame(maxWidth: .infinity).frame(height: 118)
                                         .background(.black.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
                                 }.buttonStyle(.plain).help("打开标注")

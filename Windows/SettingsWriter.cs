@@ -66,20 +66,29 @@ namespace OrbitRing
         }
 
         // A missing file is normal on first launch. I/O and permission errors must never trigger a reset.
-        private static Settings ReadFile(string path, out bool invalid)
+        private static byte[] ReadBytes(string path, out bool invalid)
         {
             invalid = false;
-            byte[] bytes;
             try {
                 using (var file = File.OpenRead(path))
                 using (var reader = new BinaryReader(file)) {
                     if (file.Length > Settings.MaxBytes) { invalid = true; return null; }
-                    bytes = reader.ReadBytes((int)file.Length);
+                    return reader.ReadBytes((int)file.Length);
                 }
             } catch (IOException error) when (error is FileNotFoundException || error is DirectoryNotFoundException) {
                 return null;
             }
+        }
 
+        private static Settings ReadFile(string path, out bool invalid)
+        {
+            var bytes = ReadBytes(path, out invalid);
+            return bytes == null ? null : Decode(bytes, out invalid);
+        }
+
+        private static Settings Decode(byte[] bytes, out bool invalid)
+        {
+            invalid = false;
             try { return Settings.Load(bytes); }
             catch (Exception error) when (error is InvalidDataException || error is SerializationException ||
                 error is XmlException || error is FormatException || error is ArgumentException || error is OverflowException) {
@@ -174,7 +183,20 @@ namespace OrbitRing
 
         public static void SaveFile(string path, Settings snapshot)
         {
-            Commit(path, Encode(snapshot), File.Exists(path) ? path + ".bak" : null);
+            var bytes = Encode(snapshot);
+            // The primary may have changed since startup. Never turn an unreadable
+            // primary into the recovery copy, or silently skip a pending restore.
+            var previous = ReadBytes(path, out bool invalid);
+            if (previous != null) {
+                // Encode already validated these exact bytes. A reverted edit
+                // must not replace the last distinct backup with the primary.
+                if (previous.SequenceEqual(bytes)) return;
+                Decode(previous, out invalid);
+            }
+            string backup = path + ".bak";
+            if (invalid || (previous == null && File.Exists(backup)))
+                throw new InvalidDataException("当前设置文件已损坏或缺失。已保留原文件和备份，请重新打开 Vekori 进行恢复。");
+            Commit(path, bytes, previous == null ? null : backup);
         }
 
         private static void Commit(string path, byte[] bytes, string previousPath)

@@ -196,6 +196,7 @@ namespace OrbitRing
         private void Reset() { history.SwitchTo(model.Active); group = null; selected = 0; Changed(); Render(); }
         public void TogglePause()
         {
+            probeResult = "";
             model.paused = !model.paused;
             Changed();
             if (page == Page.Scenes || page == Page.Assistant || page == Page.Rules) Render();
@@ -491,13 +492,14 @@ namespace OrbitRing
         private void GestureControls(StackPanel right)
         {
             right.Children.Add(Gap(Label("触发键", 13, Paint.Muted), 28));
-            right.Children.Add(Gap(Choice(triggers, model.trigger, i => { model.trigger = i; Changed(); Render(); }, 314), 8));
+            right.Children.Add(Gap(Choice(triggers, model.trigger, i => { probeResult = ""; model.trigger = i; Changed(); Render(); }, 314), 8));
             if (TriggerBinding.IsMouse(model.trigger))
                 right.Children.Add(Gap(Body("启用时独占此键，包括短按。按住修饰键再点击可透传，暂停监听可恢复原功能。"), 8));
             else if (model.trigger >= 3)
                 right.Children.Add(Gap(Body("请使用左侧修饰键。组合键可能与系统输入法或应用快捷键冲突，建议先试用。"), 8));
             var quickHint = Body(WheelMotion.FlickHint(model.size, model.delay));
             AddSlider(right, "按住时长", model.delay, 100, 600, 10, "ms", x => {
+                if (model.delay != x) probeResult = "";
                 model.delay = x;
                 quickHint.Text = WheelMotion.FlickHint(model.size, model.delay);
             });

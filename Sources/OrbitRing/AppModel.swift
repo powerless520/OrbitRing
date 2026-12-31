@@ -28,6 +28,9 @@ final class AppModel: ObservableObject {
         didSet {
             guard oldValue != config else { return }
             if recentImport != nil { recentImport = nil }
+            if oldValue.trigger != config.trigger || oldValue.delay != config.delay || oldValue.enabled != config.enabled {
+                resetProbeResult()
+            }
             if persists && !committingImport { saver.schedule(config) }
             if persists && oldValue.profiles != config.profiles {
                 retiredIcons.formUnion(oldValue.customIconIDs.subtracting(config.customIconIDs))
@@ -42,7 +45,17 @@ final class AppModel: ObservableObject {
     @Published private(set) var parentID: UUID?
     @Published var drop: PendingDrop?
     private let persists: Bool
-    private lazy var saver = ConfigurationSaver()
+    @Published private(set) var settingsSaveFailed = false
+    private lazy var saver: ConfigurationSaver = {
+        let writer = ConfigurationSaver()
+        writer.didSave = { [weak self] success in
+            let failed = !success
+            guard let self, settingsSaveFailed != failed else { return }
+            settingsSaveFailed = failed
+            if failed { overlay.notice("设置未保存，原配置和备份仍保留。请先导出需要的方案。") }
+        }
+        return writer
+    }()
     private var retiredIcons = Set<UUID>()
     @Published var page = Page.wheel
     @Published var settingsCategory = SettingsCategory.gestures
@@ -96,6 +109,7 @@ final class AppModel: ObservableObject {
     let tools: Toolbox
     let projectWheel: ProjectWheelSelection
     var showTool: ((ToolSection) -> Void)?
+    var discardClosedStudio: (() -> Void)?
     var revealScenes: (() -> Void)?
     var showTextPanel: ((TextRequest) -> Void)?
 
@@ -162,10 +176,19 @@ final class AppModel: ObservableObject {
             self?.sender.cancel()
             self?.fileDropWheel.dismiss()
         }
-        monitor.contextChanged = { [weak self] in self?.refreshSceneShortcuts() }
+        monitor.contextChanged = { [weak self] in
+            guard let self else { return }
+            if monitor.suspended {
+                discardClosedStudio?()
+                overlay.discardRecentPanel()
+                runner.cancelCapture()
+                screenshotPreview.interruptPending()
+                if persists { LayoutLibrary.shared.cancel() }
+            }
+            refreshSceneShortcuts()
+        }
         monitor.onArm = { [weak self] app in
             guard let self else { return }
-            overlay.timing.arm()
             projectWheel.arm(app, config: config)
         }
         monitor.layoutDiameter = { [weak self] bundle in
@@ -176,8 +199,9 @@ final class AppModel: ObservableObject {
         synchronize()
         if persists {
             ProjectWindows.shared.plugins = plugins
-            LayoutLibrary.shared.start(enabled: { [weak self] in self?.config.enabled == true && self?.plugins.running == nil },
-                                       notice: { [weak self] in self?.overlay.notice($0) })
+            LayoutLibrary.shared.start(enabled: { [weak self] in
+                self?.config.enabled == true && self?.monitor.suspended == false && self?.plugins.running == nil
+            }, notice: { [weak self] in self?.overlay.notice($0) })
         }
         monitor.start()
         if !config.enabled { refreshAccess() }
@@ -187,7 +211,16 @@ final class AppModel: ObservableObject {
         if persists { saver.submit() }
     }
 
+    func retrySavingSettings() {
+        guard persists, settingsSaveFailed else { return }
+        saver.schedule(config)
+        saver.submit()
+    }
+
     func stop() {
+        discardClosedStudio?()
+        runner.cancelCapture()
+        screenshotPreview.interruptPending()
         sceneShortcuts?.stop()
         sceneShortcuts = nil
         plugins.cancel()
@@ -195,6 +228,7 @@ final class AppModel: ObservableObject {
         browserTask?.cancel()
         sender.cancel()
         overlay.dismiss()
+        overlay.discardRecentPanel()
         fileDropWheel.dismiss()
         if persists { LayoutLibrary.shared.stop(); ProjectWindows.shared.clear() }
         monitor.stop()
@@ -222,22 +256,36 @@ final class AppModel: ObservableObject {
 
     @Published var practice = GesturePractice()
     @Published var timingEnabled = false {
-        didSet { overlay.timing.enabled = timingEnabled }
+        didSet {
+            overlay.timing.enabled = timingEnabled
+            monitor.willArm = timingEnabled ? overlay.timing.arm : nil
+        }
     }
     func clearDiagnostics() {
         practice = GesturePractice()
-        probeSummary = ""
+        resetProbeResult()
         overlay.timing.clear()
     }
-    func refreshDiagnostics() { refreshAccess(); objectWillChange.send() }
+    func refreshDiagnostics() { checkAccessOnReturn(); objectWillChange.send() }
     @Published var probeSummary = ""
+    private var probeGeneration: UInt = 0
+
+    private func resetProbeResult() {
+        probeGeneration &+= 1
+        if !probeSummary.isEmpty { probeSummary = "" }
+    }
 
     func diagnoseTrigger() {
         guard !localInputActive, !overlay.isPreview else { return }
-        probeSummary = "请在 12 秒内切到目标应用并试按一次，期间不会执行轮盘动作。"
+        if !diagnosing {
+            probeGeneration &+= 1
+            probeSummary = "请在 12 秒内切到目标应用，单独按住「\(config.trigger.title)」再松开。试按不会执行轮盘动作。"
+        }
+        let generation = probeGeneration
         monitor.diagnose { [weak self] message in
-            self?.probeSummary = message
-            self?.overlay.notice(message)
+            guard let self, generation == self.probeGeneration else { return }
+            self.probeSummary = message
+            self.overlay.notice(message)
         }
     }
 
@@ -254,7 +302,7 @@ final class AppModel: ObservableObject {
         let input = CGPreflightListenEventAccess() ? "已允许" : "未允许"
         let ax = KeySender.hasAccess ? "已允许" : "未允许"
         return ["Vekori · 维刻 · macOS · 配置 v13 · 引擎 " + engine, status + " · 输入监控 " + input + " · 辅助功能 " + ax,
-                "长按 \(Int((config.delay * 1000).rounded())) ms · 边界保护 \(config.boundaryDegrees ?? 0)°",
+                "触发键 \(config.trigger.title) · 长按 \(Int((config.delay * 1000).rounded())) ms · 边界保护 \(config.boundaryDegrees ?? 0)°",
                 probeSummary, practice.total == 0 ? "" : practice.summary, overlay.timing.summary].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -387,14 +435,13 @@ final class AppModel: ObservableObject {
 
     func checkAccessOnReturn() {
         guard !overlay.isPreview, !localInputActive else { return }
-        if config.enabled { monitor.recheck() }
-        refreshAccess()
+        refreshAccess(knownPermission: config.enabled ? monitor.recheck() : nil)
     }
 
     func refreshAccess(knownPermission: TriggerPermission? = nil) {
         guard !overlay.isPreview, !localInputActive else { return }
         let next: AccessState
-        if !config.enabled { next = .paused }
+        if !config.enabled || monitor.suspended { next = .paused }
         else if monitor.isListening { next = .running }
         else { next = .disconnected(knownPermission ?? monitor.permission) }
         if next != access { access = next }
@@ -434,6 +481,12 @@ final class AppModel: ObservableObject {
 
     var canOpenSettings: Bool {
         !showsAccess && !localInputActive && !overlay.isPreview && drop == nil
+    }
+
+    var canReuseStudio: Bool {
+        page == .wheel && canOpenSettings && !monitor.suspended && !diagnosing &&
+        !showsSounds && !showsPlugins && pendingImport == nil && sceneDraft == nil &&
+        !canUndoEdit && !canRedoEdit && !settingsSaveFailed
     }
 
     func openSettings(_ section: SettingsCategory? = nil) {
@@ -728,18 +781,20 @@ final class AppModel: ObservableObject {
         // Clear the last banner before a repeated capture, including quick flicks.
         let isCapture = action.kind == .screenshot || action.kind == .captureClipboard
         if isCapture {
+            guard !monitor.suspended else { return }
             screenshotPreview.dismiss()
             overlay.hideNotice()
         }
-        let start: () -> Void = { [weak self] in
-            self?.runner.run(action, fromFinder: fromFinder, onCapture: { [weak self] result in
+        let dispatch = { [weak self] in
+            guard let self else { return }
+            self.runner.run(action, fromFinder: fromFinder, onCapture: { [weak self] result in
                 switch result {
                 case .notice(let message): self?.overlay.notice(message)
                 case .recent: self?.screenshotPreview.showRecent()
                 case .process(let image, let command):
                     self?.screenshotPreview.process(image, command: command)
-                case .preview(let image, let status, let success):
-                    self?.screenshotPreview.present(image, status: status, success: success)
+                case .preview(let image, let status, let retryPNG):
+                    self?.screenshotPreview.present(image, status: status, retryPNG: retryPNG)
                 }
             }) { [weak self] message in
                 NSApp.activate(ignoringOtherApps: true)
@@ -754,11 +809,8 @@ final class AppModel: ObservableObject {
                 }
             }
         }
-        if isCapture && action.captureCommand != .recent {
-            CaptureDisplayFence.afterDismissal(start)
-        } else {
-            DispatchQueue.main.async { start() }
-        }
+        if isCapture { dispatch() }
+        else { DispatchQueue.main.async { dispatch() } }
     }
 
     func showToast(_ text: String) {

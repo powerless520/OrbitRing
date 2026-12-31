@@ -3,14 +3,16 @@ import AppKit
 /// An image-only floating panel. Moving or zooming it never activates Vekori.
 @MainActor final class ScreenshotPin: NSPanel {
     private let source: CGImage
+    private let copies: ScreenshotCopies
     private let originalSize: CGSize
     private var zoom: CGFloat = 1
     private let controls = NSVisualEffectView()
     private let guide = WindowGuide()
     private var copyTask: Task<Void, Never>?
 
-    init(image: CGImage, screen: NSScreen) {
+    init(image: CGImage, screen: NSScreen, copies: ScreenshotCopies) {
         source = image
+        self.copies = copies
         let scale = screen.backingScaleFactor
         originalSize = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -91,9 +93,10 @@ import AppKit
     @objc private func closePin() { close() }
     @objc private func copyPin() {
         guard copyTask == nil else { return }
+        let copy = copies.prepare(source)
         copyTask = Task {
             defer { copyTask = nil }
-            let copied = await CaptureFeedback.copyImage(source)
+            let copied = await copy()
             if isVisible { guide.notice(copied ? "贴图已复制" : "未复制，请重试") }
         }
     }

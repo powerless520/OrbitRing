@@ -289,6 +289,10 @@ struct PreferencesEditor: View {
             }
             card("本机诊断") {
                 SettingsToggle("本次会话统计划选耗时", isOn: $model.timingEnabled)
+                if model.timingEnabled {
+                    Text("唤起总耗时从检测到按下计到轮盘开始绘制，包含长按等待。未显示轮盘的快划不计入。")
+                        .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                }
                 Text(model.diagnosticReport).font(.callout).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Button(model.diagnosing ? "取消试按" : "试按触发键") { model.diagnoseTrigger() }
@@ -301,10 +305,10 @@ struct PreferencesEditor: View {
                         NSPasteboard.general.clearContents()
                         if NSPasteboard.general.setString(model.diagnosticReport, forType: .string) { model.showToast("已复制诊断摘要") }
                     }
-                    Button("刷新") { model.refreshDiagnostics() }
+                    Button("重新检测") { model.refreshDiagnostics() }
                     Button("清除记录") { model.clearDiagnostics() }.disabled(model.diagnosing)
                 }
-                Text("仅保留本次试按、练习计数及每段最近 256 次耗时。直接快划无窗口更新。点击刷新查看，不记录按键、轨迹或路径。")
+                Text("重新检测会检查权限和监听连接，不会自动开启已暂停的监听。仅保留本次试按、练习计数及每段最近 256 次耗时，不记录按键内容、轨迹或路径。")
                     .font(.caption).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
             }
         }
