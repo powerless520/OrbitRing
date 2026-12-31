@@ -58,7 +58,7 @@ bash Scripts/Benchmarks/macos.sh
 | 正确性 | 每端至少 200 次有目标的真实划选，建议普通 80、快速 40、屏幕边缘 40、二级 40。每次预先指定唯一目标 | 正确执行率 = 仅执行一次且目标正确的次数 ÷ 全部有意尝试。漏触发、误取消、错误目标、重复执行分别计数。取消测试另计 |
 | 取消 | 回心、Esc、待配置、失焦、跨屏中断和休眠恢复分别测试 | 预期执行次数为零。记录是否出现误唤起，复核下一次正常触发是否恢复 |
 
-v3.1.1 开发版按同一次手势的起止时间计算「唤起总耗时」，再统计 P50 和 P95。长按默认约 220 ms，未显示轮盘的快划跳过窗口指标。比较两组数据前请清除计时记录。
+v3.1.1 按同一次手势的起止时间计算「唤起总耗时」，再统计 P50 和 P95。长按默认约 220 ms，未显示轮盘的快划跳过窗口指标。比较两组数据前请清除计时记录。
 
 - Mac 计到轮盘视图首次收到 [viewWillDraw](https://developer.apple.com/documentation/appkit/nsview/viewwilldraw())。旧版的 [窗口更新通知](https://developer.apple.com/documentation/appkit/nswindow/didupdatenotification) 会受后续事件影响。Windows 计到 [WPF ContentRendered](https://learn.microsoft.com/en-us/dotnet/api/system.windows.window.contentrendered)。两端终点不同，分别在同平台比较。
 - 应用从检测到触发键开始计时。键盘轮询之前的等待、硬件输入与显示器实际呈现都需要另外测量。松键到动作回调单独统计。

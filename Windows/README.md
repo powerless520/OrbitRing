@@ -1,10 +1,10 @@
-# Vekori · 维刻 for Windows · 3.1.1 开发版
+# Vekori · 维刻 for Windows · 3.1.1
 
 Windows 10/11 桌面预览版，使用 .NET Framework 4.8 或更高版本。请完整解压 ZIP，保留 `Vekori.exe.config`、`TinyPinyin.dll` 和许可证，再双击 `Vekori.exe`。无需管理员权限。二进制文件未进行 Authenticode 签名。
 
 Vekori 原名 OrbitRing。新装默认使用[八项轮盘](#八方向菜单)。升级先从系统托盘退出旧程序，保留原设置目录。已配置的轮盘、图标和截图去向可以继续使用。旧版若已注册导入链接，请先注销旧程序的协议，再由新版重新注册。
 
-[下载 v3.1.0 并核对 SHA-256](https://github.com/powerless520/Vekori/releases/tag/v3.1.0) · [使用指南](https://github.com/powerless520/Vekori/blob/v3.1.0/Docs/Guide.md)
+[下载 v3.1.1 并核对 SHA-256](https://github.com/powerless520/Vekori/releases/tag/v3.1.1) · [使用指南](https://github.com/powerless520/Vekori/blob/v3.1.1/Docs/Guide.md)
 
 ## 本轮稳定性改动
 

@@ -7,12 +7,12 @@
 
 **Vekori** 取意于 Vector（向量）和 Origin（原点）。光标决定从哪里出发，方向决定做什么。向右上截图，向下搜索，或者把打开项目、启动终端和排列窗口放进同一个手势。
 
-**OrbitRing 已更名为 Vekori。** v3.1.0 默认提供八个方向。想继续用原来的轮盘，退出旧应用后直接打开 Vekori 即可。
+**v3.1.1 已发布。** 这次改进了截图识字、轮盘响应和设置恢复。Vekori 原名 OrbitRing，升级时可继续使用已有轮盘。
 
 <p align="center">
-  <a href="https://github.com/powerless520/Vekori/releases/download/v3.1.0/Vekori-3.1.0-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> ·
-  <a href="https://github.com/powerless520/Vekori/releases/download/v3.1.0/Vekori-3.1.0-Windows-portable.zip"><strong>下载 Windows 便携预览版</strong></a> ·
-  <a href="https://github.com/powerless520/Vekori/releases/tag/v3.1.0">v3.1.0 发布说明与校验文件</a>
+  <a href="https://github.com/powerless520/Vekori/releases/download/v3.1.1/Vekori-3.1.1-macOS-universal.dmg"><strong>下载 macOS 通用版</strong></a> ·
+  <a href="https://github.com/powerless520/Vekori/releases/download/v3.1.1/Vekori-3.1.1-Windows-portable.zip"><strong>下载 Windows 便携预览版</strong></a> ·
+  <a href="https://github.com/powerless520/Vekori/releases/tag/v3.1.1">v3.1.1 发布说明与校验文件</a>
 </p>
 
 ![Vekori 3.1 操作示意，按住触发键，向右下方划选屏幕取色，松开并点击颜色复制 HEX](Docs/Vekori.gif)
@@ -23,7 +23,7 @@
 
 ## 安装
 
-| 平台 | 安装 v3.1.0 | 默认触发键 |
+| 平台 | 安装 v3.1.1 | 默认触发键 |
 | --- | --- | --- |
 | macOS 14 及以上，Apple 芯片或 Intel | 打开 DMG，将 Vekori 拖入「应用程序」，从那里启动 | <kbd>⌥ Option</kbd> |
 | Windows 10 / 11 预览版 | 完整解压 ZIP，保留同目录的 `Vekori.exe.config` 和 `TinyPinyin.dll`，运行 `Vekori.exe` | <kbd>左 Alt</kbd> |
@@ -70,13 +70,13 @@ Mac 版使用临时签名，未经 Apple 公证。Windows 版未做 Authenticode
 
 </details>
 
-还可以开启[快速划选](Docs/Guide.md#快速划选与取消)、[自定义音效](Docs/Guide.md#外观动效与自定义音效)，或在「外观动效」里导入[极夜](https://github.com/powerless520/Vekori/releases/download/v3.1.0/PolarNight.theme.json)和[玫瑰玻璃](https://github.com/powerless520/Vekori/releases/download/v3.1.0/RoseGlass.theme.json)主题。
+还可以开启[快速划选](Docs/Guide.md#快速划选与取消)、[自定义音效](Docs/Guide.md#外观动效与自定义音效)，或在「外观动效」里导入[极夜](https://github.com/powerless520/Vekori/releases/download/v3.1.1/PolarNight.theme.json)和[玫瑰玻璃](https://github.com/powerless520/Vekori/releases/download/v3.1.1/RoseGlass.theme.json)主题。
 
 Mac 版还支持[发送快捷键](Docs/Guide.md#把快捷键放进轮盘)、[划词翻译与搜索](Docs/Guide.md#划词工具)、[收藏夹和剪贴板历史](Docs/Guide.md#效率工具)。[查看平台差异](Docs/Guide.md#平台差异)
 
 ## 插件与工作流
 
-用[日常工作台插件](https://github.com/powerless520/Vekori/releases/download/v3.1.0/Desk.plugin.json)，一次划选就能打开下载文件夹，并在这个目录里启动终端。
+用[日常工作台插件](https://github.com/powerless520/Vekori/releases/download/v3.1.1/Desk.plugin.json)，一次划选就能打开下载文件夹，并在这个目录里启动终端。
 
 1. 在轮盘上选好要替换的分区，点「插件 → 导入文件」，选择 `Desk.plugin.json`。
 2. 核对步骤和网址，点「安装插件」，再手动启用。
@@ -84,7 +84,7 @@ Mac 版还支持[发送快捷键](Docs/Guide.md#把快捷键放进轮盘)、[划
 
 **「运行第 N 步」会实际执行这一步。** 如果只想练习方向，请点「试用轮盘」。要中止后续步骤，从菜单栏或托盘选择「停止工作流」。
 
-[编写第一个插件](Docs/Plugins.md) · [下载开发助手](https://github.com/powerless520/Vekori/releases/download/v3.1.0/Developer.plugin.json) · [查看插件源码](Shared/Plugins/)
+[编写第一个插件](Docs/Plugins.md) · [下载开发助手](https://github.com/powerless520/Vekori/releases/download/v3.1.1/Developer.plugin.json) · [查看插件源码](Shared/Plugins/)
 
 在[脚本库和流程图](Docs/Plugins.md#脚本库和流程图)里设置条件与失败处理。用[场景包](Docs/Guide.md#跨平台场景包)带走轮盘、可移植的场景和主题。脚本与本机绑定留在原设备，导入后先核对再启用。场景运行失败时不会自动复制或预填文本。
 
@@ -98,22 +98,22 @@ Mac 版还支持[发送快捷键](Docs/Guide.md#把快捷键放进轮盘)、[划
 
 ## 从 OrbitRing 升级
 
-如果旧版「检查更新」失败，请直接[下载 Vekori v3.1.0](https://github.com/powerless520/Vekori/releases/tag/v3.1.0)。从菜单栏或托盘退出旧程序，保留原设置目录。Mac 首次启动新版后，可能需要重新开启输入监控或屏幕录制权限。
+如果旧版「检查更新」失败，请直接[下载 Vekori v3.1.1](https://github.com/powerless520/Vekori/releases/tag/v3.1.1)。从菜单栏或托盘退出旧程序，保留原设置目录。Mac 首次启动新版后，可能需要重新开启输入监控或屏幕录制权限。
 
 新版本会读取原来的轮盘，后续设置分开保存。原有的轮盘、插件、场景包和 `orbitring://` 导入链接仍可用。[查看迁移与回退方式](Docs/Guide.md#从旧版升级和回退)。
 
-已有方案不会自动插入取色或剪贴板。想保留原布局并尝试新版，可以在「轮盘方案 → 新建」选择「八项通用工具」，试用后再决定是否设为默认。也可以[下载五分区方案](https://github.com/powerless520/Vekori/releases/download/v3.1.0/Five.orbitring.json)后[导入为独立方案](Docs/Guide.md#跨平台方案)。
+已有方案不会自动插入取色或剪贴板。想保留原布局并尝试新版，可以在「轮盘方案 → 新建」选择「八项通用工具」，试用后再决定是否设为默认。也可以[下载五分区方案](https://github.com/powerless520/Vekori/releases/download/v3.1.1/Five.orbitring.json)后[导入为独立方案](Docs/Guide.md#跨平台方案)。
 
 ## 开发与验证
 
-**v3.1.1 开发版**　`master` 包含本轮改动，正式下载仍为 v3.1.0。[查看本轮检查项](Docs/Parity.md#311-稳定性回归)
+**v3.1.1 稳定性改进**　[发布说明](Docs/Releases/v3.1.1.md) · [回归检查](Docs/Parity.md#311-稳定性回归)
 
 - **Mac 编辑器**　顶部标签按可用宽度排布，背景和刻度改用静态绘制。快速重开未操作的轮盘编辑页时可复用窗口，减少重复布局。连续唤起轮盘只复用空面板。[内存和延迟对照](Docs/Performance.md#mac-连续唤起和快速重开)
 - **截图**　框选时又复制了文字？点「复制图片」才会替换新内容。Mac 在后台生成缩略图，复制和识字仍用原图。大图疑似漏行时会尝试[分块补读](Docs/Performance.md#mac-大图部分漏行)。按 Esc 可取消识字，休眠时保留已在校对的文字。
 - **后台运行**　Windows 使用鼠标中键或侧键时，默认等按下再开始计时。Mac 关闭剪贴板历史后，这项功能也会停止监听应用切换。[后台运行和自动保存](Docs/Guide.md#后台运行和自动保存)
 - **触发键与备份**　在「偏好设置 → 触发与手势 → 本机诊断」开启会话计时，可查看包含长按等待的[唤起总耗时](Docs/Guide.md#方向练习与本机诊断)。自动保存前改回原值，会保留上一次不同的设置备份。
 
-正式包沿用 Mac 的 SwiftUI 和 AppKit、Windows 的 WPF 以及两端的原生引擎。启用可选的 Rust 构建后，两端共享手势判断、搜索排序、轮盘交换、场景校验和工作流状态处理。[迭代计划](Docs/Roadmap.md#下一阶段建议) · [架构说明](Docs/Architecture.md) · [3.1 发布记录](Docs/Releases/v3.1.0.md) · [双端功能检查](Docs/Parity.md)
+正式包沿用 Mac 的 SwiftUI 和 AppKit、Windows 的 WPF 以及两端的原生引擎。启用可选的 Rust 构建后，两端共享手势判断、搜索排序、轮盘交换、场景校验和工作流状态处理。[迭代计划](Docs/Roadmap.md#下一阶段建议) · [架构说明](Docs/Architecture.md) · [历史发布记录](Docs/Releases/) · [双端功能检查](Docs/Parity.md)
 
 ## 隐私
 

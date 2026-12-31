@@ -7,12 +7,12 @@ Hold <kbd>⌥ Option</kbd> on Mac or <kbd>Left Alt</kbd> on Windows. The wheel o
 
 **Vekori** draws its name from *vector* and *origin*. Your cursor sets the origin. A direction can take a screenshot, start a search, or open a project and arrange its windows.
 
-**OrbitRing is now Vekori.** Vekori v3.1.0 starts with eight actions on a fresh install. Your existing custom wheels carry over. The interface uses Simplified Chinese, so this guide includes the labels you’ll see on screen.
+**OrbitRing is now Vekori.** Vekori v3.1.1 starts with eight actions on a fresh install. Your existing custom wheels carry over. The interface uses Simplified Chinese, so this guide includes the labels you’ll see on screen.
 
 <p align="center">
-  <a href="https://github.com/powerless520/Vekori/releases/download/v3.1.0/Vekori-3.1.0-macOS-universal.dmg"><strong>Download for macOS</strong></a> ·
-  <a href="https://github.com/powerless520/Vekori/releases/download/v3.1.0/Vekori-3.1.0-Windows-portable.zip"><strong>Windows portable preview</strong></a> ·
-  <a href="https://github.com/powerless520/Vekori/releases/tag/v3.1.0">v3.1.0 release notes and checksums</a>
+  <a href="https://github.com/powerless520/Vekori/releases/download/v3.1.1/Vekori-3.1.1-macOS-universal.dmg"><strong>Download for macOS</strong></a> ·
+  <a href="https://github.com/powerless520/Vekori/releases/download/v3.1.1/Vekori-3.1.1-Windows-portable.zip"><strong>Windows portable preview</strong></a> ·
+  <a href="https://github.com/powerless520/Vekori/releases/tag/v3.1.1">v3.1.1 release notes and checksums</a>
 </p>
 
 ![Vekori 3.1 color picker demo. Hold the trigger, aim down-right, release, then click a color to copy its HEX value.](Vekori-en.gif)
@@ -50,7 +50,7 @@ On Windows 10 or 11, extract the entire ZIP into a writable folder. Keep `Vekori
 
 ![Mac 3.1 editor showing the eight-action wheel](Editor-3.1.png)
 
-To change an existing sector, choose **截图到剪贴板** (Copy to clipboard) or **截图存桌面** (Save PNG to desktop). You don’t need clipboard history for either action. For the old layout, [download the five-sector profile](https://github.com/powerless520/Vekori/releases/download/v3.1.0/Five.orbitring.json) and [import it as a separate wheel](#portable-profiles-and-updates).
+To change an existing sector, choose **截图到剪贴板** (Copy to clipboard) or **截图存桌面** (Save PNG to desktop). You don’t need clipboard history for either action. For the old layout, [download the five-sector profile](https://github.com/powerless520/Vekori/releases/download/v3.1.1/Five.orbitring.json) and [import it as a separate wheel](#portable-profiles-and-updates).
 
 ## Customize the wheel
 
@@ -101,19 +101,19 @@ Layouts act on the window that had focus when you opened the wheel. Full-screen 
 
 Open **外观动效** (Appearance) for Classic, Frosted Glass, Neon or Graphite. Adjust the accent color, glass opacity or entrance animation. Set the duration to 80–320 ms or disable animations. Themes apply to all profiles and both wheel levels.
 
-Use **导入主题** to preview [Polar Night](https://github.com/powerless520/Vekori/releases/download/v3.1.0/PolarNight.theme.json) or [Rose Glass](https://github.com/powerless520/Vekori/releases/download/v3.1.0/RoseGlass.theme.json). **导出主题** saves a `.theme.json` file up to 16 KB. It includes the built-in sound theme. Custom clips, volume, mute state, profiles and trigger keys stay on the device.
+Use **导入主题** to preview [Polar Night](https://github.com/powerless520/Vekori/releases/download/v3.1.1/PolarNight.theme.json) or [Rose Glass](https://github.com/powerless520/Vekori/releases/download/v3.1.1/RoseGlass.theme.json). **导出主题** saves a `.theme.json` file up to 16 KB. It includes the built-in sound theme. Custom clips, volume, mute state, profiles and trigger keys stay on the device.
 
 **自定义音效** lets you preview and replace the opening, hover, confirmation and cancellation sounds. Each clip can be up to 2 MB. Hover sounds are limited to 0.5 seconds and other clips to 2 seconds. Windows accepts 16-bit PCM WAV. Mac also accepts system-supported formats such as AIFF, MP3 and M4A.
 
 ## Workflow plugins
 
-To open Downloads and start a terminal there with one gesture, download [Desk](https://github.com/powerless520/Vekori/releases/download/v3.1.0/Desk.plugin.json).
+To open Downloads and start a terminal there with one gesture, download [Desk](https://github.com/powerless520/Vekori/releases/download/v3.1.1/Desk.plugin.json).
 
 1. Select the sector you want to replace and choose **插件 → 导入文件**.
 2. Review every step and URL. Click **安装插件** to install, then enable the plugin.
 3. Click **绑定当前分区** beside **下载工作区** and confirm. To cancel remaining steps, choose **停止工作流** from the menu bar or tray.
 
-[Developer](https://github.com/powerless520/Vekori/releases/download/v3.1.0/Developer.plugin.json) also shows how to bind an app. Choose a local editor for `editor` before using **开始开发**. The other action opens the project’s GitHub page and issue tracker.
+[Developer](https://github.com/powerless520/Vekori/releases/download/v3.1.1/Developer.plugin.json) also shows how to bind an app. Choose a local editor for `editor` before using **开始开发**. The other action opens the project’s GitHub page and issue tracker.
 
 **新建** or **新建插件** opens the visual editor. Drag row numbers to reorder steps. Use **编辑 JSON** for source editing. **预览步骤** previews the workflow. In **逐步试运行**, clicking **运行第 N 步** actually executes the displayed step. You can skip it with **跳过**.
 
@@ -190,7 +190,7 @@ The SwiftUI/AppKit and WPF interfaces stay native. The optional Rust engine shar
 
 ## Build and run
 
-**v3.1.1 is under development on `master`.** The public downloads above remain at v3.1.0. [Verification checklist in Chinese](Parity.md#311-稳定性回归)
+**What changed in v3.1.1** · [Release notes](Releases/v3.1.1.md) · [Verification checklist in Chinese](Parity.md#311-稳定性回归)
 
 - On Mac, the editor uses less memory and gives each tab more room. The **效率工具** sidebar scrolls independently. The first close releases the editor. Repeated quick closes can keep one untouched wheel editor for 1.5 seconds. A separate empty panel can serve the next gesture for 2 seconds. [Editor measurements in Chinese](Performance.md#mac-连续唤起和快速重开)
 - Mac session timing also shows the slowest of the last 256 visible gestures. It distinguishes creating a panel from reusing one and reports time spent asking the system to display it.

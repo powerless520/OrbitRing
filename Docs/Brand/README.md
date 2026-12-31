@@ -10,7 +10,7 @@ Vekori 取意于 **Vector**（向量）和 **Origin**（原点）。鼠标停在
 
 同一个手势也能走得更远。在 Vekori 3.1 里，向右下取色，向下搜索。把常用项目绑到轮盘，还可以一次打开目录、编辑器和终端。你记住的是方向，工具跟着光标走。
 
-**Vekori · 维刻** 支持 macOS 和 Windows，采用 MIT 许可。项目原名 OrbitRing。[下载 Vekori v3.1.0](https://github.com/powerless520/Vekori/releases/tag/v3.1.0)，体验八项轮盘、屏幕取色和项目工作区。
+**Vekori · 维刻** 支持 macOS 和 Windows，采用 MIT 许可。项目原名 OrbitRing。[下载 Vekori v3.1.1](https://github.com/powerless520/Vekori/releases/tag/v3.1.1)，体验八项轮盘、屏幕取色和项目工作区。
 
 [查看项目与下载](https://github.com/powerless520/Vekori) · [使用指南](../Guide.md) · [Mac 版界面](../Editor-3.1.png)
 

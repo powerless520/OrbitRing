@@ -1,6 +1,6 @@
 # Vekori 安装包与平台支持
 
-[Vekori v3.1.0 发布页](https://github.com/powerless520/Vekori/releases/tag/v3.1.0)提供 Mac 通用 DMG、Windows 便携 ZIP 和对应的 SHA-256 文件。旧版 OrbitRing 如果无法检查更新，可直接打开此页。升级前退出旧程序，保留原设置目录。若在 Windows 注册过导入链接，先在旧程序中注销协议，再从新版本重新注册。
+[Vekori v3.1.1 发布页](https://github.com/powerless520/Vekori/releases/tag/v3.1.1)提供 Mac 通用 DMG、Windows 便携 ZIP 和对应的 SHA-256 文件。旧版 OrbitRing 如果无法检查更新，可直接打开此页。升级前退出旧程序，保留原设置目录。若在 Windows 注册过导入链接，先在旧程序中注销协议，再从新版本重新注册。
 
 | 平台 | 当前状态 | 交付方式 |
 | --- | --- | --- |
