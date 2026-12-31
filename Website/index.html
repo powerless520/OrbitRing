@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Vekori 维刻 · 以光标为原点，一划直达</title>
+  <meta name="description" content="Vekori 维刻是一款适用于 macOS 和 Windows 的免费开源手势启动器。按住一个键，在光标旁划向截图、搜索、取色或你自己的工作区。">
+  <meta name="theme-color" content="#ffffff">
+  <meta property="og:title" content="Vekori 维刻 · 以光标为原点，一划直达">
+  <meta property="og:description" content="在光标旁唤出八向轮盘，划向目标，松开执行。免费开源，支持 macOS 和 Windows。">
+  <link rel="icon" href="../Docs/Icon.png">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="site.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.7.08-.7 1.17.08 1.78 1.2 1.78 1.2 1.03 1.78 2.71 1.27 3.38.97.11-.75.4-1.27.74-1.56-2.58-.29-5.28-1.28-5.28-5.74 0-1.27.45-2.3 1.19-3.12-.12-.3-.52-1.48.12-3.07 0 0 .97-.31 3.18 1.19a11.2 11.2 0 0 1 5.79 0c2.21-1.5 3.18-1.19 3.18-1.19.64 1.59.24 2.77.12 3.07.74.82 1.19 1.85 1.19 3.12 0 4.47-2.71 5.44-5.29 5.73.42.36.79 1.07.79 2.16v3.21c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></symbol>
+    <symbol id="apple" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M17.4 12.6c0-2 1-3.4 2.7-4.4-1-1.5-2.6-2.3-4.4-2.4-1.6-.1-3.1 1-4 1-1 0-2.3-1-3.8-.9-2 0-3.9 1.2-4.9 3-2.1 3.7-.5 9.1 1.5 12 1 1.4 2.1 2.8 3.6 2.7 1.4 0 2-1 3.9-1s2.4 1 4 1c1.6 0 2.6-1.4 3.6-2.8.8-1.2 1.4-2.4 1.7-3.6-2.4-1-3.9-2.5-3.9-4.6ZM15.9 3.9c.9-1.1 1.4-2.4 1.3-3.9-1.3.1-2.8.9-3.7 1.9-.9 1-1.5 2.4-1.4 3.8 1.4.1 2.8-.6 3.8-1.8Z"/></symbol>
+    <symbol id="windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M1 1h10.3v10.3H1zm11.7 0H23v10.3H12.7zM1 12.7h10.3V23H1zm11.7 0H23V23H12.7z"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></symbol>
+    <symbol id="pointer" viewBox="0 0 24 24"><path d="m4 3 5 17 3.1-7L20 10Z"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap navbar">
+      <a class="brand" href="#home"><img src="../Docs/Icon.png" width="46" height="46" alt="">Vekori <span>维刻</span></a>
+      <nav id="nav" aria-label="主导航">
+        <a href="#home" aria-current="location">首页</a>
+        <a href="#features">功能亮点</a>
+        <a href="#start">快速上手</a>
+        <a href="#faq">常见问题</a>
+      </nav>
+      <div class="actions">
+        <a class="git" href="https://github.com/powerless520/Vekori" aria-label="GitHub 仓库"><svg><use href="#github"/></svg><span>GitHub</span></a>
+        <a class="btn small" href="#download"><svg><use href="#down"/></svg>免费下载</a>
+        <button id="menu" aria-expanded="false" aria-controls="nav" aria-label="导航菜单"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section id="home" aria-label="Vekori 介绍">
+      <div class="wrap hero">
+        <div class="copy">
+          <a class="release" href="https://github.com/powerless520/Vekori/releases/tag/v3.1.0"><i></i>v3.1.0 已发布<span></span>查看更新<svg><use href="#next"/></svg></a>
+          <h1>以光标为原点，<br><em>一划直达。</em></h1>
+          <p>Vekori 是一款免费开源的桌面手势启动器。<br>按住一个键，划向截图、搜索或取色，松开执行。</p>
+          <div class="cta">
+            <a class="btn primary" href="#download"><svg><use href="#down"/></svg>免费下载</a>
+            <a class="btn secondary" id="play" href="../Docs/Vekori.gif"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z" fill="currentColor" stroke-width="1.3"/></svg>观看演示</a>
+          </div>
+          <div class="platforms"><svg><use href="#apple"/></svg>macOS 14+ <span></span> <svg><use href="#windows"/></svg>Windows 10 / 11</div>
+        </div>
+        <div class="visual">
+          <div id="dial" role="group" aria-label="八向轮盘体验，选择方向即可查看动作说明">
+            <noscript><img src="../Docs/Icon.png" alt="Vekori 维刻"></noscript>
+          </div>
+          <div class="tip" aria-live="polite"><svg><use href="#pointer"/></svg><span id="hint">移动鼠标，试试轮盘</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" aria-label="功能亮点">
+      <div class="wrap highlights">
+        <article>
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 1.5V6m0 12v4.5M1.5 12H6m12 0h4.5M4.5 4.5l3.2 3.2m8.6 8.6 3.2 3.2m0-15-3.2 3.2m-8.6 8.6-3.2 3.2"/></svg>
+          <div><h3>八向手势</h3><p>常用操作，随手一划</p></div>
+        </article>
+        <article>
+          <svg viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7Zm-10 10 10 5 10-5M2 17l10 5 10-5"/></svg>
+          <div><h3>应用专属轮盘</h3><p>切换应用，轮盘跟着变</p></div>
+        </article>
+        <article>
+          <svg viewBox="0 0 24 24"><path d="m12 2 8.5 3v6c0 5.2-3.6 8.8-8.5 11-4.9-2.2-8.5-5.8-8.5-11V5Z"/><path d="m8.5 12 2.3 2.3 4.9-5"/></svg>
+          <div><h3>本地优先</h3><p>配置保存在本机，离线识字</p></div>
+        </article>
+        <article>
+          <svg viewBox="0 0 24 24"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></svg>
+          <div><h3>免费开源</h3><p>MIT 许可，源码公开</p></div>
+        </article>
+      </div>
+      <div class="wrap showcase">
+        <div>
+          <h2>你的轮盘，<br>由你定义。</h2>
+          <p>给不同应用配上顺手的轮盘。写代码时，向上划打开终端；做设计时，把同一个方向留给取色。</p>
+          <p>还可以把编辑器、项目目录和终端编进一个工作流，一次划选就能打开。</p>
+          <div class="switch" role="group" aria-label="切换界面预览">
+            <button aria-pressed="true" data-platform="mac"><svg><use href="#apple"/></svg>macOS</button>
+            <button aria-pressed="false" data-platform="win"><svg><use href="#windows"/></svg>Windows</button>
+          </div>
+        </div>
+        <div class="screen"><img id="screen" src="../Docs/Editor-3.1.png" data-win="../Docs/Windows-3.1.png" width="1470" height="975" loading="lazy" alt="macOS 轮盘编辑器界面"></div>
+      </div>
+    </section>
+
+    <section id="start">
+      <div class="wrap">
+        <h2>试试你的第一次划选</h2>
+        <p>装好 Vekori 后，打开任意应用，试着截一张图。</p>
+        <ol>
+          <li><b>01</b><h3>按住触发键</h3>Mac 上按住 <kbd>⌥ Option</kbd>，Windows 上按住 <kbd>左 Alt</kbd>，轮盘就会出现在光标旁。</li>
+          <li><b>02</b><h3>划向右上角</h3>保持按键，向右上方移动鼠标，直到「选区截图」亮起。想取消就移回圆心。</li>
+          <li><b>03</b><h3>松开并框选</h3>松开按键，拖动选中想截取的画面。回到聊天窗口，按 <kbd>⌘ V</kbd> 或 <kbd>Ctrl V</kbd> 粘贴。</li>
+        </ol>
+        <a class="more" href="https://github.com/powerless520/Vekori/blob/v3.1.0/Docs/Guide.md">查看完整使用指南 <svg><use href="#out"/></svg></a>
+      </div>
+    </section>
+    <section id="faq" class="wrap">
+      <h2>常见问题</h2>
+      <details><summary>为什么在 Mac 上需要授予权限？</summary><p>在其他应用中响应触发键需要「输入监控」。截图需要屏幕录制权限，管理其他应用的窗口需要辅助功能权限。可按需开启，首次练习无需授权。</p></details>
+      <details><summary>按住触发键没有反应怎么办？</summary><p>先确认 Vekori 正在运行、监听未暂停，并且当前应用没有停用轮盘。Mac 上授权后请彻底退出并重新打开应用。默认需要按住约 220 毫秒，轻点不会唤出轮盘。</p></details>
+      <details><summary>截图识字会上传图片吗？</summary><p>识字由本机系统完成。选择网页翻译后，待翻译的文字会进入外部网站的网址。打开前请移除敏感信息。Windows 版需确认后才会打开 Google 翻译。</p></details>
+      <details><summary>可以更换触发键和轮盘里的动作吗？</summary><p>可以。在偏好设置中调整触发键和按住时长，在轮盘编辑器中选择分区，更换动作、名称和图标。分区还能展开二级菜单。</p></details>
+      <details><summary>怎么从 OrbitRing 升级？</summary><p>OrbitRing 已更名为 Vekori。先退出旧应用，再打开 Vekori，原有轮盘和操作习惯可以保留。升级前建议备份配置。</p></details>
+      <a class="more" href="https://github.com/powerless520/Vekori/issues">反馈问题 <svg><use href="#out"/></svg></a>
+    </section>
+    <section id="download">
+      <div class="wrap">
+        <h2>下载 Vekori</h2>
+        <p>v3.1.0 · 简体中文 · 免费开源</p>
+        <div class="downloads">
+          <article><h3><svg><use href="#apple"/></svg>macOS</h3><p>macOS 14 及以上 · Apple 芯片和 Intel</p>
+            <a class="btn primary" href="https://github.com/powerless520/Vekori/releases/download/v3.1.0/Vekori-3.1.0-macOS-universal.dmg"><svg><use href="#down"/></svg>下载 Mac 通用版 · DMG</a>
+            <small>打开 DMG，拖入「应用程序」后启动。使用临时签名，未经 Apple 公证。</small></article>
+          <article><h3><svg><use href="#windows"/></svg>Windows</h3><p>Windows 10 / 11 · .NET Framework 4.8+</p>
+            <a class="btn primary" href="https://github.com/powerless520/Vekori/releases/download/v3.1.0/Vekori-3.1.0-Windows-portable.zip"><svg><use href="#down"/></svg>下载 Windows 预览版 · ZIP</a>
+            <small>完整解压到同一目录，运行 Vekori.exe。便携预览版尚未进行 Authenticode 签名。</small></article>
+        </div>
+        <a class="more" href="https://github.com/powerless520/Vekori/releases/tag/v3.1.0">发布说明与 SHA-256 校验文件 <svg><use href="#out"/></svg></a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><a href="#home" class="brand"><img src="../Docs/Icon.png" width="36" height="36" alt="">Vekori <span>维刻</span></a>
+    <a href="https://github.com/powerless520/Vekori">GitHub</a><a href="https://github.com/powerless520/Vekori/blob/v3.1.0/LICENSE">MIT License</a>
+  </footer>
+  <dialog aria-labelledby="demo-title">
+    <div><h3 id="demo-title">屏幕取色 · 操作演示</h3><button aria-label="关闭演示" id="close-demo"><svg><use href="#close"/></svg></button></div>
+    <img id="movie" width="1000" height="466" alt="按住触发键，向右下方划到屏幕取色，松开按键后点击颜色复制 HEX">
+    <p>向右下划，松开按键，再点击要取的颜色即可复制 HEX 色值。</p>
+  </dialog>
+</body>
+</html>

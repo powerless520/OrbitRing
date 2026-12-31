@@ -1,7 +1,7 @@
 <p align="center"><img src="Icon.png" width="104" alt="Vekori app icon"></p>
 <h1 align="center">Vekori · 维刻</h1>
 <p align="center"><strong>Start at your cursor. Choose a direction. Release to act.</strong></p>
-<p align="center">An open-source gesture launcher for macOS and Windows · <a href="../README.md">简体中文</a> · <a href="../LICENSE">MIT</a></p>
+<p align="center">An open-source gesture launcher for macOS and Windows · <a href="https://vekori.pages.dev/">Website &amp; interactive demo</a> · <a href="../README.md">简体中文</a> · <a href="../LICENSE">MIT</a></p>
 
 Hold <kbd>⌥ Option</kbd> on Mac or <kbd>Left Alt</kbd> on Windows. The wheel opens at your pointer. Aim at a sector and release, or return to the center to cancel.
 

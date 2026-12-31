@@ -1,7 +1,7 @@
 <p align="center"><img src="Docs/Icon.png" width="104" alt="Vekori 维刻应用图标"></p>
 <h1 align="center">Vekori · 维刻</h1>
 <p align="center"><strong>以光标为原点，一划直达。</strong></p>
-<p align="center">macOS 和 Windows 的开源手势启动器 · <a href="Docs/English.md">English</a> · <a href="LICENSE">MIT</a></p>
+<p align="center">macOS 和 Windows 的开源手势启动器 · <a href="https://vekori.pages.dev/">官网与轮盘体验</a> · <a href="Docs/English.md">English</a> · <a href="LICENSE">MIT</a></p>
 
 在 Mac 上按住 <kbd>⌥ Option</kbd>，在 Windows 上按住 <kbd>左 Alt</kbd>。轮盘就在鼠标旁展开，划向目标，松开执行。想取消，把指针移回圆心再松开。
 

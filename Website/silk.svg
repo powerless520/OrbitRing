@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 760" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="field" x2="1" y2=".45">
+      <stop stop-color="#fff" offset=".1"/><stop stop-color="#f5f5ff" offset=".52"/>
+      <stop stop-color="#e1e1ff" offset=".79"/><stop stop-color="#c1ddff" offset="1"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".6" y1=".5" x2=".85" y2="1">
+      <stop stop-color="#fff" stop-opacity=".95"/><stop offset=".18" stop-color="#d9d1ff"/>
+      <stop offset=".48" stop-color="#afa1ff"/><stop offset=".9" stop-color="#e5ebff"/>
+    </linearGradient>
+    <linearGradient id="light" x1="0" x2="1" y2=".4">
+      <stop stop-color="#fff" offset=".18"/><stop stop-color="#f0deff" offset=".57"/>
+      <stop offset=".78" stop-color="#f9feff"/><stop offset="1" stop-color="#c7f4ff"/>
+    </linearGradient>
+    <linearGradient id="glass" x1=".4" y1=".35" x2=".6" y2=".9">
+      <stop stop-color="#eff4ff"/><stop offset=".35" stop-color="#b1caff"/><stop offset=".7" stop-color="#a5a1ff"/>
+      <stop offset="1" stop-color="#e7e6ff"/>
+    </linearGradient>
+    <linearGradient id="haze">
+      <stop stop-color="white"/><stop offset=".28" stop-color="#fff" stop-opacity=".95"/><stop offset=".66" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity=".5"/><stop offset=".2" stop-color="white" stop-opacity="0"/>
+      <stop offset=".8" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity=".86"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-50%" width="160%" height="200%"><feGaussianBlur stdDeviation="35"/></filter>
+    <path id="sweep" d="M-50 578C430 610 644 720 945 477S1250 72 1590 20"/>
+    <path id="swell" d="M280 690C782 584 1094 810 1620 254"/>
+  </defs>
+  <path fill="url(#field)" d="M0 0h1500v760H0z"/>
+  <g filter="url(#glow)">
+    <ellipse cx="852" cy="307" rx="191" ry="154" fill="#debaff" opacity=".53"/>
+    <ellipse cx="1388" cy="270" rx="240" ry="198" fill="#9daaff" opacity=".54"/>
+    <use href="#sweep" stroke="#b5a1ff" stroke-width="122" fill="none" opacity=".6"/>
+  </g>
+  <path d="M-50 578C430 610 644 720 945 477S1250 72 1590 20V800H0Z" fill="url(#fold)"/>
+  <g fill="none" stroke="url(#light)">
+    <use href="#sweep" stroke-width="3"/><use href="#sweep" y="-14" opacity=".66"/>
+    <use href="#sweep" y="-55" opacity=".74"/><use href="#sweep" y="-59" opacity=".65"/>
+    <use href="#sweep" y="10" opacity=".72"/><use href="#sweep" y="14" opacity=".65"/>
+    <use href="#sweep" y="21" opacity=".45"/><use href="#sweep" y="38" opacity=".42"/>
+    <use href="#sweep" y="50" opacity=".33"/><use href="#sweep" y="63" opacity=".28"/>
+  </g>
+  <path d="M90 850C634 375 1221 812 1550 -45V800Z" fill="url(#glass)" stroke="white" stroke-opacity=".8" opacity=".74"/>
+  <path d="M170 829C674 407 1201 848 1560 48V800Z" fill="url(#light)" opacity=".45"/>
+  <path d="M280 690C782 584 1094 810 1620 254V800H280Z" fill="url(#glass)"/>
+  <g fill="none" stroke="white">
+    <use href="#swell" stroke-width="2"/><use href="#swell" y="9" opacity=".9"/>
+    <use href="#swell" y="14" opacity=".62"/><use href="#swell" y="19" opacity=".5"/>
+    <use href="#swell" y="26" opacity=".47"/><use href="#swell" y="35" opacity=".4"/>
+    <use href="#swell" y="46" opacity=".27"/><use href="#swell" y="59" opacity=".21"/>
+    <use href="#swell" y="-36" opacity=".74"/><use href="#swell" y="-40" opacity=".6"/>
+  </g>
+  <path d="M-100 520C425 550 836 867 1560 549V820H0Z" fill="url(#light)" opacity=".65"/>
+  <path d="M0 0h1500v760H0z" fill="url(#haze)"/><path d="M0 0h1500v760H0z" fill="url(#edge)"/>
+</svg>
